@@ -7,3 +7,6 @@ Data/
 *.suo
 .vs/
 .vscode/
+
+.screenshots/
+.trae-html-share-packages/
