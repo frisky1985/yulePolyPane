@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PolyPane.App/PolyPane.App.csproj" />
+    <Project Path="src/PolyPane.Core/PolyPane.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PolyPane.Core.Tests/PolyPane.Core.Tests.csproj" />
+  </Folder>
+</Solution>

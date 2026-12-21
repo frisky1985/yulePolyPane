@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PolyPane ASPICE 双向追溯 PRD</title>
+<style>
+:root{--bg:#f4f6f8;--surface:#fff;--text:#17202a;--muted:#5c6875;--line:#d8dee5;--brand:#315efb;--soft:#edf2ff;--warn:#8a4b00;--warnbg:#fff5df;--danger:#a12828;--dangerbg:#fff0f0}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.7 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1080px;margin:0 auto;padding:40px 28px 72px}header{padding:28px 32px;background:var(--surface);border:1px solid var(--line);border-radius:14px}h1{font-size:28px;line-height:1.3;margin:0 0 8px}h2{font-size:20px;margin:36px 0 12px;border-bottom:1px solid var(--line);padding-bottom:8px}h3{font-size:16px;margin:24px 0 8px}p{margin:8px 0}.meta,.muted{color:var(--muted)}.badge{display:inline-block;padding:1px 8px;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--brand);font-size:12px;margin-right:6px}section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px 22px 18px;margin-top:18px}table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:9px 10px}th{background:#f7f9fb;font-weight:600}code{background:#f1f3f5;padding:1px 5px;border-radius:4px}pre{white-space:pre-wrap;background:#101722;color:#e7edf5;padding:16px;border-radius:9px;overflow:auto}.decision{border-left:3px solid var(--brand);padding:8px 14px;background:var(--soft);margin:12px 0}.warning{border-left:3px solid var(--warn);padding:8px 14px;background:var(--warnbg);margin:12px 0}.demo{border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0;background:#fafbfc}.trace{display:grid;grid-template-columns:1fr 44px 1fr 44px 1fr 44px 1fr;align-items:center;gap:4px}.node{border:1px solid var(--line);background:#fff;border-radius:8px;padding:12px 8px;min-height:76px;cursor:pointer;text-align:center}.node:hover,.node.active{border-color:var(--brand);box-shadow:0 0 0 2px #315efb22}.node small{display:block;color:var(--muted)}.arrow{text-align:center;color:var(--brand)}#detail{padding:12px;margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:8px;min-height:72px}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}button{font:inherit;padding:5px 11px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer}button:hover{border-color:var(--brand)}ul{padding-left:22px}.foot{margin-top:24px;color:var(--muted);font-size:12px}@media(max-width:760px){main{padding:18px 12px}.trace{grid-template-columns:1fr}.arrow{transform:rotate(90deg)}header{padding:20px}section{padding:4px 14px 14px}}
+</style>
+</head>
+<body><main>
+<header>
+  <h1>PolyPane ASPICE SYS/SWE 双向追溯与项目证据管理</h1>
+  <div class="meta">产品需求文档 · v1.0 · 2026-12-21 · 状态：待评审</div>
+  <p><span class="badge">飞书需求与缺陷</span><span class="badge">GitLab 工作产品</span><span class="badge">版本化双向追溯</span><span class="badge">评估证据</span></p>
+</header>
+<section>
+<h2>1. 背景与产品合同</h2>
+<p>团队当前使用飞书管理需求与缺陷、GitLab 管理研发资产与代码。PolyPane 已具备多窗格文件管理能力，下一步需要让需求、缺陷、设计、代码、测试及其版本关系可浏览、可检查、可冻结、可导出。</p>
+<p><strong>主要用户：</strong>系统/软件工程师、测试工程师、配置管理员、质量人员及评估准备人员。</p>
+<p><strong>触发：</strong>用户打开一个包含结构化工作产品的项目工作区。</p>
+<p><strong>核心任务：</strong>从任意工作产品查看上下游关系，发现追溯缺口；在上游变化后识别影响范围；在基线中重现当时的内容与关系。</p>
+<p><strong>完成条件：</strong>一条真实系统需求能够正向追踪到软件需求、设计/实现和测试证据，也能从测试反向追踪回来；缺口和可疑关系有明确解释；基线导出后内容不随后续编辑变化。</p>
+<div class="warning"><strong>边界：</strong>PolyPane 提供过程执行与客观证据支撑，不自动判定组织或项目“已通过 ASPICE”。链接覆盖率不等于过程能力等级。</div>
+</section>
+<section>
+<h2>2. 产品决策与范围</h2>
+<div class="decision"><strong>需求与缺陷事实源：</strong>飞书多维表格保存需求条目、缺陷与追溯关系，需求正文使用飞书云文档；GitLab 保存设计、代码与测试资产。<strong>PolyPane 只读同步，不承担编辑职责。</strong></div>
+<div class="decision"><strong>连接方式：</strong>桌面端以自建应用凭据轮询增量同步，本地建图；事件订阅与写入回写由后续中转服务承担。桌面端没有公网回调地址，飞书每个应用只有一个 Webhook 地址，因此不把实时事件作为 P0 依赖。</div>
+<div class="warning"><strong>凭据底线：</strong><code>app_secret</code> 不得写入便携版程序、项目目录、日志或证据包。桌面端只能保存在 Windows 凭据管理器或 DPAPI 保护的用户范围存储中。</div>
+<h3>P0：第一条完整垂直链</h3>
+<ul><li>扫描本地 Git 工作区中的结构化工作产品。</li><li>以稳定 ID 建立节点，以单向存储、双向查询的方式建立追溯。</li><li>展示上游、下游、孤立条目、缺失验证和可疑关系。</li><li>冻结并读取内容与关系快照。</li><li>在 PolyPane 内跳回原始文件。</li></ul>
+<h3>P1：完整 SYS/SWE 与在线协同</h3>
+<ul><li>覆盖 SYS.1–5、SWE.1–6 的规定关系与检查规则。</li><li>接入飞书与 GitLab 在线数据，补齐增量同步、对账和变更影响确认。</li><li>支持正式基线、评估证据包和权限控制。</li></ul>
+<p class="muted">P0 使用完整的数据身份与关系语义，避免后续为支持完整 SYS/SWE 而推倒重来；P0 不宣称已经实现全部在线连接器或组织级流程。</p>
+</section>
+<section>
+<h2>3. 对象、状态与共享规则</h2>
+<table><tr><th>对象</th><th>必备信息</th><th>规则</th></tr>
+<tr><td>工作产品</td><td>稳定 ID、类型、标题、来源、当前版本、内容哈希</td><td>路径、Issue Key、分支和行号均不能单独作为永久身份</td></tr>
+<tr><td>追溯关系</td><td>From、To、关系类型、来源、状态、创建/确认信息</td><td>只存一条有方向的边，反向视图由查询产生</td></tr>
+<tr><td>版本快照</td><td>条目版本、内容或字段快照、关系集合、哈希、创建时间</td><td>基线不可随当前工作区编辑而改变</td></tr>
+<tr><td>同步/检查记录</td><td>来源、时间、结果、错误与遗漏</td><td>同步失败不得被展示为“无缺口”</td></tr></table>
+<h3>关系状态</h3>
+<table><tr><th>状态</th><th>进入条件</th><th>允许结果</th></tr>
+<tr><td>Active</td><td>关系已建立且上游版本未发生未确认变化</td><td>参与正常追溯与覆盖检查</td></tr>
+<tr><td>Suspect</td><td>上游内容版本变化，或同步发现潜在影响</td><td>保留关系并提示确认；不得自动删除或自动视为已同步</td></tr>
+<tr><td>Retracted</td><td>用户明确撤回关系</td><td>不再参与当前图，历史快照与审计仍保留</td></tr></table>
+<h3>共享异常规则</h3>
+<ul><li>目标不存在：显示断链及目标 ID，不静默丢弃。</li><li>重复 ID：阻止形成可信图，列出所有冲突位置。</li><li>循环关系：查询必须终止并显示路径，不得死循环。</li><li>外部条目删除：保留历史 Tombstone，不抹除已导出证据。</li><li>权限不足或同步过期：显示数据新鲜度与限制，不给出完整性的假阳性结论。</li></ul>
+</section>
+<section>
+<h2>4. 功能需求</h2>
+<h3>FR-01 项目工作区与工作产品识别</h3>
+<p><strong>触发：</strong>用户选择项目根目录。<strong>处理：</strong>系统识别结构化工作产品及其显式稳定 ID、类型、所属过程、版本和声明关系。<strong>结果：</strong>文件窗格与追溯视图显示同一工作产品身份；移动文件不重建历史身份。</p>
+<p>未显式声明 ID 的普通文件仍是普通文件，不被自动猜测为 ASPICE 工作产品。解析失败的文件列入错误清单并保留上次可信状态。</p>
+<h3>FR-02 双向追溯浏览</h3>
+<p><strong>触发：</strong>用户选中需求、设计、代码或测试节点。<strong>处理：</strong>系统分别查询入边与出边，按关系和过程分组。<strong>结果：</strong>用户可连续向上或向下浏览，并打开飞书、GitLab 或本地原始内容。</p>
+<div class="demo" aria-label="追溯浏览交互示意">
+<div class="toolbar"><button data-focus="SYSREQ-001">从系统需求查看</button><button data-focus="SWETEST-004">从测试反查</button><button data-gap="1">显示缺口示例</button></div>
+<div class="trace">
+<div class="node" data-node="SYSREQ-001"><b>系统需求</b><small>SYSREQ-001 · SYS.2</small></div><div class="arrow">⇄</div>
+<div class="node" data-node="SWEREQ-001"><b>软件需求</b><small>SWEREQ-001 · SWE.1</small></div><div class="arrow">⇄</div>
+<div class="node" data-node="CODE-001"><b>设计 / 代码</b><small>CODE-001 · SWE.2/3</small></div><div class="arrow">⇄</div>
+<div class="node" data-node="SWETEST-004"><b>测试证据</b><small>SWETEST-004 · SWE.4</small></div>
+</div><div id="detail">选择节点后，此处显示上游、下游与版本信息。</div></div>
+<h3>FR-03 SYS/SWE 关系与缺口检查</h3>
+<table><tr><th>上游</th><th>关系</th><th>下游/检查</th></tr>
+<tr><td>SYS.1</td><td>细化</td><td>SYS.2；识别未细化需求</td></tr>
+<tr><td>SYS.2</td><td>分配</td><td>SYS.3、SWE.1；识别未分配需求</td></tr>
+<tr><td>SYS.2 / SYS.3</td><td>验证</td><td>SYS.5 / SYS.4；识别缺失测试</td></tr>
+<tr><td>SWE.1</td><td>分配、实现、验证</td><td>SWE.2/3、SWE.6</td></tr>
+<tr><td>SWE.2 / SWE.3</td><td>验证</td><td>SWE.5 / SWE.4</td></tr>
+<tr><td>飞书缺陷/变更</td><td>影响</td><td>任意相关工作产品与基线</td></tr></table>
+<p>检查结果区分“未建立关系”“关系目标不存在”“关系可疑”“来源未同步”。覆盖率只用于定位缺口，不输出合规结论。</p>
+<h3>FR-04 变更影响与确认</h3>
+<p><strong>触发：</strong>上游工作产品出现新版本。<strong>处理：</strong>保留原关系，将受影响关系标为 Suspect，计算直接及传递影响。<strong>结果：</strong>责任人可查看变化版本、确认关系仍有效或修改下游；每次确认写入审计。</p>
+<h3>FR-05 基线与证据包</h3>
+<p><strong>触发：</strong>有权限的用户创建或导出基线。<strong>处理：</strong>冻结条目版本、关系、Git 提交、飞书字段快照和测试证据哈希。<strong>结果：</strong>用户可重现基线时刻的追溯矩阵；后续编辑不改变历史基线。</p>
+<p>证据包至少包含清单、内容/字段快照、双向追溯矩阵、缺口与可疑项、测试证据索引、审计记录和整体哈希清单。导出失败不得留下被误认为完整的包。</p>
+<h3>FR-06 飞书需求与缺陷同步</h3>
+<p><strong>触发：</strong>管理员在设置中录入飞书自建应用的 App ID 与凭据，并选择多维表格与数据表。<strong>处理：</strong>系统以只读权限分页拉取记录，按业务唯一键建立节点，按关联字段与显式声明建立关系。<strong>结果：</strong>用户可在追溯视图中看到飞书需求、缺陷及其负责人、状态、来源链接与最后同步时间。</p>
+<table><tr><th>规则</th><th>行为</th></tr>
+<tr><td>条目身份</td><td>以团队维护的业务唯一键（如 REQ-001、BUG-101）为主；飞书 record_id 仅作辅助映射，允许重建</td></tr>
+<tr><td>关联字段</td><td>读取多维表格的单向/双向关联作为关系来源，但本地保存自己的有向边；不以飞书反向字段作为权威拓扑</td></tr>
+<tr><td>分页与批量</td><td>按 page_size 上限分页，逐页校验 has_more；批量读取遵守单次条数上限</td></tr>
+<tr><td>限流</td><td>解析 429 与限流重置时间，退避重试；批量写入并发受控，不使用无限并发</td></tr>
+<tr><td>同步新鲜度</td><td>展示最后成功同步时间；同步失败或过期时，缺口检查标注“数据不完整”，不输出完整结论</td></tr>
+<tr><td>凭据</td><td>仅支持只读权限范围；凭据加密保存，不进入项目文件、日志或导出包</td></tr></table>
+<p>正文读取：需求正文位于飞书云文档时，仅抓取必要文本用于预览与快照；结构化字段以多维表格为准。系统不解析飞书内部私有格式，也不承诺导入 ReqIF。</p>
+<p><strong>异常：</strong>应用未被添加为文档协作者、权限范围不足、表格被删除、字段被改名、记录超出容量上限时，分别给出可定位的错误提示，并保留上一次成功同步的图。</p>
+<h3>FR-07 GitLab 代码与测试证据</h3>
+<p>读取提交 SHA、文件、合并请求与流水线结果，作为设计与测试证据。分支名、行号和最新构建链接只用于跳转，不作为历史身份。跨系统关系归 PolyPane 保存。</p>
+<p>每种数据只有一个主库：飞书保存需求、缺陷与条目状态，GitLab 保存代码与流水线，跨系统追溯关系与基线归 PolyPane。P0 不实现写入回写。</p>
+</section>
+<section>
+<h2>5. 权限与审计</h2>
+<table><tr><th>角色</th><th>浏览/导出</th><th>编辑关系</th><th>确认可疑项</th><th>创建基线/连接配置</th></tr>
+<tr><td>项目成员</td><td>允许</td><td>按职责</td><td>仅负责范围</td><td>不允许</td></tr>
+<tr><td>配置管理员</td><td>允许</td><td>允许</td><td>允许</td><td>允许</td></tr>
+<tr><td>质量/评估读者</td><td>允许</td><td>不允许</td><td>不允许</td><td>不允许</td></tr></table>
+<p>P0 本地单用户模式不伪造服务端权限；团队模式启用前必须落实上述权限边界。所有关系撤回、可疑确认、基线和导出操作均追加审计，不覆盖历史。</p>
+</section>
+<section>
+<h2>6. 垂直链验收场景</h2>
+<ol><li>从 SYS.2 正向到 SWE.1、SWE.2/3、SWE.4，并能从测试反向返回。</li><li>上游内容变化后，相关下游关系成为 Suspect，影响清单可解释。</li><li>文件移动后稳定 ID 与历史关系不变。</li><li>重复 ID、断链、循环和缺失验证均有可见结果。</li><li>基线创建后，后续需求、代码或关系编辑不改变基线快照。</li><li>同步中断后通过对账补齐；未同步状态不被误报为完整。</li></ol>
+</section>
+<section>
+<h2>7. 待确认决策</h2>
+<ul><li><span class="badge">已确认</span> 需求使用稳定业务编码（如 REQ-001）作为追溯主键；<code>record_id</code> 仅作辅助映射。</li><li><span class="badge">已确认</span> 允许创建飞书自建应用，授予只读多维表格权限。</li><li><span class="badge">已确认</span> 需求、缺陷通常分别用多维表格管理；产品支持一个项目绑定多张表并显式配置字段映射。</li><li>[TBD] 每张表的字段名称与类型；在绑定完成前不猜测字段含义。</li><li>[TBD] 测试用例与测试报告的承载方式；未确认前只接受显式结构化证据。</li><li>[Assumption, TBD] 是否需要中转服务接收飞书事件；P0 先用轮询同步。</li></ul>
+</section>
+<div class="foot">本 PRD 与技术规格 docs/staging/specs/2026-12-21-aspice-traceability.md 配套评审；编码以评审后的规格为准。</div>
+</main>
+<script>
+const data={
+ 'SYSREQ-001':{up:'SYS.1 利益相关方需求',down:'SWEREQ-001；SYSTEST-001（缺口示例）',rev:'rev a81f'},
+ 'SWEREQ-001':{up:'SYSREQ-001',down:'CODE-001；SWETEST-006',rev:'rev b20c'},
+ 'CODE-001':{up:'SWEREQ-001',down:'SWETEST-004',rev:'commit 4da9'},
+ 'SWETEST-004':{up:'CODE-001',down:'无；可反查 SWEREQ-001 与 SYSREQ-001',rev:'report 91e2'}
+};
+function selectNode(id,gap){document.querySelectorAll('.node').forEach(n=>n.classList.toggle('active',n.dataset.node===id));const d=data[id];document.getElementById('detail').innerHTML=`<b>${id}</b> · ${d.rev}<br><b>上游：</b>${d.up}<br><b>下游：</b>${d.down}${gap?'<br><b>缺口：</b>SYSREQ-001 尚未关联 SYS.5 系统合格性测试。':''}`}
+document.querySelectorAll('[data-node]').forEach(n=>n.addEventListener('click',()=>selectNode(n.dataset.node,false)));
+document.querySelectorAll('[data-focus]').forEach(b=>b.addEventListener('click',()=>selectNode(b.dataset.focus,false)));
+document.querySelector('[data-gap]').addEventListener('click',()=>selectNode('SYSREQ-001',true));
+selectNode('SYSREQ-001',false);
+</script></body></html>
