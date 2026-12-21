@@ -62,11 +62,41 @@
           <TextBlock Text="File manager" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
-          <TextBlock Text="Layout" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,6,0" />
-          <Button Classes="quiet" Content="1 Pane" Command="{Binding SetLayoutCommand}" CommandParameter="1" ToolTip.Tip="Single pane (Ctrl+1)" />
-          <Button Classes="quiet" Content="2 Panes" Command="{Binding SetLayoutCommand}" CommandParameter="2" ToolTip.Tip="Two panes (Ctrl+2)" />
-          <Button Classes="quiet" Content="4 Panes" Command="{Binding SetLayoutCommand}" CommandParameter="4" ToolTip.Tip="Four panes (Ctrl+4)" />
-          <Button Classes="quiet" Content="{Binding ThemeButtonText}" Command="{Binding ToggleThemeCommand}" Margin="12,0,0,0" />
+          <Button Classes="quiet"
+                  Command="{Binding SetLayoutCommand}"
+                  CommandParameter="1"
+                  AutomationProperties.Name="Single pane"
+                  ToolTip.Tip="Single pane">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z" />
+          </Button>
+          <Button Classes="quiet"
+                  Command="{Binding SetLayoutCommand}"
+                  CommandParameter="2"
+                  AutomationProperties.Name="Two panes"
+                  ToolTip.Tip="Two panes">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z M8,3 L8,13" />
+          </Button>
+          <Button Classes="quiet"
+                  Command="{Binding SetLayoutCommand}"
+                  CommandParameter="4"
+                  AutomationProperties.Name="Four panes"
+                  ToolTip.Tip="Four panes">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z M8,3 L8,13 M2,8 L14,8" />
+          </Button>
+          <Button Classes="quiet"
+                  Command="{Binding ToggleThemeCommand}"
+                  AutomationProperties.Name="{Binding ThemeButtonText}"
+                  ToolTip.Tip="{Binding ThemeButtonText}"
+                  Margin="12,0,0,0">
+            <Panel>
+              <Path Width="18" Height="18" Stretch="Uniform"
+                    IsVisible="{Binding !IsDarkTheme}"
+                    Data="M13,9.5 A5.5,5.5 0 0 1 6.5,3 A5.5,5.5 0 1 0 13,9.5 Z" />
+              <Path Width="18" Height="18" Stretch="Uniform"
+                    IsVisible="{Binding IsDarkTheme}"
+                    Data="M8,5.5 A2.5,2.5 0 1 0 8,10.5 A2.5,2.5 0 1 0 8,5.5 M8,1 L8,2.5 M8,13.5 L8,15 M1,8 L2.5,8 M13.5,8 L15,8 M3,3 L4.1,4.1 M11.9,11.9 L13,13 M13,3 L11.9,4.1 M4.1,11.9 L3,13" />
+            </Panel>
+          </Button>
         </StackPanel>
       </Grid>
     </Border>
@@ -133,10 +163,16 @@
           </Button>
         </StackPanel>
         <CheckBox Grid.Column="1"
-                  Content="Show hidden"
                   IsChecked="{Binding ShowHidden}"
                   VerticalAlignment="Center"
-                  ToolTip.Tip="Show hidden and system items in every pane" />
+                  AutomationProperties.Name="Show hidden items"
+                  ToolTip.Tip="Show hidden and system items in every pane">
+          <Path Width="16" Height="16" Stretch="Uniform"
+                Stroke="{DynamicResource TextBrush}"
+                StrokeThickness="1.4"
+                Fill="Transparent"
+                Data="M1,8 C3,4 13,4 15,8 C13,12 3,12 1,8 Z M8,6 A2,2 0 1 0 8,10 A2,2 0 1 0 8,6" />
+        </CheckBox>
       </Grid>
     </Border>
 
