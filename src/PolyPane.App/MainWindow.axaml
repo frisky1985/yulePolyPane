@@ -63,31 +63,9 @@
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
           <Button Classes="quiet"
-                  Command="{Binding SetLayoutCommand}"
-                  CommandParameter="1"
-                  AutomationProperties.Name="Single pane"
-                  ToolTip.Tip="Single pane">
-            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z" />
-          </Button>
-          <Button Classes="quiet"
-                  Command="{Binding SetLayoutCommand}"
-                  CommandParameter="2"
-                  AutomationProperties.Name="Two panes"
-                  ToolTip.Tip="Two panes">
-            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z M8,3 L8,13" />
-          </Button>
-          <Button Classes="quiet"
-                  Command="{Binding SetLayoutCommand}"
-                  CommandParameter="4"
-                  AutomationProperties.Name="Four panes"
-                  ToolTip.Tip="Four panes">
-            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z M8,3 L8,13 M2,8 L14,8" />
-          </Button>
-          <Button Classes="quiet"
                   Command="{Binding ToggleThemeCommand}"
                   AutomationProperties.Name="{Binding ThemeButtonText}"
-                  ToolTip.Tip="{Binding ThemeButtonText}"
-                  Margin="12,0,0,0">
+                  ToolTip.Tip="{Binding ThemeButtonText}">
             <Panel>
               <Path Width="18" Height="18" Stretch="Uniform"
                     IsVisible="{Binding !IsDarkTheme}"
@@ -162,17 +140,40 @@
             <Path Width="18" Height="18" Stretch="Uniform" Data="M13,5 L13,1 L9,1 M13,5 C10,1 3,3 3,8 C3,14 11,16 14,11" />
           </Button>
         </StackPanel>
-        <CheckBox Grid.Column="1"
-                  IsChecked="{Binding ShowHidden}"
-                  VerticalAlignment="Center"
-                  AutomationProperties.Name="Show hidden items"
-                  ToolTip.Tip="Show hidden and system items in every pane">
-          <Path Width="16" Height="16" Stretch="Uniform"
-                Stroke="{DynamicResource TextBrush}"
-                StrokeThickness="1.4"
-                Fill="Transparent"
-                Data="M1,8 C3,4 13,4 15,8 C13,12 3,12 1,8 Z M8,6 A2,2 0 1 0 8,10 A2,2 0 1 0 8,6" />
-        </CheckBox>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
+          <CheckBox IsChecked="{Binding ShowHidden}"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="Show hidden items"
+                    ToolTip.Tip="Show hidden and system items in every pane">
+            <Path Width="16" Height="16" Stretch="Uniform"
+                  Stroke="{DynamicResource TextBrush}"
+                  StrokeThickness="1.4"
+                  Fill="Transparent"
+                  Data="M1,8 C3,4 13,4 15,8 C13,12 3,12 1,8 Z M8,6 A2,2 0 1 0 8,10 A2,2 0 1 0 8,6" />
+          </CheckBox>
+          <Border Width="1" Height="20" Margin="6,0" Background="{DynamicResource MutedTextBrush}" Opacity="0.4" VerticalAlignment="Center" />
+          <Button Classes="quiet"
+                  Command="{Binding SetLayoutCommand}"
+                  CommandParameter="1"
+                  AutomationProperties.Name="Single pane"
+                  ToolTip.Tip="Single pane">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z" />
+          </Button>
+          <Button Classes="quiet"
+                  Command="{Binding SetLayoutCommand}"
+                  CommandParameter="2"
+                  AutomationProperties.Name="Two panes"
+                  ToolTip.Tip="Two panes">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z M8,3 L8,13" />
+          </Button>
+          <Button Classes="quiet"
+                  Command="{Binding SetLayoutCommand}"
+                  CommandParameter="4"
+                  AutomationProperties.Name="Four panes"
+                  ToolTip.Tip="Four panes">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,3 L14,3 L14,13 L2,13 Z M8,3 L8,13 M2,8 L14,8" />
+          </Button>
+        </StackPanel>
       </Grid>
     </Border>
 
