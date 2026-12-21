@@ -21,10 +21,13 @@ public sealed record TraceBaseline
     public required IReadOnlyList<TraceNode> Nodes { get; init; }
     public required IReadOnlyList<TraceRelation> Relations { get; init; }
     public required IReadOnlyList<TraceProcessAssessment> Processes { get; init; }
+    public IReadOnlyList<SupDocument> Documents { get; init; } = [];
 
     public int NodeCount => Nodes.Count;
 
     public int RelationCount => Relations.Count;
+
+    public int DocumentCount => Documents.Count;
 }
 
 public sealed record TraceFreezeResult(
@@ -53,7 +56,8 @@ public static class TraceBaselineHasher
         IReadOnlyList<TraceNode> nodes,
         IReadOnlyList<TraceRelation> relations,
         IReadOnlyList<TraceProcessAssessment> processes,
-        string sourceRevision)
+        string sourceRevision,
+        IReadOnlyList<SupDocument>? documents = null)
     {
         var payload = new
         {
@@ -90,6 +94,15 @@ public static class TraceBaselineHasher
                     nodes = process.NodeCount,
                     gaps = process.GapCount,
                     errors = process.ErrorCount
+                }),
+            documents = (documents ?? [])
+                .OrderBy(document => TraceIdentity.CreateKey(document.Id), StringComparer.Ordinal)
+                .Select(document => new
+                {
+                    id = document.Id,
+                    version = document.Version,
+                    status = document.Status.ToString(),
+                    revision = document.Revision
                 })
         };
 
@@ -115,7 +128,12 @@ public static class TraceBaselineHasher
     public static bool Verify(TraceBaseline baseline)
     {
         ArgumentNullException.ThrowIfNull(baseline);
-        var digest = ComputeGraphDigest(baseline.Nodes, baseline.Relations, baseline.Processes, baseline.SourceRevision);
+        var digest = ComputeGraphDigest(
+            baseline.Nodes,
+            baseline.Relations,
+            baseline.Processes,
+            baseline.SourceRevision,
+            baseline.Documents);
         return string.Equals(digest, baseline.GraphDigest, StringComparison.OrdinalIgnoreCase) &&
                string.Equals(ComputeContentHash(baseline), baseline.ContentHash, StringComparison.OrdinalIgnoreCase);
     }
@@ -128,29 +146,69 @@ public static class TraceBaselineFactory
 {
     /// <summary>
     /// Data integrity errors block freezing; a baseline must be trustworthy evidence.
+    /// Unapproved documents (SUP.7) are configuration blockers too.
     /// </summary>
-    public static IReadOnlyList<TraceDiagnostic> GetBlockers(TraceGraph graph)
+    public static IReadOnlyList<TraceDiagnostic> GetBlockers(TraceGraph graph) =>
+        GetBlockers(graph, null);
+
+    public static IReadOnlyList<TraceDiagnostic> GetBlockers(
+        TraceGraph graph,
+        IEnumerable<SupDocument>? documents)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        return [.. graph.Diagnostics.Where(diagnostic => diagnostic.Severity == TraceDiagnosticSeverity.Error)];
+        var blockers = graph.Diagnostics
+            .Where(diagnostic => diagnostic.Severity == TraceDiagnosticSeverity.Error)
+            .ToList();
+        foreach (var document in documents ?? [])
+        {
+            if (document.IsApproved)
+            {
+                continue;
+            }
+
+            blockers.Add(new TraceDiagnostic
+            {
+                Code = TraceDiagnosticCode.UnapprovedDocument,
+                Severity = TraceDiagnosticSeverity.Error,
+                NodeId = document.Id,
+                Source = document.Source,
+                Message = $"Document '{document.Id}' is {document.Status} and must be Approved or Released before freezing."
+            });
+        }
+
+        return blockers;
     }
 
     public static TraceBaseline Create(
         TraceGraph graph,
         string sourceRevision,
         TraceBaseline? previous,
-        DateTimeOffset frozenAt)
+        DateTimeOffset frozenAt) =>
+        Create(graph, sourceRevision, previous, frozenAt, null);
+
+    public static TraceBaseline Create(
+        TraceGraph graph,
+        string sourceRevision,
+        TraceBaseline? previous,
+        DateTimeOffset frozenAt,
+        IEnumerable<SupDocument>? documents)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        var blockers = GetBlockers(graph);
+        var documentList = documents?.ToList() ?? [];
+        var blockers = GetBlockers(graph, documentList);
         if (blockers.Count > 0)
         {
             throw new InvalidOperationException(
-                $"The trace graph has {blockers.Count} blocking error(s) and cannot be frozen.");
+                $"The configuration has {blockers.Count} blocking error(s) and cannot be frozen.");
         }
 
         var report = TraceAssurance.Assess(graph);
-        var digest = TraceBaselineHasher.ComputeGraphDigest(graph.Nodes, graph.Relations, report.Processes, sourceRevision);
+        var digest = TraceBaselineHasher.ComputeGraphDigest(
+            graph.Nodes,
+            graph.Relations,
+            report.Processes,
+            sourceRevision,
+            documentList);
         var timestamp = frozenAt.ToUniversalTime().ToString("yyyyMMdd'T'HHmmssfff'Z'");
         var baseline = new TraceBaseline
         {
@@ -163,7 +221,8 @@ public static class TraceBaselineFactory
             ContentHash = string.Empty,
             Nodes = [.. graph.Nodes],
             Relations = [.. graph.Relations],
-            Processes = report.Processes
+            Processes = report.Processes,
+            Documents = documentList
         };
 
         return baseline with { ContentHash = TraceBaselineHasher.ComputeContentHash(baseline) };
@@ -206,21 +265,29 @@ public sealed class TraceBaselineStore
                ?? throw new JsonException("The baseline contains null instead of a baseline object.");
     }
 
+    public Task<TraceFreezeResult> FreezeAsync(
+        TraceGraph graph,
+        string sourceRevision,
+        DateTimeOffset frozenAt,
+        CancellationToken cancellationToken = default) =>
+        FreezeAsync(graph, sourceRevision, frozenAt, [], cancellationToken);
+
     public async Task<TraceFreezeResult> FreezeAsync(
         TraceGraph graph,
         string sourceRevision,
         DateTimeOffset frozenAt,
+        IReadOnlyList<SupDocument> documents,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        var blockers = TraceBaselineFactory.GetBlockers(graph);
+        var blockers = TraceBaselineFactory.GetBlockers(graph, documents);
         if (blockers.Count > 0)
         {
             return new TraceFreezeResult(null, blockers, null);
         }
 
         var previous = await LoadLatestAsync(cancellationToken).ConfigureAwait(false);
-        var baseline = TraceBaselineFactory.Create(graph, sourceRevision, previous, frozenAt);
+        var baseline = TraceBaselineFactory.Create(graph, sourceRevision, previous, frozenAt, documents);
         var path = await SaveAsync(baseline, cancellationToken).ConfigureAwait(false);
         return new TraceFreezeResult(baseline, [], path);
     }

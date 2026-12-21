@@ -62,7 +62,14 @@ public enum TraceDiagnosticCode
     MissingUpstreamTrace,
     UnexpectedProcessAssignment,
     SuspectRelation,
-    UnreadableFile
+    UnreadableFile,
+    InvalidDocumentJson,
+    MissingDocumentId,
+    DuplicateDocumentId,
+    UnknownDocumentStatus,
+    MissingDocumentVersion,
+    UnknownDocumentLink,
+    UnapprovedDocument
 }
 
 public static class TraceProcessValues

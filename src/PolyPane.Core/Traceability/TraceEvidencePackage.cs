@@ -32,6 +32,11 @@ public sealed record TraceEvidenceFinding(
     string Message,
     string? NodeId);
 
+public sealed record SupEvidenceDocumentList(
+    string SourceRevision,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<SupDocument> Documents);
+
 public sealed record TraceProcessAssessmentDocument(
     string Process,
     TraceAssessmentStatus Status,
@@ -96,14 +101,24 @@ public sealed class TraceEvidenceStore
 
     public string DirectoryPath { get; }
 
+    public Task<TraceEvidencePackage> CreateAsync(
+        TraceGraph graph,
+        string sourceRevision,
+        TraceBaseline? baseline,
+        DateTimeOffset createdAt,
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(graph, sourceRevision, baseline, createdAt, [], cancellationToken);
+
     public async Task<TraceEvidencePackage> CreateAsync(
         TraceGraph graph,
         string sourceRevision,
         TraceBaseline? baseline,
         DateTimeOffset createdAt,
+        IReadOnlyList<SupDocument> documents,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(documents);
 
         var snapshot = TraceSnapshot.Capture(graph, sourceRevision, createdAt);
         var snapshotBytes = new UTF8Encoding(false).GetBytes(TraceSnapshotStore.Serialize(snapshot));
@@ -135,6 +150,29 @@ public sealed class TraceEvidenceStore
                 assessmentBytes,
                 cancellationToken).ConfigureAwait(false);
 
+            var files = new List<TraceEvidenceFile>
+            {
+                new("assessment.json", assessmentHash, assessmentBytes.LongLength),
+                new("snapshot.json", snapshotHash, snapshotBytes.LongLength)
+            };
+            if (documents.Count > 0)
+            {
+                var documentList = new SupEvidenceDocumentList(
+                    sourceRevision,
+                    createdAt,
+                    [.. documents
+                        .OrderBy(document => TraceIdentity.CreateKey(document.Id), StringComparer.Ordinal)]);
+                var documentsBytes = JsonSerializer.SerializeToUtf8Bytes(documentList, SerializerOptions);
+                await File.WriteAllBytesAsync(
+                    Path.Combine(temporaryDirectory, "documents.json"),
+                    documentsBytes,
+                    cancellationToken).ConfigureAwait(false);
+                files.Add(new TraceEvidenceFile(
+                    "documents.json",
+                    TraceBaselineHasher.ComputeSha256(documentsBytes),
+                    documentsBytes.LongLength));
+            }
+
             var manifest = new TraceEvidenceManifest
             {
                 PackageId = packageName,
@@ -143,11 +181,7 @@ public sealed class TraceEvidenceStore
                 BaselineId = baseline?.BaselineId,
                 BaselineHash = baseline?.ContentHash,
                 Status = report.Status,
-                Files =
-                [
-                    new TraceEvidenceFile("assessment.json", assessmentHash, assessmentBytes.LongLength),
-                    new TraceEvidenceFile("snapshot.json", snapshotHash, snapshotBytes.LongLength)
-                ]
+                Files = files
             };
             var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, SerializerOptions);
             var manifestHash = TraceBaselineHasher.ComputeSha256(manifestBytes);

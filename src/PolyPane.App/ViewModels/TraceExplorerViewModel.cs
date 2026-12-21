@@ -22,6 +22,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private TraceGraph _graph = TraceGraph.Empty;
     private TraceAssuranceReport _assurance = TraceAssurance.Assess(TraceGraph.Empty);
     private TraceBaseline? _baseline;
+    private IReadOnlyList<SupDocument> _documents = [];
     private string _scannedRoot = string.Empty;
     private string _lastSavedRevision = string.Empty;
     private string _lastScanRevision = string.Empty;
@@ -112,6 +113,27 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasImpacts;
 
+    [ObservableProperty]
+    private string _documentsHeader = "DOCUMENTS (0)";
+
+    [ObservableProperty]
+    private string _documentSummary = "No managed documents.";
+
+    [ObservableProperty]
+    private string _documentStatusText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDocuments;
+
+    [ObservableProperty]
+    private string _configurationText = string.Empty;
+
+    [ObservableProperty]
+    private string _evidenceTitle = "No evidence package built";
+
+    [ObservableProperty]
+    private string _evidenceStatusText = string.Empty;
+
     public TraceExplorerViewModel(
         Func<string> getActivePath,
         Func<string, Task> openSource,
@@ -129,6 +151,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<TraceDiagnosticViewModel> Diagnostics { get; } = [];
     public ObservableCollection<ProcessAssessmentViewModel> Assessments { get; } = [];
     public ObservableCollection<TraceImpactItemViewModel> Impacts { get; } = [];
+    public ObservableCollection<SupDocumentViewModel> Documents { get; } = [];
 
     public bool HasNodes => !IsEmpty;
 
@@ -176,6 +199,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             ApplyGraph(graph);
             _lastScanRevision = scan.Revision;
             RevisionText = $"Revision {TraceNodeViewModel.ShortRevision(scan.Revision)}";
+            await RefreshDocumentsAsync(scan.RootPath, cancellation.Token);
             await SaveSnapshotAsync(graph, scan.Revision, cancellation.Token);
             await LoadLatestBaselineAsync();
 
@@ -274,7 +298,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     private bool CanFreezeBaseline() =>
-        !_graph.IsEmpty && _scannedRoot.Length > 0 && _assurance.ErrorCount == 0;
+        !_graph.IsEmpty && _scannedRoot.Length > 0 && _assurance.ErrorCount == 0 &&
+        _documents.All(document => document.IsApproved);
 
     [RelayCommand(CanExecute = nameof(CanFreezeBaseline))]
     private async Task FreezeBaselineAsync()
@@ -288,16 +313,17 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             var store = new TraceBaselineStore(_scannedRoot);
-            var result = await store.FreezeAsync(_graph, _lastScanRevision, DateTimeOffset.Now);
+            var result = await store.FreezeAsync(_graph, _lastScanRevision, DateTimeOffset.Now, _documents);
             if (!result.Frozen)
             {
-                BaselineStatusText = $"Freeze blocked by {result.Blockers.Count} data error(s).";
+                BaselineStatusText = $"Freeze blocked by {result.Blockers.Count} blocker(s).";
                 _reportStatus(BaselineStatusText);
                 return;
             }
 
             _baseline = result.Baseline;
             UpdateBaselineSummary();
+            UpdateConfigurationSummary();
             BaselineStatusText = $"Frozen {_baseline!.BaselineId}.";
             _reportStatus($"Baseline frozen. {BaselineStatusText}");
             ShowImpactCommand.NotifyCanExecuteChanged();
@@ -307,6 +333,67 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         {
             BaselineStatusText = $"Freeze failed: {exception.Message}";
             _reportStatus(BaselineStatusText);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ScanDocumentsAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            _reportStatus("Open a folder before scanning documents.");
+            return;
+        }
+
+        DocumentStatusText = "Scanning documents...";
+        try
+        {
+            var scan = await new SupDocumentScanner().ScanAsync(root);
+            if (_scannedRoot.Length == 0)
+            {
+                _scannedRoot = scan.RootPath;
+            }
+
+            ApplyDocuments(scan);
+            _reportStatus(DocumentStatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            DocumentStatusText = $"Document scan failed: {exception.Message}";
+            _reportStatus(DocumentStatusText);
+        }
+    }
+
+    private bool CanBuildEvidencePackage() => _scannedRoot.Length > 0 && !_graph.IsEmpty;
+
+    [RelayCommand(CanExecute = nameof(CanBuildEvidencePackage))]
+    private async Task BuildEvidencePackageAsync()
+    {
+        EvidenceTitle = "Building evidence package...";
+        EvidenceStatusText = string.Empty;
+        try
+        {
+            var store = new TraceEvidenceStore(_scannedRoot);
+            var package = await store.CreateAsync(
+                _graph,
+                _lastScanRevision,
+                _baseline,
+                DateTimeOffset.Now,
+                _documents);
+            var verification = await TraceEvidenceStore.VerifyAsync(package.DirectoryPath);
+            EvidenceTitle = package.Manifest.PackageId;
+            EvidenceStatusText = verification.IsValid
+                ? $"{package.Manifest.Files.Count} file(s) · verified · manifest {ShortHash(package.ManifestSha256)}"
+                : $"Verification failed: {string.Join("; ", verification.Problems)}";
+            UpdateConfigurationSummary();
+            _reportStatus($"Evidence package {package.Manifest.PackageId}. {EvidenceStatusText}");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            EvidenceStatusText = $"Evidence package failed: {exception.Message}";
+            _reportStatus(EvidenceStatusText);
         }
     }
 
@@ -398,6 +485,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         ImpactSummary = string.Empty;
         HasImpacts = false;
         ShowImpactCommand.NotifyCanExecuteChanged();
+        UpdateConfigurationSummary();
     }
 
     private void UpdateBaselineSummary()
@@ -405,7 +493,100 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         BaselineTitle = _baseline is null ? "No frozen baseline" : _baseline.BaselineId;
         BaselineDetails = _baseline is null
             ? "Freeze the current graph to compare later changes."
-            : $"{_baseline.NodeCount} items · {_baseline.RelationCount} links · {_baseline.FrozenAt.ToLocalTime():yyyy-MM-dd HH:mm} · hash {ShortHash(_baseline.ContentHash)}";
+            : $"{_baseline.NodeCount} items · {_baseline.RelationCount} links · {_baseline.DocumentCount} document(s) · {_baseline.FrozenAt.ToLocalTime():yyyy-MM-dd HH:mm} · hash {ShortHash(_baseline.ContentHash)}";
+    }
+
+    private async Task RefreshDocumentsAsync(string root, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var scan = await new SupDocumentScanner().ScanAsync(root, cancellationToken);
+            ApplyDocuments(scan);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _documents = [];
+            Documents.Clear();
+            HasDocuments = false;
+            DocumentsHeader = "DOCUMENTS (0)";
+            DocumentSummary = "No managed documents.";
+            DocumentStatusText = $"Documents could not be scanned: {exception.Message}";
+            FreezeBaselineCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private void ApplyDocuments(SupDocumentScanResult scan)
+    {
+        _documents = scan.Documents;
+        Documents.Clear();
+        foreach (var document in _documents
+                     .OrderBy(value => TraceIdentity.CreateKey(value.Id), StringComparer.Ordinal))
+        {
+            Documents.Add(new SupDocumentViewModel(document, CreateDocumentSelection(document)));
+        }
+
+        var problems = scan.Diagnostics
+            .Concat(SupDocuments.ValidateLinks(_documents, _graph))
+            .ToList();
+        var unapproved = _documents.Count(document => !document.IsApproved);
+        DocumentsHeader = $"DOCUMENTS ({_documents.Count})";
+        HasDocuments = _documents.Count > 0;
+        DocumentSummary = _documents.Count == 0
+            ? "No managed documents."
+            : $"{_documents.Count} document(s) · {_documents.Count - unapproved} approved";
+        DocumentStatusText = unapproved > 0
+            ? $"{unapproved} document(s) must be Approved or Released before freezing."
+            : problems.Count == 0
+                ? "All document links resolved."
+                : $"{problems.Count} document diagnostic(s).";
+        FreezeBaselineCommand.NotifyCanExecuteChanged();
+        UpdateConfigurationSummary();
+    }
+
+    private void UpdateConfigurationSummary()
+    {
+        var baselineCount = 0;
+        var evidenceCount = 0;
+        if (_scannedRoot.Length > 0)
+        {
+            try
+            {
+                var baselineDirectory = new TraceBaselineStore(_scannedRoot).DirectoryPath;
+                if (Directory.Exists(baselineDirectory))
+                {
+                    baselineCount = Directory.GetFiles(baselineDirectory, "baseline-*.json").Length;
+                }
+
+                var evidenceDirectory = new TraceEvidenceStore(_scannedRoot).DirectoryPath;
+                if (Directory.Exists(evidenceDirectory))
+                {
+                    evidenceCount = Directory.GetDirectories(evidenceDirectory)
+                        .Count(directory => !Path.GetFileName(directory).StartsWith('.'));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        var status = SupConfiguration.Summarize(_graph, _documents, baselineCount, evidenceCount);
+        var changes = SupConfiguration.CompareToBaseline(_baseline, _graph, _documents);
+        ConfigurationText = _baseline is null
+            ? status.Summary
+            : $"{status.Summary} · {changes.Summary}";
+    }
+
+    private Action? CreateDocumentSelection(SupDocument document)
+    {
+        foreach (var link in document.Links)
+        {
+            if (_nodesById.TryGetValue(TraceIdentity.CreateKey(link), out var viewModel))
+            {
+                return () => SelectNode(viewModel);
+            }
+        }
+
+        return null;
     }
 
     private static string ShortHash(string hash) =>
@@ -487,6 +668,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         LoadDiagnostics(graph);
         RefreshAssurance(graph);
+        UpdateConfigurationSummary();
 
         TraceNodeViewModel? selection = null;
         if (previousSelectionId is not null)
@@ -511,6 +693,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         AssuranceSummary = _assurance.Summary;
         FreezeBaselineCommand.NotifyCanExecuteChanged();
         ShowImpactCommand.NotifyCanExecuteChanged();
+        BuildEvidencePackageCommand.NotifyCanExecuteChanged();
     }
 
     private void LoadDiagnostics(TraceGraph graph)
@@ -845,5 +1028,38 @@ public sealed class TraceImpactItemViewModel
     public string PathText { get; }
     public bool IsSuspect { get; }
     public string SuspectBadge => IsSuspect ? "suspect" : string.Empty;
+    public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class SupDocumentViewModel
+{
+    public SupDocumentViewModel(SupDocument document, Action? select)
+    {
+        Id = document.Id;
+        Title = document.DisplayTitle;
+        var owner = string.IsNullOrWhiteSpace(document.Owner) ? string.Empty : $" · {document.Owner}";
+        Subtitle = $"{document.Id} · {document.VersionText}{owner}";
+        StatusText = document.Status switch
+        {
+            SupDocumentStatus.Draft => "Draft",
+            SupDocumentStatus.InReview => "In review",
+            SupDocumentStatus.Approved => "Approved",
+            SupDocumentStatus.Released => "Released",
+            _ => "Obsolete"
+        };
+        IsApproved = document.IsApproved;
+        IsUnapproved = !document.IsApproved;
+        var links = document.Links.Count == 0 ? "no links" : $"links: {string.Join(", ", document.Links)}";
+        Detail = $"{document.Source.DisplayName} · revision {TraceNodeViewModel.ShortRevision(document.Revision)} · {links}";
+        SelectCommand = new RelayCommand(() => select?.Invoke());
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public string Subtitle { get; }
+    public string StatusText { get; }
+    public string Detail { get; }
+    public bool IsApproved { get; }
+    public bool IsUnapproved { get; }
     public IRelayCommand SelectCommand { get; }
 }

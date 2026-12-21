@@ -160,6 +160,80 @@
               </StackPanel>
             </Border>
 
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="eyebrow" Text="{Binding DocumentsHeader}" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding DocumentSummary}"
+                             FontSize="11"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                </Grid>
+                <TextBlock Text="No managed documents. Add a fenced polypane-doc block with id, version and status."
+                           IsVisible="{Binding !HasDocuments}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasDocuments}">
+                  <ItemsControl ItemsSource="{Binding Documents}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SupDocumentViewModel">
+                        <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding Detail}">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Spacing="1">
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding StatusText}"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       IsVisible="{Binding IsApproved}" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding StatusText}"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ErrorBrush}"
+                                       IsVisible="{Binding IsUnapproved}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="Scan documents"
+                          Command="{Binding ScanDocumentsCommand}"
+                          ToolTip.Tip="Read polypane-doc blocks from the workspace Markdown" />
+                  <Button Content="Build evidence package"
+                          Command="{Binding BuildEvidencePackageCommand}"
+                          ToolTip.Tip="Seal snapshot, assessment and document list with hashes" />
+                </StackPanel>
+                <TextBlock Text="{Binding DocumentStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ConfigurationText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding EvidenceTitle}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding EvidenceStatusText}"
+                             FontSize="11"
+                             Foreground="{DynamicResource MutedTextBrush}"
+                             TextWrapping="Wrap" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
             <Border IsVisible="{Binding HasImpacts}"
                     Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
