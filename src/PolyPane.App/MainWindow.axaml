@@ -12,6 +12,10 @@
         MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBackgroundBrush}">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Ctrl+D1" Command="{Binding ShowFilesCommand}" />
+    <KeyBinding Gesture="Ctrl+D2" Command="{Binding ShowProcessCommand}" />
+  </Window.KeyBindings>
   <Window.Styles>
     <Style Selector="Border.status-error">
       <Setter Property="Background" Value="#35A43A45" />
@@ -144,12 +148,12 @@
                     Classes.active="{Binding IsFilesView}"
                     Content="Files"
                     Command="{Binding ShowFilesCommand}"
-                    ToolTip.Tip="Browse folders and files" />
+                    ToolTip.Tip="Browse folders and files (Ctrl+1)" />
             <Button Classes="nav-mode"
                     Classes.active="{Binding IsProcessView}"
                     Content="Process"
                     Command="{Binding ShowProcessCommand}"
-                    ToolTip.Tip="Browse SYS/SWE trace items" />
+                    ToolTip.Tip="Browse SYS/SWE trace items (Ctrl+2)" />
           </StackPanel>
 
           <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsFilesView}">

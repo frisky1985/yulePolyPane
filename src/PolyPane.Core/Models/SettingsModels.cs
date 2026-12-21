@@ -6,6 +6,7 @@ public sealed class AppSettings
     public string Theme { get; set; } = "Light";
     public bool ShowHidden { get; set; }
     public bool ConfirmDelete { get; set; } = true;
+    public bool ProcessView { get; set; }
     public List<FavoriteItem> Favorites { get; set; } = [];
     public List<PaneSettings> Panes { get; set; } = [];
 }

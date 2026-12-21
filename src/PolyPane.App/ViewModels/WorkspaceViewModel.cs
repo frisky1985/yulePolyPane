@@ -210,10 +210,22 @@ public partial class WorkspaceViewModel : ObservableObject
         ActivePane = Panes[0];
         _initialized = true;
         await Task.WhenAll(Panes.Select(pane => pane.InitializeAsync()));
+        ApplyAdditionalSettings(settings);
         if (!HasStatus)
         {
             ReportStatus("Ready");
         }
+    }
+
+    /// <summary>
+    /// Lets derived view models restore state that the base workspace does not own.
+    /// </summary>
+    protected virtual void ApplyAdditionalSettings(AppSettings settings)
+    {
+    }
+
+    protected virtual void CaptureAdditionalSettings(AppSettings settings)
+    {
     }
 
     public async Task SaveAsync()
@@ -227,6 +239,7 @@ public partial class WorkspaceViewModel : ObservableObject
             Favorites = Favorites.Select(item => item.Favorite).ToList(),
             Panes = Panes.Select(pane => pane.ToSettings()).ToList()
         };
+        CaptureAdditionalSettings(settings);
 
         try
         {

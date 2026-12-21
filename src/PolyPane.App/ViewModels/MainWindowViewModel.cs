@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using PolyPane.App.Services;
+using PolyPane.Core.Models;
 using PolyPane.Core.Services;
 
 namespace PolyPane.App.ViewModels;
@@ -74,4 +75,10 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
 
         ReportStatus($"Located trace source '{Path.GetFileName(path)}'.");
     }
+
+    protected override void ApplyAdditionalSettings(AppSettings settings) =>
+        IsProcessView = settings.ProcessView;
+
+    protected override void CaptureAdditionalSettings(AppSettings settings) =>
+        settings.ProcessView = IsProcessView;
 }

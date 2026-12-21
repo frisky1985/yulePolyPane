@@ -21,6 +21,7 @@ public sealed class JsonSettingsServiceTests
         Assert.Equal(4, settings.Layout);
         Assert.Equal("Light", settings.Theme);
         Assert.True(settings.ConfirmDelete);
+        Assert.False(settings.ProcessView);
         Assert.Empty(settings.Favorites);
     }
 
@@ -36,6 +37,7 @@ public sealed class JsonSettingsServiceTests
             Theme = "Light",
             ShowHidden = true,
             ConfirmDelete = false,
+            ProcessView = true,
             Favorites = [new FavoriteItem("Example", "/tmp/example")],
             Panes = [new PaneSettings { SelectedTabIndex = 1, Tabs = [new TabSettings { Path = "/tmp" }] }]
         };
@@ -47,6 +49,7 @@ public sealed class JsonSettingsServiceTests
         Assert.Equal("Light", actual.Theme);
         Assert.True(actual.ShowHidden);
         Assert.False(actual.ConfirmDelete);
+        Assert.True(actual.ProcessView);
         Assert.Equal(expected.Favorites, actual.Favorites);
         Assert.Equal(1, Assert.Single(actual.Panes).SelectedTabIndex);
         Assert.Equal("/tmp", Assert.Single(actual.Panes[0].Tabs).Path);
