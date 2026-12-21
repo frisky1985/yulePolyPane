@@ -8,20 +8,30 @@ internal static class TraceRules
         TraceDiagnosticCode.MissingAllocation or
         TraceDiagnosticCode.MissingImplementation or
         TraceDiagnosticCode.MissingVerification or
+        TraceDiagnosticCode.MissingRefinement or
+        TraceDiagnosticCode.MissingImpact or
+        TraceDiagnosticCode.MissingUpstreamTrace or
+        TraceDiagnosticCode.UnexpectedProcessAssignment or
         TraceDiagnosticCode.SuspectRelation;
+
     public static IEnumerable<TraceDiagnostic> Evaluate(
         IReadOnlyList<TraceNode> nodes,
         IReadOnlyList<TraceRelation> relations,
         IReadOnlyDictionary<string, List<TraceRelation>> outgoing,
         IReadOnlyDictionary<string, List<TraceRelation>> incoming)
     {
-        var nodeKeys = new HashSet<string>(
-            nodes.Select(node => TraceIdentity.CreateKey(node.Id)),
-            StringComparer.Ordinal);
+        var nodesByKey = new Dictionary<string, TraceNode>(StringComparer.Ordinal);
+        foreach (var node in nodes)
+        {
+            nodesByKey.TryAdd(TraceIdentity.CreateKey(node.Id), node);
+        }
+
+        TraceNode? Resolve(string id) =>
+            nodesByKey.TryGetValue(TraceIdentity.CreateKey(id), out var found) ? found : null;
 
         foreach (var relation in relations)
         {
-            if (!nodeKeys.Contains(TraceIdentity.CreateKey(relation.To)))
+            if (Resolve(relation.To) is null)
             {
                 yield return new TraceDiagnostic
                 {
@@ -32,7 +42,7 @@ internal static class TraceRules
                 };
             }
 
-            if (!nodeKeys.Contains(TraceIdentity.CreateKey(relation.From)))
+            if (Resolve(relation.From) is null)
             {
                 yield return new TraceDiagnostic
                 {
@@ -73,49 +83,25 @@ internal static class TraceRules
                 };
             }
 
-            if (node.Kind == TraceNodeKind.SystemRequirement &&
-                !HasOutgoing(outgoingRelations, TraceRelationKind.AllocatedTo))
+            foreach (var diagnostic in TraceProcessRules.EvaluateNode(node, outgoingRelations, incomingRelations, Resolve))
             {
-                yield return new TraceDiagnostic
-                {
-                    Code = TraceDiagnosticCode.MissingAllocation,
-                    Severity = TraceDiagnosticSeverity.Warning,
-                    NodeId = node.Id,
-                    Source = node.Source,
-                    Message = $"System requirement '{node.Id}' is not allocated to a downstream item."
-                };
+                yield return diagnostic;
             }
 
-            if (node.Kind == TraceNodeKind.SoftwareRequirement &&
-                !HasOutgoing(outgoingRelations, TraceRelationKind.Implements))
+            if (node.Kind is TraceNodeKind.ChangeRequest or TraceNodeKind.Problem &&
+                !outgoingRelations.Any(relation =>
+                    relation.Kind == TraceRelationKind.Affects &&
+                    relation.Status != TraceLinkStatus.Retracted))
             {
                 yield return new TraceDiagnostic
                 {
-                    Code = TraceDiagnosticCode.MissingImplementation,
+                    Code = TraceDiagnosticCode.MissingImpact,
                     Severity = TraceDiagnosticSeverity.Warning,
                     NodeId = node.Id,
                     Source = node.Source,
-                    Message = $"Software requirement '{node.Id}' has no 'implements' link to design or code."
-                };
-            }
-
-            if (node.Kind is TraceNodeKind.SystemRequirement or TraceNodeKind.SoftwareRequirement &&
-                !HasOutgoing(outgoingRelations, TraceRelationKind.VerifiedBy))
-            {
-                yield return new TraceDiagnostic
-                {
-                    Code = TraceDiagnosticCode.MissingVerification,
-                    Severity = TraceDiagnosticSeverity.Warning,
-                    NodeId = node.Id,
-                    Source = node.Source,
-                    Message = $"Requirement '{node.Id}' has no 'verified_by' link to a test."
+                    Message = $"'{node.Id}' has no 'affects' link to the item it changes."
                 };
             }
         }
     }
-
-    private static bool HasOutgoing(
-        List<TraceRelation> relations,
-        TraceRelationKind kind) =>
-        relations.Any(relation => relation.Kind == kind);
 }

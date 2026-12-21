@@ -57,6 +57,10 @@ public enum TraceDiagnosticCode
     MissingAllocation,
     MissingImplementation,
     MissingVerification,
+    MissingRefinement,
+    MissingImpact,
+    MissingUpstreamTrace,
+    UnexpectedProcessAssignment,
     SuspectRelation,
     UnreadableFile
 }
@@ -157,6 +161,7 @@ public sealed record TraceDiagnostic
     public required TraceDiagnosticSeverity Severity { get; init; }
     public required string Message { get; init; }
     public string? NodeId { get; init; }
+    public string? Process { get; init; }
     public TraceSourceLocation? Source { get; init; }
 }
 

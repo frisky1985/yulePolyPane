@@ -20,8 +20,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Action<string> _reportStatus;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
+    private TraceAssuranceReport _assurance = TraceAssurance.Assess(TraceGraph.Empty);
+    private TraceBaseline? _baseline;
     private string _scannedRoot = string.Empty;
     private string _lastSavedRevision = string.Empty;
+    private string _lastScanRevision = string.Empty;
     private CancellationTokenSource? _scanCancellation;
     private TraceNodeViewModel? _selectedNode;
 
@@ -85,6 +88,30 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasGaps;
 
+    [ObservableProperty]
+    private string _assuranceSummary = "No assessment yet.";
+
+    [ObservableProperty]
+    private bool _hasAssessments;
+
+    [ObservableProperty]
+    private string _baselineTitle = "No frozen baseline";
+
+    [ObservableProperty]
+    private string _baselineDetails = "Freeze the current graph to compare later changes.";
+
+    [ObservableProperty]
+    private string _baselineStatusText = string.Empty;
+
+    [ObservableProperty]
+    private string _impactHeader = "Impact (0)";
+
+    [ObservableProperty]
+    private string _impactSummary = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasImpacts;
+
     public TraceExplorerViewModel(
         Func<string> getActivePath,
         Func<string, Task> openSource,
@@ -100,6 +127,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<TraceLinkViewModel> Downstream { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> SelectionGaps { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> Diagnostics { get; } = [];
+    public ObservableCollection<ProcessAssessmentViewModel> Assessments { get; } = [];
+    public ObservableCollection<TraceImpactItemViewModel> Impacts { get; } = [];
 
     public bool HasNodes => !IsEmpty;
 
@@ -115,8 +144,19 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         var cancellation = new CancellationTokenSource();
         var previousCancellation = Interlocked.Exchange(ref _scanCancellation, cancellation);
-        previousCancellation?.Cancel();
-        previousCancellation?.Dispose();
+        if (previousCancellation is not null)
+        {
+            try
+            {
+                previousCancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            previousCancellation.Dispose();
+        }
+
         IsScanning = true;
         StatusText = "Scanning...";
 
@@ -132,10 +172,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 graph = TraceReconciler.Reconcile(_graph, graph);
             }
 
-            ApplyGraph(graph);
             _scannedRoot = scan.RootPath;
+            ApplyGraph(graph);
+            _lastScanRevision = scan.Revision;
             RevisionText = $"Revision {TraceNodeViewModel.ShortRevision(scan.Revision)}";
             await SaveSnapshotAsync(graph, scan.Revision, cancellation.Token);
+            await LoadLatestBaselineAsync();
 
             StatusText = graph.IsEmpty
                 ? $"No polypane declarations found in {Path.GetFileName(scan.RootPath)}."
@@ -156,6 +198,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             if (ReferenceEquals(_scanCancellation, cancellation))
             {
                 IsScanning = false;
+                _scanCancellation = null;
             }
 
             cancellation.Dispose();
@@ -229,6 +272,144 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         await _openSource(_selectedNode.Node.Source.FilePath);
     }
+
+    private bool CanFreezeBaseline() =>
+        !_graph.IsEmpty && _scannedRoot.Length > 0 && _assurance.ErrorCount == 0;
+
+    [RelayCommand(CanExecute = nameof(CanFreezeBaseline))]
+    private async Task FreezeBaselineAsync()
+    {
+        if (_scannedRoot.Length == 0 || _graph.IsEmpty)
+        {
+            return;
+        }
+
+        BaselineStatusText = "Freezing...";
+        try
+        {
+            var store = new TraceBaselineStore(_scannedRoot);
+            var result = await store.FreezeAsync(_graph, _lastScanRevision, DateTimeOffset.Now);
+            if (!result.Frozen)
+            {
+                BaselineStatusText = $"Freeze blocked by {result.Blockers.Count} data error(s).";
+                _reportStatus(BaselineStatusText);
+                return;
+            }
+
+            _baseline = result.Baseline;
+            UpdateBaselineSummary();
+            BaselineStatusText = $"Frozen {_baseline!.BaselineId}.";
+            _reportStatus($"Baseline frozen. {BaselineStatusText}");
+            ShowImpactCommand.NotifyCanExecuteChanged();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or InvalidDataException)
+        {
+            BaselineStatusText = $"Freeze failed: {exception.Message}";
+            _reportStatus(BaselineStatusText);
+        }
+    }
+
+    private bool CanShowImpact() => _baseline is not null && !_graph.IsEmpty;
+
+    [RelayCommand(CanExecute = nameof(CanShowImpact))]
+    private void ShowImpact()
+    {
+        if (_baseline is null)
+        {
+            BaselineStatusText = "Freeze a baseline before checking impact.";
+            _reportStatus(BaselineStatusText);
+            return;
+        }
+
+        var report = TraceImpactAnalyzer.Compare(_baseline, _graph);
+        Impacts.Clear();
+        foreach (var change in report.Changes)
+        {
+            var node = change.After ?? change.Before;
+            if (node is null)
+            {
+                continue;
+            }
+
+            var select = change.After is null ? null : CreateSelection(node.Id);
+            var detail = change.Before is not null && change.After is not null
+                ? $"revision {TraceNodeViewModel.ShortRevision(change.Before.Revision)} → {TraceNodeViewModel.ShortRevision(change.After.Revision)}"
+                : change.Kind == TraceChangeKind.Removed
+                    ? "no longer in the current graph"
+                    : "new since the baseline";
+            Impacts.Add(new TraceImpactItemViewModel(
+                node.Id,
+                $"{node.Id} · {change.Summary}",
+                $"{TraceNodeViewModel.FormatKind(node.Kind)} · {detail}",
+                change.Kind == TraceChangeKind.Removed ? "Baseline only" : "Changed item",
+                suspect: false,
+                select));
+        }
+
+        foreach (var item in report.Impacted)
+        {
+            Impacts.Add(new TraceImpactItemViewModel(
+                item.Node.Id,
+                item.Node.Id,
+                $"{TraceNodeViewModel.FormatKind(item.Node.Kind)} · downstream of {item.RootId}",
+                item.Path.Describe(),
+                item.SuspectPath,
+                CreateSelection(item.Node.Id)));
+        }
+
+        ImpactHeader = $"Impact ({Impacts.Count})";
+        ImpactSummary = report.Summary;
+        HasImpacts = true;
+        BaselineStatusText = report.Summary;
+        _reportStatus($"Impact since {_baseline.BaselineId}: {report.Summary}");
+    }
+
+    private Action? CreateSelection(string nodeId)
+    {
+        if (!_nodesById.TryGetValue(TraceIdentity.CreateKey(nodeId), out var viewModel))
+        {
+            return null;
+        }
+
+        return () => SelectNode(viewModel);
+    }
+
+    private async Task LoadLatestBaselineAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _baseline = await new TraceBaselineStore(_scannedRoot).LoadLatestAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _baseline = null;
+            BaselineStatusText = $"Baseline could not be loaded: {exception.Message}";
+        }
+
+        UpdateBaselineSummary();
+        Impacts.Clear();
+        ImpactHeader = "Impact (0)";
+        ImpactSummary = string.Empty;
+        HasImpacts = false;
+        ShowImpactCommand.NotifyCanExecuteChanged();
+    }
+
+    private void UpdateBaselineSummary()
+    {
+        BaselineTitle = _baseline is null ? "No frozen baseline" : _baseline.BaselineId;
+        BaselineDetails = _baseline is null
+            ? "Freeze the current graph to compare later changes."
+            : $"{_baseline.NodeCount} items · {_baseline.RelationCount} links · {_baseline.FrozenAt.ToLocalTime():yyyy-MM-dd HH:mm} · hash {ShortHash(_baseline.ContentHash)}";
+    }
+
+    private static string ShortHash(string hash) =>
+        hash.Length > 12 ? hash[..12] : hash;
 
     private void SelectDiagnostic(TraceDiagnosticViewModel diagnostic)
     {
@@ -305,6 +486,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNodes));
 
         LoadDiagnostics(graph);
+        RefreshAssurance(graph);
 
         TraceNodeViewModel? selection = null;
         if (previousSelectionId is not null)
@@ -314,6 +496,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         selection ??= Groups.SelectMany(group => group.Nodes).FirstOrDefault();
         SelectNode(selection);
+    }
+
+    private void RefreshAssurance(TraceGraph graph)
+    {
+        _assurance = TraceAssurance.Assess(graph);
+        Assessments.Clear();
+        foreach (var process in _assurance.Processes)
+        {
+            Assessments.Add(new ProcessAssessmentViewModel(process));
+        }
+
+        HasAssessments = Assessments.Count > 0;
+        AssuranceSummary = _assurance.Summary;
+        FreezeBaselineCommand.NotifyCanExecuteChanged();
+        ShowImpactCommand.NotifyCanExecuteChanged();
     }
 
     private void LoadDiagnostics(TraceGraph graph)
@@ -575,4 +772,78 @@ public sealed class TraceDiagnosticViewModel
     public bool IsError { get; }
     public IRelayCommand SelectCommand { get; }
     public string Display => Location.Length == 0 ? Message : $"{Message}  ({Location})";
+}
+
+public sealed class ProcessAssessmentViewModel
+{
+    public ProcessAssessmentViewModel(TraceProcessAssessment assessment)
+    {
+        Process = assessment.Process;
+        StatusText = assessment.Status switch
+        {
+            TraceAssessmentStatus.Ready => "Ready",
+            TraceAssessmentStatus.InProgress => "In progress",
+            TraceAssessmentStatus.Blocked => "Blocked",
+            _ => "Not started"
+        };
+        IsReady = assessment.Status == TraceAssessmentStatus.Ready;
+        IsBlocked = assessment.Status == TraceAssessmentStatus.Blocked;
+        Detail = Describe(assessment);
+        Reason = assessment.Reason;
+    }
+
+    public string Process { get; }
+    public string StatusText { get; }
+    public string Detail { get; }
+    public string Reason { get; }
+    public bool IsReady { get; }
+    public bool IsBlocked { get; }
+
+    private static string Describe(TraceProcessAssessment assessment)
+    {
+        var parts = new List<string> { $"{assessment.NodeCount} item(s)" };
+        if (assessment.GapCount > 0)
+        {
+            parts.Add($"{assessment.GapCount} gap(s)");
+        }
+
+        if (assessment.SuspectCount > 0)
+        {
+            parts.Add($"{assessment.SuspectCount} suspect");
+        }
+
+        if (assessment.ErrorCount > 0)
+        {
+            parts.Add($"{assessment.ErrorCount} error(s)");
+        }
+
+        return string.Join(" · ", parts);
+    }
+}
+
+public sealed class TraceImpactItemViewModel
+{
+    public TraceImpactItemViewModel(
+        string id,
+        string label,
+        string detail,
+        string pathText,
+        bool suspect,
+        Action? select)
+    {
+        Id = id;
+        Label = label;
+        Detail = detail;
+        PathText = pathText;
+        IsSuspect = suspect;
+        SelectCommand = new RelayCommand(() => select?.Invoke());
+    }
+
+    public string Id { get; }
+    public string Label { get; }
+    public string Detail { get; }
+    public string PathText { get; }
+    public bool IsSuspect { get; }
+    public string SuspectBadge => IsSuspect ? "suspect" : string.Empty;
+    public IRelayCommand SelectCommand { get; }
 }

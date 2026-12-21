@@ -28,6 +28,17 @@
       <Setter Property="Padding" Value="12,7" />
       <Setter Property="Margin" Value="0" />
     </Style>
+    <Style Selector="TextBlock.status">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status.ready">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status.blocked">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource WindowBackgroundBrush}">
@@ -67,6 +78,126 @@
                        Foreground="{DynamicResource MutedTextBrush}" />
           </StackPanel>
         </Border>
+
+        <Grid IsVisible="{Binding HasNodes}" ColumnDefinitions="*,350">
+          <Border Grid.Column="0"
+                  Background="{DynamicResource SurfaceBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12"
+                  Margin="0,0,12,0"
+                  VerticalAlignment="Top">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="eyebrow" Text="PROCESS ASSURANCE" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding AssuranceSummary}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Assessments}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ProcessAssessmentViewModel">
+                    <Border Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="8,5"
+                            Margin="0,0,6,6">
+                      <StackPanel Spacing="1" ToolTip.Tip="{Binding Reason}">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding Process}" FontSize="12" FontWeight="SemiBold" />
+                          <TextBlock Grid.Column="1"
+                                     Classes="status"
+                                     Classes.ready="{Binding IsReady}"
+                                     Classes.blocked="{Binding IsBlocked}"
+                                     Text="{Binding StatusText}" />
+                        </Grid>
+                        <TextBlock Text="{Binding Detail}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <StackPanel Grid.Column="1" Spacing="12">
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="eyebrow" Text="BASELINE" />
+                <TextBlock Text="{Binding BaselineTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding BaselineDetails}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                  <Button Classes="primary"
+                          Content="Freeze baseline"
+                          Command="{Binding FreezeBaselineCommand}"
+                          ToolTip.Tip="Frozen baselines are immutable and hash-chained; data errors block freezing" />
+                  <Button Content="Impact since baseline"
+                          Command="{Binding ShowImpactCommand}"
+                          ToolTip.Tip="List changed items and their transitive downstream closure" />
+                </StackPanel>
+                <TextBlock Text="{Binding BaselineStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border IsVisible="{Binding HasImpacts}"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding ImpactHeader}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding ImpactSummary}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding Impacts}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceImpactItemViewModel">
+                        <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Spacing="1">
+                              <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding SuspectBadge}"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ErrorBrush}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
 
         <Border IsVisible="{Binding IsEmpty}"
                 Background="{DynamicResource SurfaceBrush}"
