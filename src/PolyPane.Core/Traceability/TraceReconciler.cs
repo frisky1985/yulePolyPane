@@ -1,0 +1,75 @@
+namespace PolyPane.Core.Traceability;
+
+public static class TraceReconciler
+{
+    /// <summary>
+    /// Carries relations forward across scans: changed upstream revisions make a
+    /// relation suspect, and relations that disappeared become retracted instead
+    /// of being deleted.
+    /// </summary>
+    public static TraceGraph Reconcile(TraceGraph previous, TraceGraph current)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(current);
+
+        var nodes = current.Nodes.ToList();
+        var nodeKeys = new HashSet<string>(
+            nodes.Select(node => TraceIdentity.CreateKey(node.Id)),
+            StringComparer.Ordinal);
+        var diagnostics = new List<TraceDiagnostic>(current.StructuralDiagnostics);
+        var relations = new List<TraceRelation>();
+        var currentKeys = new HashSet<TraceGraphBuilder.RelationKey>();
+
+        foreach (var relation in current.Relations)
+        {
+            currentKeys.Add(TraceGraphBuilder.RelationKey.From(relation));
+            var status = relation.Status;
+            if (relation.Status != TraceLinkStatus.Retracted)
+            {
+                var upstreamChanged = previous.TryGetNode(relation.From, out var previousUpstream) &&
+                                      current.TryGetNode(relation.From, out var currentUpstream) &&
+                                      !string.Equals(previousUpstream.Revision, currentUpstream.Revision, StringComparison.Ordinal);
+                var observedChanged = current.TryGetNode(relation.From, out var observedUpstream) &&
+                                      !string.IsNullOrEmpty(relation.ObservedSourceRevision) &&
+                                      !string.Equals(relation.ObservedSourceRevision, observedUpstream.Revision, StringComparison.Ordinal);
+                if (upstreamChanged || observedChanged)
+                {
+                    status = TraceLinkStatus.Suspect;
+                }
+            }
+
+            relations.Add(relation with { Status = status });
+        }
+
+        foreach (var relation in previous.Relations)
+        {
+            if (relation.Status == TraceLinkStatus.Retracted ||
+                currentKeys.Contains(TraceGraphBuilder.RelationKey.From(relation)))
+            {
+                continue;
+            }
+
+            relations.Add(relation with { Status = TraceLinkStatus.Retracted, ObservedSourceRevision = relation.ObservedSourceRevision });
+            AddHistoricalNode(previous, relation.From, nodes, nodeKeys);
+            AddHistoricalNode(previous, relation.To, nodes, nodeKeys);
+        }
+
+        return new TraceGraph(nodes, relations, diagnostics);
+    }
+
+    private static void AddHistoricalNode(
+        TraceGraph previous,
+        string id,
+        List<TraceNode> nodes,
+        HashSet<string> nodeKeys)
+    {
+        var key = TraceIdentity.CreateKey(id);
+        if (nodeKeys.Contains(key) || !previous.TryGetNode(id, out var node))
+        {
+            return;
+        }
+
+        nodes.Add(node);
+        nodeKeys.Add(key);
+    }
+}

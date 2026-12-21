@@ -1,0 +1,413 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace PolyPane.Core.Traceability;
+
+/// <summary>
+/// Scans Markdown files for fenced <c>polypane</c> JSON blocks. This is the local
+/// file workspace source of truth used until the Feishu connector arrives.
+/// </summary>
+public sealed partial class MarkdownTraceScanner
+{
+    private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bin", "obj", "node_modules", "artifacts", "packages"
+    };
+
+    private static readonly JsonDocumentOptions JsonOptions = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip
+    };
+
+    private readonly Func<string, string?> _readGitHead;
+
+    public MarkdownTraceScanner()
+        : this(GitRevisionReader.TryGetHeadSha)
+    {
+    }
+
+    internal MarkdownTraceScanner(Func<string, string?> readGitHead)
+    {
+        _readGitHead = readGitHead;
+    }
+
+    public async Task<TraceScanResult> ScanAsync(string rootPath, CancellationToken cancellationToken = default)
+    {
+        var root = Path.GetFullPath(rootPath);
+        if (!Directory.Exists(root))
+        {
+            return TraceScanResult.Empty(root);
+        }
+
+        var declarations = new List<TraceDeclaration>();
+        var diagnostics = new List<TraceDiagnostic>();
+        var versionParts = new List<string>();
+        var gitHead = _readGitHead(root);
+
+        foreach (var file in EnumerateMarkdownFiles(root))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string[] lines;
+            try
+            {
+                lines = await File.ReadAllLinesAsync(file, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.UnreadableFile,
+                    Severity = TraceDiagnosticSeverity.Error,
+                    Source = new TraceSourceLocation(file, 1),
+                    Message = $"'{Path.GetFileName(file)}' could not be read: {exception.Message}"
+                });
+                continue;
+            }
+
+            var headings = FindHeadings(lines);
+            var blocks = ParseBlocks(lines, file, headings, root, gitHead, diagnostics);
+            foreach (var block in blocks)
+            {
+                declarations.Add(block.Declaration);
+                versionParts.Add($"{block.RelativePath}:{block.ContentHash}");
+            }
+        }
+
+        var revision = gitHead ?? $"sha256:{HashText(string.Join('\n', versionParts))}";
+        return new TraceScanResult
+        {
+            RootPath = root,
+            Revision = revision,
+            Declarations = declarations,
+            Diagnostics = diagnostics
+        };
+    }
+
+    public static string HashText(string text)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        return Convert.ToHexStringLower(bytes);
+    }
+
+    private static IEnumerable<string> EnumerateMarkdownFiles(string root)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            var directory = pending.Pop();
+            string[] files;
+            string[] children;
+            try
+            {
+                files = Directory.GetFiles(directory, "*.md");
+                children = Directory.GetDirectories(directory);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(value => value, StringComparer.Ordinal))
+            {
+                yield return file;
+            }
+
+            foreach (var child in children.OrderByDescending(value => value, StringComparer.Ordinal))
+            {
+                var name = Path.GetFileName(child);
+                if (name.StartsWith('.') || ExcludedDirectories.Contains(name))
+                {
+                    continue;
+                }
+
+                pending.Push(child);
+            }
+        }
+    }
+
+    private List<BlockResult> ParseBlocks(
+        string[] lines,
+        string file,
+        List<(int Index, string Text)> headings,
+        string root,
+        string? gitHead,
+        List<TraceDiagnostic> diagnostics)
+    {
+        var results = new List<BlockResult>();
+        var index = 0;
+        while (index < lines.Length)
+        {
+            var opening = FenceRegex().Match(lines[index]);
+            if (!opening.Success)
+            {
+                index++;
+                continue;
+            }
+
+            var fence = opening.Groups["fence"].Value;
+            var info = opening.Groups["info"].Value.Trim();
+            var closing = FindClosingFence(lines, index + 1, fence);
+            if (!string.Equals(info, "polypane", StringComparison.OrdinalIgnoreCase))
+            {
+                index = closing + 1;
+                continue;
+            }
+
+            var content = string.Join('\n', lines[(index + 1)..closing]);
+            var lineNumber = index + 1;
+            var source = new TraceSourceLocation(file, lineNumber);
+            var contentHash = HashText(content);
+            var revision = gitHead is null ? $"sha256:{contentHash}" : $"{gitHead}:{contentHash}";
+
+            var declaration = ParseDeclaration(content, source, revision, headings, index, closing, diagnostics);
+            if (declaration is not null)
+            {
+                results.Add(new BlockResult(declaration, Path.GetRelativePath(root, file), contentHash));
+            }
+
+            index = closing + 1;
+        }
+
+        return results;
+    }
+
+    private static int FindClosingFence(string[] lines, int start, string openingFence)
+    {
+        var fenceChar = openingFence[0];
+        for (var index = start; index < lines.Length; index++)
+        {
+            var candidate = lines[index].Trim();
+            if (candidate.Length >= openingFence.Length &&
+                candidate.All(character => character == fenceChar))
+            {
+                return index;
+            }
+        }
+
+        return lines.Length;
+    }
+
+    private static TraceDeclaration? ParseDeclaration(
+        string content,
+        TraceSourceLocation source,
+        string revision,
+        List<(int Index, string Text)> headings,
+        int openingIndex,
+        int closingIndex,
+        List<TraceDiagnostic> diagnostics)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(content, JsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            diagnostics.Add(new TraceDiagnostic
+            {
+                Code = TraceDiagnosticCode.InvalidJson,
+                Severity = TraceDiagnosticSeverity.Error,
+                Source = source,
+                Message = $"The polypane block at {source.DisplayName} is not valid JSON: {exception.Message}"
+            });
+            return null;
+        }
+
+        using (document)
+        {
+            var rootElement = document.RootElement;
+            if (rootElement.ValueKind != JsonValueKind.Object)
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.InvalidJson,
+                    Severity = TraceDiagnosticSeverity.Error,
+                    Source = source,
+                    Message = $"The polypane block at {source.DisplayName} must be a JSON object."
+                });
+                return null;
+            }
+
+            var id = ReadString(rootElement, "id");
+            if (!TraceIdentity.IsValid(id))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.MissingId,
+                    Severity = TraceDiagnosticSeverity.Error,
+                    Source = source,
+                    Message = $"The polypane block at {source.DisplayName} has no stable 'id'."
+                });
+                return null;
+            }
+
+            if (!TryParseNodeKind(ReadString(rootElement, "kind"), out var kind))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.UnknownNodeKind,
+                    Severity = TraceDiagnosticSeverity.Error,
+                    NodeId = TraceIdentity.Normalize(id),
+                    Source = source,
+                    Message = $"Node '{id}' declares the unknown kind '{ReadString(rootElement, "kind")}'."
+                });
+                return null;
+            }
+
+            var processes = new List<string>();
+            if (rootElement.TryGetProperty("processes", out var processesElement) &&
+                processesElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var processElement in processesElement.EnumerateArray())
+                {
+                    var value = processElement.GetString();
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        continue;
+                    }
+
+                    if (TraceProcessValues.IsKnown(value.Trim()))
+                    {
+                        var canonical = TraceProcessValues.Canonicalize(value.Trim());
+                        if (!processes.Contains(canonical, StringComparer.Ordinal))
+                        {
+                            processes.Add(canonical);
+                        }
+                    }
+                    else
+                    {
+                        diagnostics.Add(new TraceDiagnostic
+                        {
+                            Code = TraceDiagnosticCode.UnknownProcess,
+                            Severity = TraceDiagnosticSeverity.Warning,
+                            NodeId = TraceIdentity.Normalize(id),
+                            Source = source,
+                            Message = $"Node '{id}' references the unknown process area '{value}'."
+                        });
+                    }
+                }
+            }
+
+            var links = new List<TraceLinkDeclaration>();
+            if (rootElement.TryGetProperty("links", out var linksElement) &&
+                linksElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var linkElement in linksElement.EnumerateArray())
+                {
+                    var typeText = ReadString(linkElement, "type");
+                    var target = ReadString(linkElement, "target");
+                    if (!TraceRelationLabels.TryParseDeclaration(typeText, out var relationKind))
+                    {
+                        diagnostics.Add(new TraceDiagnostic
+                        {
+                            Code = TraceDiagnosticCode.UnknownRelationKind,
+                            Severity = TraceDiagnosticSeverity.Error,
+                            NodeId = TraceIdentity.Normalize(id),
+                            Source = source,
+                            Message = $"Node '{id}' declares the unknown relation type '{typeText}'."
+                        });
+                        continue;
+                    }
+
+                    if (!TraceIdentity.IsValid(target))
+                    {
+                        diagnostics.Add(new TraceDiagnostic
+                        {
+                            Code = TraceDiagnosticCode.MissingLinkTarget,
+                            Severity = TraceDiagnosticSeverity.Error,
+                            NodeId = TraceIdentity.Normalize(id),
+                            Source = source,
+                            Message = $"Node '{id}' declares a '{typeText}' link without a target."
+                        });
+                        continue;
+                    }
+
+                    links.Add(new TraceLinkDeclaration(relationKind, TraceIdentity.Normalize(target)));
+                }
+            }
+
+            var explicitTitle = ReadString(rootElement, "title");
+            var title = !string.IsNullOrWhiteSpace(explicitTitle)
+                ? explicitTitle.Trim()
+                : FindHeading(headings, openingIndex, closingIndex);
+
+            return new TraceDeclaration
+            {
+                Id = TraceIdentity.Normalize(id),
+                Kind = kind,
+                Title = title ?? string.Empty,
+                Processes = processes,
+                Links = links,
+                Source = source,
+                Revision = revision
+            };
+        }
+    }
+
+    private static string? FindHeading(
+        List<(int Index, string Text)> headings,
+        int openingIndex,
+        int closingIndex)
+    {
+        var preceding = headings.LastOrDefault(heading => heading.Index < openingIndex);
+        if (preceding.Text is not null)
+        {
+            return preceding.Text;
+        }
+
+        var following = headings.FirstOrDefault(heading => heading.Index > closingIndex);
+        return following.Text;
+    }
+
+    private static List<(int Index, string Text)> FindHeadings(string[] lines)
+    {
+        var headings = new List<(int Index, string Text)>();
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var match = HeadingRegex().Match(lines[index]);
+            if (match.Success)
+            {
+                headings.Add((index, match.Groups["text"].Value.Trim()));
+            }
+        }
+
+        return headings;
+    }
+
+    private static bool TryParseNodeKind(string? value, out TraceNodeKind kind)
+    {
+        kind = default;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        foreach (var candidate in Enum.GetValues<TraceNodeKind>())
+        {
+            if (string.Equals(candidate.ToString(), value.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? ReadString(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private sealed record BlockResult(TraceDeclaration Declaration, string RelativePath, string ContentHash);
+
+    [GeneratedRegex("^ {0,3}(?<fence>`{3,}|~{3,})(?<info>[^`~]*)$")]
+    private static partial Regex FenceRegex();
+
+    [GeneratedRegex("^ {0,3}#{1,6}\\s+(?<text>.+?)\\s*#*\\s*$")]
+    private static partial Regex HeadingRegex();
+}

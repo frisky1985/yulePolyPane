@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>PolyPane.Core</AssemblyName>
+    <RootNamespace>PolyPane.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,220 @@
+namespace PolyPane.Core.Traceability;
+
+public enum TraceNodeKind
+{
+    StakeholderRequirement,
+    SystemRequirement,
+    SystemArchitecture,
+    SystemIntegrationTest,
+    SystemQualificationTest,
+    SoftwareRequirement,
+    SoftwareArchitecture,
+    SoftwareDetailedDesign,
+    CodeUnit,
+    UnitTest,
+    SoftwareIntegrationTest,
+    SoftwareQualificationTest,
+    Problem,
+    ChangeRequest,
+    Evidence
+}
+
+public enum TraceRelationKind
+{
+    Refines,
+    AllocatedTo,
+    Implements,
+    VerifiedBy,
+    Affects
+}
+
+public enum TraceLinkStatus
+{
+    Active,
+    Suspect,
+    Retracted
+}
+
+public enum TraceDiagnosticSeverity
+{
+    Info,
+    Warning,
+    Error
+}
+
+public enum TraceDiagnosticCode
+{
+    InvalidJson,
+    MissingId,
+    DuplicateId,
+    UnknownNodeKind,
+    UnknownRelationKind,
+    UnknownProcess,
+    DanglingTarget,
+    MissingLinkTarget,
+    DuplicateRelation,
+    IsolatedNode,
+    MissingAllocation,
+    MissingImplementation,
+    MissingVerification,
+    SuspectRelation,
+    UnreadableFile
+}
+
+public static class TraceProcessValues
+{
+    public static readonly IReadOnlyList<string> All =
+    [
+        "SYS.1", "SYS.2", "SYS.3", "SYS.4", "SYS.5",
+        "SWE.1", "SWE.2", "SWE.3", "SWE.4", "SWE.5", "SWE.6"
+    ];
+
+    public static bool IsKnown(string process) =>
+        All.Contains(process, StringComparer.OrdinalIgnoreCase);
+
+    public static string Canonicalize(string process) =>
+        All.First(value => string.Equals(value, process, StringComparison.OrdinalIgnoreCase));
+}
+
+public static class TraceRelationLabels
+{
+    public static string ToDeclarationName(this TraceRelationKind kind) => kind switch
+    {
+        TraceRelationKind.Refines => "refines",
+        TraceRelationKind.AllocatedTo => "allocated_to",
+        TraceRelationKind.Implements => "implements",
+        TraceRelationKind.VerifiedBy => "verified_by",
+        TraceRelationKind.Affects => "affects",
+        _ => kind.ToString()
+    };
+
+    public static bool TryParseDeclaration(string? value, out TraceRelationKind kind)
+    {
+        kind = default;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        foreach (var candidate in Enum.GetValues<TraceRelationKind>())
+        {
+            if (string.Equals(candidate.ToDeclarationName(), value.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string ToDisplayName(this TraceRelationKind kind) => kind switch
+    {
+        TraceRelationKind.Refines => "refines",
+        TraceRelationKind.AllocatedTo => "allocated to",
+        TraceRelationKind.Implements => "implemented by",
+        TraceRelationKind.VerifiedBy => "verified by",
+        TraceRelationKind.Affects => "affects",
+        _ => kind.ToString()
+    };
+}
+
+public sealed record TraceSourceLocation(string FilePath, int Line)
+{
+    public string DisplayName => $"{Path.GetFileName(FilePath)}:{Line}";
+}
+
+public sealed record TraceNode
+{
+    public required string Id { get; init; }
+    public required TraceNodeKind Kind { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public IReadOnlyList<string> Processes { get; init; } = [];
+    public required TraceSourceLocation Source { get; init; }
+    public required string Revision { get; init; }
+
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Id : Title;
+
+    public string ProcessSummary => Processes.Count == 0 ? "Unassigned" : string.Join(", ", Processes);
+}
+
+public sealed record TraceRelation
+{
+    public required string From { get; init; }
+    public required string To { get; init; }
+    public required TraceRelationKind Kind { get; init; }
+    public string Provenance { get; init; } = "markdown";
+    public TraceLinkStatus Status { get; init; } = TraceLinkStatus.Active;
+    public string? ObservedSourceRevision { get; init; }
+
+    public string Describe() =>
+        $"{From} --{Kind.ToDeclarationName()}--> {To}";
+}
+
+public sealed record TraceDiagnostic
+{
+    public required TraceDiagnosticCode Code { get; init; }
+    public required TraceDiagnosticSeverity Severity { get; init; }
+    public required string Message { get; init; }
+    public string? NodeId { get; init; }
+    public TraceSourceLocation? Source { get; init; }
+}
+
+public sealed record TraceLinkDeclaration(TraceRelationKind Kind, string Target);
+
+public sealed record TraceDeclaration
+{
+    public required string Id { get; init; }
+    public required TraceNodeKind Kind { get; init; }
+    public string Title { get; init; } = string.Empty;
+    public IReadOnlyList<string> Processes { get; init; } = [];
+    public IReadOnlyList<TraceLinkDeclaration> Links { get; init; } = [];
+    public required TraceSourceLocation Source { get; init; }
+    public required string Revision { get; init; }
+
+    public TraceNode ToNode() => new()
+    {
+        Id = TraceIdentity.Normalize(Id),
+        Kind = Kind,
+        Title = Title,
+        Processes = Processes,
+        Source = Source,
+        Revision = Revision
+    };
+}
+
+public sealed record TraceScanResult
+{
+    public required string RootPath { get; init; }
+    public required string Revision { get; init; }
+    public IReadOnlyList<TraceDeclaration> Declarations { get; init; } = [];
+    public IReadOnlyList<TraceDiagnostic> Diagnostics { get; init; } = [];
+
+    public static TraceScanResult Empty(string rootPath) => new()
+    {
+        RootPath = rootPath,
+        Revision = string.Empty
+    };
+}
+
+public sealed record TracePath
+{
+    public required IReadOnlyList<TraceNode> Nodes { get; init; }
+    public required IReadOnlyList<TraceRelation> Relations { get; init; }
+
+    public TraceNode Start => Nodes[0];
+    public TraceNode End => Nodes[^1];
+    public int Depth => Relations.Count;
+
+    public string Describe()
+    {
+        var parts = new List<string> { Nodes[0].Id };
+        for (var index = 0; index < Relations.Count; index++)
+        {
+            parts.Add($"--{Relations[index].Kind.ToDeclarationName()}-->");
+            parts.Add(Nodes[index + 1].Id);
+        }
+
+        return string.Join(' ', parts);
+    }
+}

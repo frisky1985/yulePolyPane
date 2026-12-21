@@ -1,0 +1,208 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyPane.App.ViewModels"
+             x:Class="PolyPane.App.Views.TraceExplorerView"
+             x:DataType="vm:TraceExplorerViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Button.trace-link">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="Margin" Value="0,2" />
+    </Style>
+    <Style Selector="Button.trace-diag">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*" Background="{DynamicResource WindowBackgroundBrush}">
+    <Border Grid.Row="0"
+            Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="14,8">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Spacing="1">
+          <TextBlock Text="Trace Explorer" FontSize="15" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding ProjectPath}"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="{Binding RevisionText}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+          <Button Classes="primary" Content="Scan folder" Command="{Binding RescanCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="14" Spacing="12">
+        <Border Background="{DynamicResource SurfaceAltBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,8">
+          <StackPanel Spacing="2">
+            <TextBlock Text="{Binding SummaryText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding StatusText}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+        </Border>
+
+        <Border IsVisible="{Binding IsEmpty}"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="24">
+          <StackPanel Spacing="8" HorizontalAlignment="Center" MaxWidth="560">
+            <TextBlock Text="No trace items yet" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding EmptyMessage}"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="4" Padding="10">
+              <TextBlock FontFamily="Consolas, Menlo, monospace"
+                         FontSize="12"
+                         TextWrapping="Wrap"
+                         Text='Add a fenced block named polypane with JSON: {&quot;id&quot;:&quot;SYSREQ-001&quot;,&quot;kind&quot;:&quot;SystemRequirement&quot;,&quot;processes&quot;:[&quot;SYS.2&quot;],&quot;links&quot;:[{&quot;type&quot;:&quot;allocated_to&quot;,&quot;target&quot;:&quot;SWEREQ-001&quot;}]}' />
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Grid IsVisible="{Binding HasNodes}" ColumnDefinitions="*,330">
+          <StackPanel Grid.Column="0" Spacing="14" Margin="0,0,14,0">
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14">
+              <StackPanel Spacing="5">
+                <TextBlock Classes="eyebrow" Text="SELECTED ITEM" />
+                <TextBlock Text="{Binding SelectionTitle}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SelectionKind}" Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding SelectionDetails}" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
+                  <Button Classes="primary" Content="Open source" Command="{Binding OpenSourceCommand}" IsEnabled="{Binding HasSelection}" />
+                  <TextBlock Text="{Binding SelectionState}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <StackPanel Spacing="3">
+              <TextBlock Text="{Binding UpstreamHeader}" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Upstream}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceLinkViewModel">
+                    <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding LinkText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                        <TextBlock Text="{Binding TargetId}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding TargetTitle}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="No upstream links for this item." IsVisible="{Binding !HasUpstream}" Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+
+            <StackPanel Spacing="3">
+              <TextBlock Text="{Binding DownstreamHeader}" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Downstream}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceLinkViewModel">
+                    <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding LinkText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                        <TextBlock Text="{Binding TargetId}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding TargetTitle}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="No downstream links for this item." IsVisible="{Binding !HasDownstream}" Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+
+            <StackPanel Spacing="3" IsVisible="{Binding HasGaps}">
+              <TextBlock Text="{Binding GapsHeader}" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding SelectionGaps}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceDiagnosticViewModel">
+                    <TextBlock Text="{Binding Message}"
+                               TextWrapping="Wrap"
+                               FontSize="12"
+                               Margin="0,1"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+
+          <Border Grid.Column="1"
+                  Background="{DynamicResource SurfaceBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  VerticalAlignment="Top">
+            <Grid RowDefinitions="Auto,Auto,*">
+              <Border Grid.Row="0" Padding="12,8" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <TextBlock Text="{Binding DiagnosticsHeader}" FontWeight="SemiBold" />
+              </Border>
+              <TextBlock Grid.Row="1"
+                         Margin="12,8"
+                         Text="No diagnostics. Select an item to inspect its gaps."
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         IsVisible="{Binding !HasDiagnostics}" />
+              <ScrollViewer Grid.Row="2" MaxHeight="560" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasDiagnostics}">
+                <ItemsControl ItemsSource="{Binding Diagnostics}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceDiagnosticViewModel">
+                      <Button Classes="trace-diag" Command="{Binding SelectCommand}">
+                        <StackPanel Spacing="2">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding SeverityText}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ErrorBrush}"
+                                       IsVisible="{Binding IsError}" />
+                            <TextBlock Text="{Binding SeverityText}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       IsVisible="{Binding !IsError}" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" />
+                          <TextBlock Text="{Binding Location}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+        </Grid>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

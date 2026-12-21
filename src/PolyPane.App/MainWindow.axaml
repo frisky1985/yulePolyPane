@@ -1,0 +1,320 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PolyPane.App.ViewModels"
+        xmlns:views="using:PolyPane.App.Views"
+        x:Class="PolyPane.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="PolyPane"
+        Icon="/Assets/polypane.png"
+        Width="1500"
+        Height="900"
+        MinWidth="960"
+        MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBackgroundBrush}">
+  <Window.Styles>
+    <Style Selector="Border.status-error">
+      <Setter Property="Background" Value="#35A43A45" />
+    </Style>
+    <Style Selector="Border.status-error TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="Button.nav-mode">
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="Button.nav-mode.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="Button.nav-mode.active">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.trace-node">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="Margin" Value="2,0" />
+    </Style>
+    <Style Selector="Button.trace-node.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+    <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <Grid Margin="12,4" ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+          <Image Source="/Assets/polypane.png" Width="20" Height="20" VerticalAlignment="Center" />
+          <TextBlock Text="PolyPane" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock Text="File manager" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Layout" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,6,0" />
+          <Button Classes="quiet" Content="1 Pane" Command="{Binding SetLayoutCommand}" CommandParameter="1" ToolTip.Tip="Single pane (Ctrl+1)" />
+          <Button Classes="quiet" Content="2 Panes" Command="{Binding SetLayoutCommand}" CommandParameter="2" ToolTip.Tip="Two panes (Ctrl+2)" />
+          <Button Classes="quiet" Content="4 Panes" Command="{Binding SetLayoutCommand}" CommandParameter="4" ToolTip.Tip="Four panes (Ctrl+4)" />
+          <Button Classes="quiet" Content="{Binding ThemeButtonText}" Command="{Binding ToggleThemeCommand}" Margin="12,0,0,0" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <Grid Margin="8,3" ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="1">
+          <Button Classes="tool primary"
+                  Command="{Binding NewFolderCommand}"
+                  AutomationProperties.Name="New folder"
+                  ToolTip.Tip="New folder in the active pane">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M1,4 L7,4 L9,6 L15,6 L15,15 L1,15 Z M12,1 L12,5 M10,3 L14,3" />
+          </Button>
+          <Button Classes="tool"
+                  Command="{Binding NewFileCommand}"
+                  AutomationProperties.Name="New file"
+                  ToolTip.Tip="New empty file in the active pane">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,1 L9,1 L14,6 L14,15 L2,15 Z M9,1 L9,6 L14,6 M7,8 L7,12 M5,10 L9,10" />
+          </Button>
+          <Border Width="1" Height="20" Margin="7,0" Background="{DynamicResource MutedTextBrush}" Opacity="0.4" VerticalAlignment="Center" />
+          <Button Classes="tool"
+                  Command="{Binding RenameCommand}"
+                  AutomationProperties.Name="Rename"
+                  ToolTip.Tip="Rename selected item (F2)">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M3,11 L3,14 L6,14 L15,5 L12,2 Z M10,4 L13,7" />
+          </Button>
+          <Border Width="1" Height="20" Margin="7,0" Background="{DynamicResource MutedTextBrush}" Opacity="0.4" VerticalAlignment="Center" />
+          <Button Classes="tool"
+                  Command="{Binding CopyToOtherCommand}"
+                  AutomationProperties.Name="Copy to other pane"
+                  ToolTip.Tip="Copy selected items to the other visible pane">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M5,2 L14,2 L14,11 M2,5 L11,5 L11,14 L2,14 Z" />
+          </Button>
+          <Button Classes="tool"
+                  Command="{Binding MoveToOtherCommand}"
+                  AutomationProperties.Name="Move to other pane"
+                  ToolTip.Tip="Move selected items to the other visible pane">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M2,2 L9,2 L9,13 L2,13 Z M11,7.5 L16,7.5 M13.5,5 L16,7.5 L13.5,10" />
+          </Button>
+          <Button Classes="tool"
+                  Command="{Binding DeleteCommand}"
+                  AutomationProperties.Name="Delete"
+                  ToolTip.Tip="Move selected items to Recycle Bin (Delete)">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M3,4 L13,4 M6,4 L6,2 L10,2 L10,4 M4,4 L5,15 L11,15 L12,4 M7,7 L7,12 M10,7 L10,12" />
+          </Button>
+          <Border Width="1" Height="20" Margin="7,0" Background="{DynamicResource MutedTextBrush}" Opacity="0.4" VerticalAlignment="Center" />
+          <Button Classes="tool"
+                  Command="{Binding UndoCommand}"
+                  AutomationProperties.Name="Undo"
+                  ToolTip.Tip="Undo file operation (Ctrl+Z)">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M6,3 L2,7 L6,11 M2,7 L10,7 L14,11 L14,14" />
+          </Button>
+          <Button Classes="tool"
+                  Command="{Binding RedoCommand}"
+                  AutomationProperties.Name="Redo"
+                  ToolTip.Tip="Redo file operation (Ctrl+Y)">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M10,3 L14,7 L10,11 M14,7 L6,7 L2,11 L2,14" />
+          </Button>
+          <Button Classes="tool"
+                  Command="{Binding RefreshCommand}"
+                  AutomationProperties.Name="Refresh"
+                  ToolTip.Tip="Refresh active tab (F5)">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M13,5 L13,1 L9,1 M13,5 C10,1 3,3 3,8 C3,14 11,16 14,11" />
+          </Button>
+        </StackPanel>
+        <CheckBox Grid.Column="1"
+                  Content="Show hidden"
+                  IsChecked="{Binding ShowHidden}"
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="Show hidden and system items in every pane" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="260,4,*" MinHeight="0">
+      <Border Grid.Column="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+        <Grid RowDefinitions="Auto,*">
+          <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="6,6,6,4" Spacing="3">
+            <Button Classes="nav-mode"
+                    Classes.active="{Binding IsFilesView}"
+                    Content="Files"
+                    Command="{Binding ShowFilesCommand}"
+                    ToolTip.Tip="Browse folders and files" />
+            <Button Classes="nav-mode"
+                    Classes.active="{Binding IsProcessView}"
+                    Content="Process"
+                    Command="{Binding ShowProcessCommand}"
+                    ToolTip.Tip="Browse SYS/SWE trace items" />
+          </StackPanel>
+
+          <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsFilesView}">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="8,7,5,4">
+              <TextBlock Grid.Column="0" Text="Folders" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button Grid.Column="1"
+                      Classes="quiet"
+                      Width="26"
+                      Height="24"
+                      Padding="4"
+                      Command="{Binding AddFavoriteCommand}"
+                      AutomationProperties.Name="Add favorite"
+                      ToolTip.Tip="Add the active tab's folder to Favorites">
+                <Path Width="14" Height="14" Stretch="Uniform" Data="M8,1 L10,6 L15,6 L11,9 L12.5,14 L8,11 L3.5,14 L5,9 L1,6 L6,6 Z" />
+              </Button>
+            </Grid>
+            <TreeView Grid.Row="1"
+                      ItemsSource="{Binding DirectoryRoots}"
+                      SelectedItem="{Binding SelectedDirectory}"
+                      Margin="3"
+                      ScrollViewer.HorizontalScrollBarVisibility="Auto">
+              <TreeView.ItemTemplate>
+                <TreeDataTemplate x:DataType="vm:DirectoryTreeItemViewModel" DataType="vm:DirectoryTreeItemViewModel" ItemsSource="{Binding Children}">
+                  <StackPanel Orientation="Horizontal">
+                    <Path Width="14" Height="12" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{DynamicResource FolderBrush}" Data="M0,1 L5,1 L7,3 L14,3 L14,12 L0,12 Z" />
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip.Tip="{Binding FullPath}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </TreeDataTemplate>
+              </TreeView.ItemTemplate>
+            </TreeView>
+            <TextBlock Grid.Row="2" Text="Favorites" FontWeight="SemiBold" Margin="10,6,5,3" />
+            <Border Grid.Row="3" MaxHeight="150" VerticalAlignment="Top" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,2,0,0">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Favorites}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FavoriteItemViewModel" DataType="vm:FavoriteItemViewModel">
+                      <Grid ColumnDefinitions="*,Auto" Margin="3,1">
+                        <Button Grid.Column="0"
+                                Classes="quiet"
+                                HorizontalContentAlignment="Left"
+                                Content="{Binding Name}"
+                                Command="{Binding OpenCommand}"
+                                ToolTip.Tip="{Binding Path}" />
+                        <Button Grid.Column="1" Classes="quiet" Content="×" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove favorite" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+
+          <Grid Grid.Row="1" RowDefinitions="Auto,*" IsVisible="{Binding IsProcessView}">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="10,6,6,4">
+              <TextBlock Grid.Column="0" Text="Processes" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button Grid.Column="1"
+                      Classes="quiet"
+                      Content="Scan"
+                      Command="{Binding TraceExplorer.RescanCommand}"
+                      ToolTip.Tip="Scan the active folder for polypane trace blocks" />
+            </Grid>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding TraceExplorer.Groups}" Margin="4,0,4,8">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ProcessGroupViewModel">
+                    <StackPanel Margin="0,3,0,1">
+                      <TextBlock Text="{Binding Header}"
+                                 FontSize="11"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 Margin="6,3,6,2" />
+                      <ItemsControl ItemsSource="{Binding Nodes}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TraceNodeViewModel">
+                            <Button Classes="trace-node"
+                                    Classes.selected="{Binding IsSelected}"
+                                    Command="{Binding SelectCommand}"
+                                    ToolTip.Tip="{Binding SourcePath}">
+                              <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="0">
+                                  <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding KindText}"
+                                             FontSize="11"
+                                             Foreground="{DynamicResource MutedTextBrush}"
+                                             TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           Text="!"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource ErrorBrush}"
+                                           IsVisible="{Binding HasGaps}"
+                                           ToolTip.Tip="{Binding GapBadge}" />
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <GridSplitter Grid.Column="1"
+                    Width="4"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    Background="Transparent"
+                    ResizeDirection="Columns"
+                    ToolTip.Tip="Drag to resize navigation" />
+
+      <Panel Grid.Column="2">
+        <ItemsControl IsVisible="{Binding IsFilesView}" ItemsSource="{Binding VisiblePanes}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate x:DataType="vm:MainWindowViewModel">
+              <UniformGrid Columns="{Binding LayoutColumns}" Rows="{Binding LayoutRows}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:FilePaneViewModel" DataType="vm:FilePaneViewModel">
+              <views:FilePaneView HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ContentControl IsVisible="{Binding IsProcessView}" Content="{Binding TraceExplorer}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:TraceExplorerViewModel">
+              <views:TraceExplorerView />
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </Panel>
+    </Grid>
+
+    <Border Grid.Row="3"
+            IsVisible="{Binding TaskCenter.HasActivity}"
+            Background="{DynamicResource SurfaceAltBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="8,4">
+      <Grid ColumnDefinitions="220,*,190,180,Auto,Auto" RowDefinitions="Auto,Auto">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="File operation" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding TaskCenter.Description}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TaskCenter.Description}" />
+        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TaskCenter.CurrentPath}" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TaskCenter.CurrentPath}" />
+        <ProgressBar Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding TaskCenter.ProgressValue}" Height="7" VerticalAlignment="Center" Margin="0,3,12,0" />
+        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding TaskCenter.ProgressText}" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding TaskCenter.BytesText}" VerticalAlignment="Center" />
+        <Button Grid.Row="0" Grid.RowSpan="2" Grid.Column="4" Content="Cancel" Command="{Binding TaskCenter.CancelCommand}" IsVisible="{Binding TaskCenter.IsRunning}" />
+        <Button Grid.Row="0" Grid.RowSpan="2" Grid.Column="5" Classes="quiet" Content="Dismiss" Command="{Binding TaskCenter.DismissCommand}" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="4" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="8,3">
+      <Grid ColumnDefinitions="2*,*,3*,Auto">
+        <TextBlock Grid.Column="0" Text="{Binding CurrentLocation}" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CurrentLocation}" />
+        <TextBlock Grid.Column="1" Text="{Binding ActiveSelectionSummary}" Margin="10,0" TextTrimming="CharacterEllipsis" />
+        <Border Grid.Column="2" Classes.error="{Binding IsStatusError}" IsVisible="{Binding HasStatus}" CornerRadius="3" Padding="6,1">
+          <TextBlock Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusMessage}" />
+        </Border>
+        <Button Grid.Column="3" Classes="quiet" Content="×" Command="{Binding DismissStatusCommand}" IsVisible="{Binding HasStatus}" ToolTip.Tip="Dismiss status message" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

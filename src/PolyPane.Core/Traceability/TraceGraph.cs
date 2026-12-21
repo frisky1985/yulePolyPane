@@ -1,0 +1,196 @@
+namespace PolyPane.Core.Traceability;
+
+public sealed class TraceGraph
+{
+    private readonly Dictionary<string, TraceNode> _nodesByKey;
+    private readonly List<TraceRelation> _relations;
+    private readonly Dictionary<string, List<TraceRelation>> _outgoing;
+    private readonly Dictionary<string, List<TraceRelation>> _incoming;
+    private readonly List<TraceDiagnostic> _diagnostics;
+
+    internal TraceGraph(
+        IEnumerable<TraceNode> nodes,
+        IEnumerable<TraceRelation> relations,
+        IEnumerable<TraceDiagnostic>? diagnostics = null)
+    {
+        var nodeList = new List<TraceNode>();
+        _nodesByKey = new Dictionary<string, TraceNode>(StringComparer.Ordinal);
+        foreach (var node in nodes)
+        {
+            var key = TraceIdentity.CreateKey(node.Id);
+            if (_nodesByKey.TryAdd(key, node))
+            {
+                nodeList.Add(node);
+            }
+        }
+
+        _relations = [.. relations];
+        _outgoing = new Dictionary<string, List<TraceRelation>>(StringComparer.Ordinal);
+        _incoming = new Dictionary<string, List<TraceRelation>>(StringComparer.Ordinal);
+        foreach (var relation in _relations)
+        {
+            var fromKey = TraceIdentity.CreateKey(relation.From);
+            var toKey = TraceIdentity.CreateKey(relation.To);
+            AddToIndex(_outgoing, fromKey, relation);
+            AddToIndex(_incoming, toKey, relation);
+        }
+
+        Nodes = nodeList;
+        _diagnostics = [.. diagnostics ?? []];
+        StructuralDiagnostics = [.. _diagnostics];
+        _diagnostics.AddRange(TraceRules.Evaluate(nodeList, _relations, _outgoing, _incoming));
+        Diagnostics = [.. _diagnostics
+            .OrderByDescending(item => item.Severity)
+            .ThenBy(item => item.Code)
+            .ThenBy(item => item.NodeId, StringComparer.Ordinal)
+            .ThenBy(item => item.Message, StringComparer.Ordinal)];
+    }
+
+    public static TraceGraph Empty { get; } = new([], []);
+
+    public IReadOnlyList<TraceNode> Nodes { get; }
+    public IReadOnlyList<TraceRelation> Relations => _relations;
+    public IReadOnlyList<TraceDiagnostic> Diagnostics { get; }
+
+    internal IReadOnlyList<TraceDiagnostic> StructuralDiagnostics { get; }
+
+    public bool IsEmpty => Nodes.Count == 0;
+
+    public bool TryGetNode(string? id, out TraceNode node)
+    {
+        node = null!;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return false;
+        }
+
+        if (_nodesByKey.TryGetValue(TraceIdentity.CreateKey(id), out var found))
+        {
+            node = found;
+            return true;
+        }
+
+        return false;
+    }
+
+    public IReadOnlyList<TraceNode> FindNodes(TraceNodeKind kind) =>
+        [.. Nodes.Where(node => node.Kind == kind)];
+
+    public IReadOnlyList<TraceRelation> GetOutgoing(string? id) => GetIndexed(_outgoing, id);
+
+    public IReadOnlyList<TraceRelation> GetIncoming(string? id) => GetIndexed(_incoming, id);
+
+    public IReadOnlyList<TracePath> GetDirectDownstream(string? id) => Traverse(id, upstream: false, transitive: false);
+
+    public IReadOnlyList<TracePath> GetDirectUpstream(string? id) => Traverse(id, upstream: true, transitive: false);
+
+    public IReadOnlyList<TracePath> GetTransitiveDownstream(string? id) => Traverse(id, upstream: false, transitive: true);
+
+    public IReadOnlyList<TracePath> GetTransitiveUpstream(string? id) => Traverse(id, upstream: true, transitive: true);
+
+    private IReadOnlyList<TraceRelation> GetIndexed(
+        Dictionary<string, List<TraceRelation>> index,
+        string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return [];
+        }
+
+        return index.TryGetValue(TraceIdentity.CreateKey(id), out var relations) ? relations : [];
+    }
+
+    private static void AddToIndex(
+        Dictionary<string, List<TraceRelation>> index,
+        string key,
+        TraceRelation relation)
+    {
+        if (!index.TryGetValue(key, out var list))
+        {
+            list = [];
+            index[key] = list;
+        }
+
+        list.Add(relation);
+    }
+
+    private IReadOnlyList<TracePath> Traverse(string? id, bool upstream, bool transitive)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return [];
+        }
+
+        var startKey = TraceIdentity.CreateKey(id);
+        if (!_nodesByKey.TryGetValue(startKey, out var start))
+        {
+            return [];
+        }
+
+        if (!transitive)
+        {
+            var results = new List<TracePath>();
+            foreach (var relation in GetIndexed(upstream ? _incoming : _outgoing, startKey))
+            {
+                var otherKey = TraceIdentity.CreateKey(upstream ? relation.From : relation.To);
+                if (!_nodesByKey.TryGetValue(otherKey, out var other))
+                {
+                    continue;
+                }
+
+                results.Add(new TracePath
+                {
+                    Nodes = upstream ? [other, start] : [start, other],
+                    Relations = [relation]
+                });
+            }
+
+            return results;
+        }
+
+        return TraverseTransitive(start, upstream);
+    }
+
+    private IReadOnlyList<TracePath> TraverseTransitive(TraceNode start, bool upstream)
+    {
+        var results = new List<TracePath>();
+        var visited = new HashSet<string>(StringComparer.Ordinal) { TraceIdentity.CreateKey(start.Id) };
+        var queue = new Queue<(string Key, List<TraceNode> Nodes, List<TraceRelation> Relations)>();
+        queue.Enqueue((TraceIdentity.CreateKey(start.Id), [start], []));
+
+        while (queue.Count > 0)
+        {
+            var (key, nodes, relations) = queue.Dequeue();
+            foreach (var relation in GetIndexed(upstream ? _incoming : _outgoing, key))
+            {
+                var nextKey = TraceIdentity.CreateKey(upstream ? relation.From : relation.To);
+                if (!_nodesByKey.TryGetValue(nextKey, out var next) || !visited.Add(nextKey))
+                {
+                    continue;
+                }
+
+                var nextNodes = new List<TraceNode>(nodes.Count + 1);
+                var nextRelations = new List<TraceRelation>(relations.Count + 1);
+                if (upstream)
+                {
+                    nextNodes.Add(next);
+                    nextNodes.AddRange(nodes);
+                    nextRelations.AddRange(relations);
+                    nextRelations.Add(relation);
+                }
+                else
+                {
+                    nextNodes.AddRange(nodes);
+                    nextNodes.Add(next);
+                    nextRelations.AddRange(relations);
+                    nextRelations.Add(relation);
+                }
+
+                results.Add(new TracePath { Nodes = nextNodes, Relations = nextRelations });
+                queue.Enqueue((nextKey, nextNodes, nextRelations));
+            }
+        }
+
+        return results;
+    }
+}

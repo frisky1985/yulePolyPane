@@ -1,0 +1,44 @@
+using Avalonia.Controls;
+using PolyPane.App.Models;
+using PolyPane.App.ViewModels;
+using PolyPane.App.Views;
+using PolyPane.Core.Models;
+
+namespace PolyPane.App.Services;
+
+public sealed class WindowDialogService : IWorkspaceDialogService
+{
+    public Window? Owner { get; set; }
+
+    public async Task<string?> ShowInputAsync(string title, string prompt, string initialValue = "")
+    {
+        var dialog = new InputDialog(new InputDialogViewModel(title, prompt, initialValue));
+        return await dialog.ShowDialog<string?>(RequireOwner());
+    }
+
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", string cancelText = "Cancel")
+    {
+        var dialog = new MessageDialog
+        {
+            DataContext = new MessageDialogViewModel(title, message, confirmText, cancelText)
+        };
+        return await dialog.ShowDialog<bool>(RequireOwner());
+    }
+
+    public async Task<ConflictDecision> ShowConflictAsync(FileConflict conflict)
+    {
+        var dialog = new ConflictDialog(new ConflictDialogViewModel(conflict));
+        return await dialog.ShowDialog<ConflictDecision?>(RequireOwner()) ?? new ConflictDecision(ConflictAction.Cancel);
+    }
+
+    public async Task<PaneTarget?> SelectTargetAsync(IReadOnlyList<PaneTarget> targets)
+    {
+        var dialog = new TargetDialog
+        {
+            DataContext = new TargetDialogViewModel(targets)
+        };
+        return await dialog.ShowDialog<PaneTarget?>(RequireOwner());
+    }
+
+    private Window RequireOwner() => Owner ?? throw new InvalidOperationException("The main window is not available for dialogs.");
+}

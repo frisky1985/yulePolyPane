@@ -1,0 +1,26 @@
+namespace PolyPane.Core.Models;
+
+public sealed class AppSettings
+{
+    public int Layout { get; set; } = 4;
+    public string Theme { get; set; } = "Light";
+    public bool ShowHidden { get; set; }
+    public bool ConfirmDelete { get; set; } = true;
+    public List<FavoriteItem> Favorites { get; set; } = [];
+    public List<PaneSettings> Panes { get; set; } = [];
+}
+
+public sealed class PaneSettings
+{
+    public List<TabSettings> Tabs { get; set; } = [];
+    public int SelectedTabIndex { get; set; }
+    public string SortBy { get; set; } = "Name";
+    public bool SortDescending { get; set; }
+}
+
+public sealed class TabSettings
+{
+    public string Path { get; set; } = string.Empty;
+}
+
+public sealed record FavoriteItem(string Name, string Path);

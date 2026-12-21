@@ -1,0 +1,33 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PolyPane.App.ViewModels"
+        xmlns:models="using:PolyPane.App.Models"
+        x:Class="PolyPane.App.Views.TargetDialog"
+        x:DataType="vm:TargetDialogViewModel"
+        Width="570"
+        Height="390"
+        MinHeight="320"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Title="Select Target Pane"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        KeyDown="OnKeyDown">
+  <Grid Margin="22" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+    <TextBlock Grid.Row="0" Text="Copy or move to another pane" FontSize="20" FontWeight="SemiBold" />
+    <TextBlock Grid.Row="1" Text="The destination is the selected tab's current folder." Foreground="{DynamicResource MutedTextBrush}" />
+    <ListBox Grid.Row="2" ItemsSource="{Binding Targets}" SelectedItem="{Binding SelectedTarget}" DoubleTapped="OnDoubleTapped">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="models:PaneTarget" DataType="models:PaneTarget">
+          <StackPanel Spacing="3" Margin="4">
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding CurrentPath}" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+      <Button Content="Cancel" Click="OnCancelClick" />
+      <Button Content="Use This Pane" Classes="primary" Click="OnAcceptClick" />
+    </StackPanel>
+  </Grid>
+</Window>

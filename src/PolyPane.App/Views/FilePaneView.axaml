@@ -1,0 +1,230 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyPane.App.ViewModels"
+             x:Class="PolyPane.App.Views.FilePaneView"
+             x:DataType="vm:FilePaneViewModel">
+  <UserControl.Styles>
+    <Style Selector="Grid.pane-header">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+    </Style>
+    <Style Selector="Border.pane-badge">
+      <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+    </Style>
+    <Style Selector="Border.pane.active Grid.pane-header">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="Border.pane.active Border.pane-badge">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.pane-title">
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Border.pane.active TextBlock.pane-title">
+      <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="28" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border x:Name="PaneBorder"
+          Classes="pane"
+          Classes.active="{Binding IsActive}"
+          Margin="2"
+          BorderThickness="1"
+          BorderBrush="{DynamicResource BorderBrush}"
+          CornerRadius="2"
+          Background="{DynamicResource SurfaceBrush}"
+          DragDrop.AllowDrop="True"
+          DragDrop.DragOver="OnDragOver"
+          DragDrop.Drop="OnDrop">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" ClipToBounds="True">
+      <Grid Grid.Row="0" Classes="pane-header" ColumnDefinitions="Auto,*,Auto" MinHeight="32">
+        <Border Grid.Column="0" Classes="pane-badge" CornerRadius="3" Padding="6,1" Margin="6,0,4,0" VerticalAlignment="Center">
+          <TextBlock Classes="pane-title" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </Border>
+        <ListBox Grid.Column="1"
+                 ItemsSource="{Binding Tabs}"
+                 SelectedItem="{Binding SelectedTab}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:TabViewModel" DataType="vm:TabViewModel">
+              <Grid ColumnDefinitions="*,Auto" MinWidth="100" MaxWidth="220">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding DisplayTitle}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding CurrentPath}" />
+                <Button Grid.Column="1"
+                        Classes="quiet"
+                        Width="24"
+                        MinWidth="24"
+                        MinHeight="24"
+                        Padding="4"
+                        Margin="2,0,0,0"
+                        Command="{Binding CloseCommand}"
+                        ToolTip.Tip="Close tab (Ctrl+W)">
+                  <Path Width="10" Height="10" Data="M1,1 L9,9 M9,1 L1,9" />
+                </Button>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Grid.Column="2" Classes="quiet" Command="{Binding NewTabCommand}" ToolTip.Tip="New tab (Ctrl+T)">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <Path Width="14" Height="14" Data="M7,2 L7,12 M2,7 L12,7" />
+            <TextBlock Text="Tab" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="4,3">
+        <Button Grid.Column="0" Classes="nav" Command="{Binding BackCommand}" ToolTip.Tip="Back (Alt+Left)">
+          <Path Width="16" Height="16" Data="M10,3 L4,8 L10,13 M4,8 L14,8" />
+        </Button>
+        <Button Grid.Column="1" Classes="nav" Command="{Binding ForwardCommand}" ToolTip.Tip="Forward (Alt+Right)">
+          <Path Width="16" Height="16" Data="M6,3 L12,8 L6,13 M12,8 L2,8" />
+        </Button>
+        <Button Grid.Column="2" Classes="nav" Command="{Binding UpCommand}" ToolTip.Tip="Parent folder">
+          <Path Width="16" Height="16" Data="M8,14 L8,3 M3,8 L8,3 L13,8" />
+        </Button>
+        <TextBox Grid.Column="3"
+                 x:Name="AddressBox"
+                 Margin="3,0,0,0"
+                 Text="{Binding SelectedTab.AddressBarText}"
+                 KeyDown="OnAddressKeyDown"
+                 VerticalContentAlignment="Center"
+                 ToolTip.Tip="Folder address (Ctrl+L); press Enter to navigate" />
+        <Grid Grid.Column="4" Width="140" Margin="4,0,0,0">
+          <TextBox Padding="29,3,8,3"
+                   VerticalContentAlignment="Center"
+                   Text="{Binding SelectedTab.FilterText}"
+                   Watermark="Filter"
+                   ToolTip.Tip="Filter names in this folder; clear to return to the full listing" />
+          <Path Width="16" Height="16" Margin="7,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.4" Fill="Transparent" IsHitTestVisible="False"
+                Data="M6,1 C9,1 11,3 11,6 C11,9 9,11 6,11 C3,11 1,9 1,6 C1,3 3,1 6,1 M9,9 L15,15" />
+        </Grid>
+      </Grid>
+
+      <DataGrid Grid.Row="2"
+                x:Name="FileGrid"
+                ItemsSource="{Binding SelectedTab.Items}"
+                AutoGenerateColumns="False"
+                IsReadOnly="True"
+                SelectionMode="Extended"
+                CanUserResizeColumns="True"
+                CanUserSortColumns="True"
+                CanUserReorderColumns="False"
+                ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                SelectionChanged="OnSelectionChanged"
+                DoubleTapped="OnDoubleTapped"
+                Sorting="OnSorting"
+                PointerPressed="OnFileGridPointerPressed"
+                PointerMoved="OnFileGridPointerMoved"
+                SizeChanged="OnFileGridSizeChanged">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Header="Name" Width="2*" SortMemberPath="Name">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="vm:FileItemViewModel" DataType="vm:FileItemViewModel">
+                <Grid ColumnDefinitions="20,*" VerticalAlignment="Center">
+                  <Image Grid.Column="0"
+                         Width="16"
+                         Height="16"
+                         VerticalAlignment="Center"
+                         Source="{Binding SystemIcon}"
+                         IsVisible="{Binding HasSystemIcon}" />
+                  <Path Grid.Column="0"
+                        Width="14"
+                        Height="12"
+                        Fill="{DynamicResource FolderBrush}"
+                        Data="M0,1 L5,1 L7,3 L14,3 L14,12 L0,12 Z"
+                        IsVisible="{Binding ShowFolderGlyph}" />
+                  <Path Grid.Column="0"
+                        Width="12"
+                        Height="14"
+                        Fill="{DynamicResource SurfaceBrush}"
+                        Stroke="{DynamicResource MutedTextBrush}"
+                        StrokeThickness="1"
+                        Data="M1,0 L8,0 L12,4 L12,14 L1,14 Z"
+                        IsVisible="{Binding ShowFileGlyph}" />
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DetailsToolTip}" />
+                </Grid>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Size" Width="84" SortMemberPath="Size">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="vm:FileItemViewModel" DataType="vm:FileItemViewModel">
+                <TextBlock Text="{Binding SizeText}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextAlignment="Right" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Modified" Width="136" SortMemberPath="Modified">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="vm:FileItemViewModel" DataType="vm:FileItemViewModel">
+                <TextBlock Text="{Binding ModifiedText}" FontFamily="Consolas, monospace" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Type" Width="100" SortMemberPath="TypeText">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="vm:FileItemViewModel" DataType="vm:FileItemViewModel">
+                <TextBlock Text="{Binding TypeText}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn x:DataType="vm:FileItemViewModel" Header="Full path" Binding="{Binding FullPath}" Width="2*" CanUserSort="False" IsVisible="False" />
+        </DataGrid.Columns>
+        <DataGrid.ContextMenu>
+          <ContextMenu x:DataType="vm:FilePaneViewModel">
+            <MenuItem Header="Open" Command="{Binding OpenSelectedCommand}" />
+            <Separator />
+            <MenuItem Header="New Folder" Command="{Binding NewFolderCommand}" />
+            <MenuItem Header="New File" Command="{Binding NewFileCommand}" />
+            <MenuItem Header="Rename (F2)" Command="{Binding RenameCommand}" />
+            <Separator />
+            <MenuItem Header="Copy (Ctrl+C)" Command="{Binding CopySelectionCommand}" />
+            <MenuItem Header="Cut (Ctrl+X)" Command="{Binding CutSelectionCommand}" />
+            <MenuItem Header="Paste (Ctrl+V)" Command="{Binding PasteCommand}" />
+            <MenuItem Header="Copy To Other Pane" Command="{Binding CopyToOtherCommand}" />
+            <MenuItem Header="Move To Other Pane" Command="{Binding MoveToOtherCommand}" />
+            <Separator />
+            <MenuItem Header="Move to Recycle Bin (Delete)" Command="{Binding DeleteCommand}" />
+            <MenuItem Header="Delete Permanently (Shift+Delete)" Command="{Binding PermanentDeleteCommand}" />
+            <Separator />
+            <MenuItem Header="Refresh (F5)" Command="{Binding RefreshCommand}" />
+          </ContextMenu>
+        </DataGrid.ContextMenu>
+      </DataGrid>
+
+      <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="8,1" MinHeight="24">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding SelectedTab.SelectionSummary}"
+                   Foreground="{DynamicResource MutedTextBrush}"
+                   FontSize="12"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="Drop OS files to copy; drag between panes to move (Ctrl to copy)" />
+        <TextBlock Grid.Column="1" Text="Loading..." IsVisible="{Binding SelectedTab.IsBusy}" Foreground="{DynamicResource AccentBrush}" FontSize="12" VerticalAlignment="Center" />
+      </Grid>
+      <Border Grid.RowSpan="4" Height="2" VerticalAlignment="Top" Background="{DynamicResource AccentBrush}" IsVisible="{Binding IsActive}" />
+    </Grid>
+  </Border>
+</UserControl>
