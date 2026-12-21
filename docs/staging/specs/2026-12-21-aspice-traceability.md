@@ -101,6 +101,8 @@ regression_gate: 既有 Core 测试与 App Release 构建必须全部通过；Wi
 
 confirmed: 需求与缺陷分别用多维表格管理，一个项目可绑定多张表（需求表、缺陷表、测试证据表）；需求已有稳定业务编码 REQ-xxx；允许创建飞书自建应用并授予只读权限。
 
+progress: 飞书只读链路已实现于 Core（tenant_access_token 缓存、分页、429 退避、多表绑定、字段映射、record_id 辅助解析、关系合并、DPAPI 凭据）并接入 Trace Explorer 的 Sync Feishu；事件订阅、回写与 GitLab 连接器仍待后续里程碑。
+
 open_question: 飞书多维表格的具体字段名与关联字段配置待联调确认；M1 用显式声明格式先行，字段映射在 M3 通过 `(app_token, table_id, kind, fieldMap)` 配置绑定。
 
 open_question: 测试用例和测试报告的团队格式未确认；M1 只把显式声明的结构化测试节点纳入图。

@@ -166,6 +166,60 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private Task RescanAsync() => ScanAsync(_getActivePath());
 
     [RelayCommand]
+    private async Task SyncFeishuAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            _reportStatus("Open a folder before syncing Feishu.");
+            return;
+        }
+
+        var configPath = FeishuProjectConfigStore.GetConfigPath(root);
+        if (!File.Exists(configPath))
+        {
+            StatusText = $"No Feishu config at {configPath}.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        IsScanning = true;
+        StatusText = "Syncing Feishu...";
+        try
+        {
+            var config = await FeishuProjectConfigStore.LoadAsync(configPath);
+            IFeishuSecretStore secrets;
+            if (OperatingSystem.IsWindows())
+            {
+                secrets = new DpapiFeishuSecretStore();
+            }
+            else
+            {
+                secrets = new UnsupportedFeishuSecretStore();
+            }
+
+            using var client = FeishuApiClient.CreateDefault();
+            var importer = new FeishuTraceImporter(client, secrets);
+            var result = await importer.ImportAsync(config);
+            var remote = TraceGraphBuilder.Build(result.Scan);
+            ApplyGraph(_graph.IsEmpty ? remote : TraceGraphMerger.Merge(_graph, remote));
+            StatusText = $"Feishu sync: {remote.Nodes.Count} item(s), {remote.Relations.Count} link(s) from {result.TableCount} table(s).";
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or PlatformNotSupportedException
+                                             or System.Text.Json.JsonException or FeishuApiException)
+        {
+            StatusText = $"Feishu sync failed: {exception.Message}";
+            _reportStatus(StatusText);
+        }
+        finally
+        {
+            IsScanning = false;
+        }
+    }
+
+    [RelayCommand]
     private async Task OpenSourceAsync()
     {
         if (_selectedNode is null)

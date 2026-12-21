@@ -45,6 +45,9 @@
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <TextBlock Text="{Binding RevisionText}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+          <Button Content="Sync Feishu"
+                  Command="{Binding SyncFeishuCommand}"
+                  ToolTip.Tip="Read-only import of the Feishu tables bound in .polypane/trace/feishu.json" />
           <Button Classes="primary" Content="Scan folder" Command="{Binding RescanCommand}" />
         </StackPanel>
       </Grid>
