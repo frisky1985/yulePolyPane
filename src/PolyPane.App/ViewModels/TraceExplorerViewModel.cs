@@ -398,7 +398,6 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     private bool CanShowImpact() => _baseline is not null && !_graph.IsEmpty;
-
     [RelayCommand(CanExecute = nameof(CanShowImpact))]
     private void ShowImpact()
     {
@@ -452,6 +451,39 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _reportStatus($"Impact since {_baseline.BaselineId}: {report.Summary}");
     }
 
+    private bool CanVerifyFromGit() =>
+        _baseline is not null && _scannedRoot.Length > 0 &&
+        TraceBaselineVerifier.IsGitRevision(_baseline.SourceRevision);
+
+    [RelayCommand(CanExecute = nameof(CanVerifyFromGit))]
+    private async Task VerifyFromGitAsync()
+    {
+        if (_baseline is null)
+        {
+            return;
+        }
+
+        BaselineStatusText = "Verifying against Git...";
+        _reportStatus(BaselineStatusText);
+        try
+        {
+            var result = await TraceBaselineVerifier.VerifyAsync(_scannedRoot, _baseline);
+            BaselineStatusText = result.Summary;
+            if (result.Differences.Count > 0)
+            {
+                BaselineStatusText += " " + string.Join("; ", result.Differences.Take(3));
+            }
+
+            _reportStatus($"Git verification: {result.Summary}");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            BaselineStatusText = $"Git verification failed: {exception.Message}";
+            _reportStatus(BaselineStatusText);
+        }
+    }
+
     private Action? CreateSelection(string nodeId)
     {
         if (!_nodesById.TryGetValue(TraceIdentity.CreateKey(nodeId), out var viewModel))
@@ -494,6 +526,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         BaselineDetails = _baseline is null
             ? "Freeze the current graph to compare later changes."
             : $"{_baseline.NodeCount} items · {_baseline.RelationCount} links · {_baseline.DocumentCount} document(s) · {_baseline.FrozenAt.ToLocalTime():yyyy-MM-dd HH:mm} · hash {ShortHash(_baseline.ContentHash)}";
+        VerifyFromGitCommand.NotifyCanExecuteChanged();
     }
 
     private async Task RefreshDocumentsAsync(string root, CancellationToken cancellationToken)

@@ -144,15 +144,26 @@
                            FontSize="11"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
-                  <Button Classes="primary"
+                <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto" Margin="0,2,0,0">
+                  <Button Grid.Row="0"
+                          Grid.Column="0"
+                          Classes="primary"
                           Content="Freeze baseline"
+                          Margin="0,0,6,4"
                           Command="{Binding FreezeBaselineCommand}"
-                          ToolTip.Tip="Frozen baselines are immutable and hash-chained; data errors block freezing" />
-                  <Button Content="Impact since baseline"
+                          ToolTip.Tip="Frozen baselines are immutable and hash-chained; data errors and unapproved documents block freezing" />
+                  <Button Grid.Row="0"
+                          Grid.Column="1"
+                          Content="Impact since baseline"
+                          Margin="0,0,0,4"
                           Command="{Binding ShowImpactCommand}"
                           ToolTip.Tip="List changed items and their transitive downstream closure" />
-                </StackPanel>
+                  <Button Grid.Row="1"
+                          Grid.Column="0"
+                          Content="Verify from Git"
+                          Command="{Binding VerifyFromGitCommand}"
+                          ToolTip.Tip="Re-export the baseline commit with git archive and compare the rebuilt graph" />
+                </Grid>
                 <TextBlock Text="{Binding BaselineStatusText}"
                            FontSize="11"
                            Foreground="{DynamicResource MutedTextBrush}"

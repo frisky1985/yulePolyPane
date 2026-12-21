@@ -109,6 +109,54 @@ public static class TraceBaselineHasher
         return ComputeSha256(JsonSerializer.SerializeToUtf8Bytes(payload, Options));
     }
 
+    /// <summary>
+    /// Source-only digest used to rebuild a baseline from Git. Process assessments are
+    /// excluded on purpose: rule changes must not look like source tampering.
+    /// </summary>
+    public static string ComputeSourceDigest(
+        IReadOnlyList<TraceNode> nodes,
+        IReadOnlyList<TraceRelation> relations,
+        IReadOnlyList<SupDocument>? documents,
+        string sourceRevision)
+    {
+        var payload = new
+        {
+            sourceRevision = (sourceRevision ?? string.Empty).ToLowerInvariant(),
+            nodes = nodes
+                .OrderBy(node => TraceIdentity.CreateKey(node.Id), StringComparer.Ordinal)
+                .Select(node => new
+                {
+                    id = node.Id,
+                    kind = node.Kind.ToString(),
+                    title = node.Title,
+                    processes = node.Processes,
+                    revision = node.Revision
+                }),
+            relations = relations
+                .OrderBy(relation => TraceIdentity.CreateKey(relation.From), StringComparer.Ordinal)
+                .ThenBy(relation => TraceIdentity.CreateKey(relation.To), StringComparer.Ordinal)
+                .ThenBy(relation => relation.Kind)
+                .Select(relation => new
+                {
+                    from = relation.From,
+                    to = relation.To,
+                    kind = relation.Kind.ToString(),
+                    status = relation.Status.ToString()
+                }),
+            documents = (documents ?? [])
+                .OrderBy(document => TraceIdentity.CreateKey(document.Id), StringComparer.Ordinal)
+                .Select(document => new
+                {
+                    id = document.Id,
+                    version = document.Version,
+                    status = document.Status.ToString(),
+                    revision = document.Revision
+                })
+        };
+
+        return ComputeSha256(JsonSerializer.SerializeToUtf8Bytes(payload, Options));
+    }
+
     public static string ComputeContentHash(TraceBaseline baseline)
     {
         ArgumentNullException.ThrowIfNull(baseline);
