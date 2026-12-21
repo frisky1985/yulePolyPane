@@ -3,7 +3,7 @@ namespace PolyPane.Core.Models;
 public sealed class AppSettings
 {
     public int Layout { get; set; } = 4;
-    public string Theme { get; set; } = "Light";
+    public string Theme { get; set; } = "System";
     public bool ShowHidden { get; set; }
     public bool ConfirmDelete { get; set; } = true;
     public bool ProcessView { get; set; }

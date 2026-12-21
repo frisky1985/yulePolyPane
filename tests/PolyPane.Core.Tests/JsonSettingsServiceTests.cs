@@ -19,7 +19,7 @@ public sealed class JsonSettingsServiceTests
         Assert.True(Directory.Exists(directory));
         Assert.Equal(Path.GetFullPath(directory), service.SettingsDirectory);
         Assert.Equal(4, settings.Layout);
-        Assert.Equal("Light", settings.Theme);
+        Assert.Equal("System", settings.Theme);
         Assert.True(settings.ConfirmDelete);
         Assert.False(settings.ProcessView);
         Assert.Empty(settings.Favorites);
@@ -75,7 +75,7 @@ public sealed class JsonSettingsServiceTests
         Assert.Equal(corruptJson, await File.ReadAllTextAsync(backup));
 
         var next = await service.LoadAsync();
-        Assert.Equal("Light", next.Theme);
+        Assert.Equal("System", next.Theme);
     }
 
     [Fact]

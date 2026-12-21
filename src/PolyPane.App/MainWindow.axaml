@@ -68,11 +68,14 @@
                   ToolTip.Tip="{Binding ThemeButtonText}">
             <Panel>
               <Path Width="18" Height="18" Stretch="Uniform"
-                    IsVisible="{Binding !IsDarkTheme}"
-                    Data="M13,9.5 A5.5,5.5 0 0 1 6.5,3 A5.5,5.5 0 1 0 13,9.5 Z" />
+                    IsVisible="{Binding IsLightTheme}"
+                    Data="M8,5.5 A2.5,2.5 0 1 0 8,10.5 A2.5,2.5 0 1 0 8,5.5 M8,1 L8,2.5 M8,13.5 L8,15 M1,8 L2.5,8 M13.5,8 L15,8 M3,3 L4.1,4.1 M11.9,11.9 L13,13 M13,3 L11.9,4.1 M4.1,11.9 L3,13" />
               <Path Width="18" Height="18" Stretch="Uniform"
                     IsVisible="{Binding IsDarkTheme}"
-                    Data="M8,5.5 A2.5,2.5 0 1 0 8,10.5 A2.5,2.5 0 1 0 8,5.5 M8,1 L8,2.5 M8,13.5 L8,15 M1,8 L2.5,8 M13.5,8 L15,8 M3,3 L4.1,4.1 M11.9,11.9 L13,13 M13,3 L11.9,4.1 M4.1,11.9 L3,13" />
+                    Data="M13,9.5 A5.5,5.5 0 0 1 6.5,3 A5.5,5.5 0 1 0 13,9.5 Z" />
+              <Path Width="18" Height="18" Stretch="Uniform"
+                    IsVisible="{Binding IsSystemTheme}"
+                    Data="M1,2.5 L15,2.5 L15,11 L1,11 Z M5,14 L11,14 M8,11 L8,14" />
             </Panel>
           </Button>
         </StackPanel>

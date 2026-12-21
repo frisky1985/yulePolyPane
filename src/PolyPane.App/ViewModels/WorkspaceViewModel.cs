@@ -22,7 +22,7 @@ public partial class WorkspaceViewModel : ObservableObject
     private bool _confirmDelete = true;
     private int _layout = 4;
     private bool _showHidden;
-    private bool _isDarkTheme;
+    private string _themeMode = "System";
     private FilePaneViewModel _activePane;
     private DirectoryTreeItemViewModel? _selectedDirectory;
     private string _statusMessage = "Ready";
@@ -120,26 +120,39 @@ public partial class WorkspaceViewModel : ObservableObject
         }
     }
 
-    public bool IsDarkTheme
+    /// <summary>
+    /// Light, Dark or System. System defers to the operating system preference and
+    /// keeps following it while the app is running.
+    /// </summary>
+    public string ThemeMode
     {
-        get => _isDarkTheme;
-        set
+        get => _themeMode;
+        private set
         {
-            if (!SetProperty(ref _isDarkTheme, value))
+            var normalized = NormalizeThemeMode(value);
+            if (!SetProperty(ref _themeMode, normalized))
             {
                 return;
             }
 
-            if (Application.Current is not null)
-            {
-                Application.Current.RequestedThemeVariant = value ? ThemeVariant.Dark : ThemeVariant.Light;
-            }
-
+            ApplyThemeMode();
+            OnPropertyChanged(nameof(IsLightTheme));
+            OnPropertyChanged(nameof(IsDarkTheme));
+            OnPropertyChanged(nameof(IsSystemTheme));
             OnPropertyChanged(nameof(ThemeButtonText));
         }
     }
 
-    public string ThemeButtonText => IsDarkTheme ? "Light theme" : "Dark theme";
+    public bool IsLightTheme => _themeMode == "Light";
+    public bool IsDarkTheme => _themeMode == "Dark";
+    public bool IsSystemTheme => _themeMode == "System";
+
+    public string ThemeButtonText => _themeMode switch
+    {
+        "Dark" => "Theme: Dark. Click for System.",
+        "System" => "Theme: System. Click for Light.",
+        _ => "Theme: Light. Click for Dark."
+    };
 
     public DirectoryTreeItemViewModel? SelectedDirectory
     {
@@ -189,7 +202,7 @@ public partial class WorkspaceViewModel : ObservableObject
             ReportError($"Settings could not be loaded; defaults are in use. {ex.Message}");
         }
 
-        IsDarkTheme = string.Equals(settings.Theme, "Dark", StringComparison.OrdinalIgnoreCase);
+        ThemeMode = settings.Theme;
         _showHidden = settings.ShowHidden;
         OnPropertyChanged(nameof(ShowHidden));
         _confirmDelete = settings.ConfirmDelete;
@@ -233,7 +246,7 @@ public partial class WorkspaceViewModel : ObservableObject
         var settings = new AppSettings
         {
             Layout = Layout,
-            Theme = IsDarkTheme ? "Dark" : "Light",
+            Theme = ThemeMode,
             ShowHidden = ShowHidden,
             ConfirmDelete = _confirmDelete,
             Favorites = Favorites.Select(item => item.Favorite).ToList(),
@@ -543,7 +556,32 @@ public partial class WorkspaceViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+    private void ToggleTheme() => ThemeMode = _themeMode switch
+    {
+        "Light" => "Dark",
+        "Dark" => "System",
+        _ => "Light"
+    };
+
+    private void ApplyThemeMode()
+    {
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeVariant = _themeMode switch
+            {
+                "Dark" => ThemeVariant.Dark,
+                "Light" => ThemeVariant.Light,
+                _ => ThemeVariant.Default
+            };
+        }
+    }
+
+    private static string NormalizeThemeMode(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "light" => "Light",
+        "dark" => "Dark",
+        _ => "System"
+    };
 
     [RelayCommand]
     private void AddFavorite()
