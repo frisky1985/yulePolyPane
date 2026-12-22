@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyPane.App.ViewModels"
              x:Class="PolyPane.App.App"
              RequestedThemeVariant="Default">
   <Application.Resources>
@@ -235,8 +236,9 @@
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="FontSize" Value="13" />
     </Style>
-    <Style Selector="TreeViewItem">
+    <Style Selector="TreeViewItem" x:DataType="vm:DirectoryTreeItemViewModel">
       <Setter Property="MinHeight" Value="28" />
+      <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
     </Style>
     <Style Selector="MenuItem">
       <Setter Property="FontSize" Value="13" />
