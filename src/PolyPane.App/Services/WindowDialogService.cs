@@ -40,5 +40,14 @@ public sealed class WindowDialogService : IWorkspaceDialogService
         return await dialog.ShowDialog<PaneTarget?>(RequireOwner());
     }
 
+    public async Task ShowComparisonAsync(FileComparisonResult result)
+    {
+        var dialog = new CompareDialog
+        {
+            DataContext = new ComparisonDialogViewModel(result)
+        };
+        await dialog.ShowDialog(RequireOwner());
+    }
+
     private Window RequireOwner() => Owner ?? throw new InvalidOperationException("The main window is not available for dialogs.");
 }

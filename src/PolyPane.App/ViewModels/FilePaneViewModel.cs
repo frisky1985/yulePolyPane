@@ -124,6 +124,30 @@ public sealed partial class FilePaneViewModel : ObservableObject
         await tab.NavigateAsync(tab.CurrentPath, false);
     }
 
+    internal async Task<bool> OpenInNewTabAsync(string path, string selectPath)
+    {
+        var tab = CreateTab(path);
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        OnPropertyChanged(nameof(CanCloseSelectedTab));
+        CloseSelectedTabCommand.NotifyCanExecuteChanged();
+        if (!await tab.NavigateAsync(path, false))
+        {
+            return false;
+        }
+
+        var item = tab.Items.FirstOrDefault(candidate => string.Equals(
+            candidate.FullPath,
+            selectPath,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        if (item is not null)
+        {
+            tab.SetSelection([item], notifyView: true);
+        }
+
+        return true;
+    }
+
     [RelayCommand(CanExecute = nameof(CanCloseTab))]
     private void CloseSelectedTab() => CloseTab(SelectedTab);
 
@@ -162,6 +186,12 @@ public sealed partial class FilePaneViewModel : ObservableObject
             await SelectedTab.OpenAsync(SelectedTab.SelectedItems[0]);
         }
     }
+
+    [RelayCommand]
+    private Task CompareFilesAsync() => Workspace.CompareForPaneAsync(this);
+
+    [RelayCommand]
+    private Task OpenContainingFolderAsync() => Workspace.OpenContainingFolderForPaneAsync(this);
 
     [RelayCommand]
     private Task NewFolderAsync() => Workspace.NewFolderForPaneAsync(this);

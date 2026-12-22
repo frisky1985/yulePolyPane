@@ -9,4 +9,5 @@ public interface IWorkspaceDialogService
     Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", string cancelText = "Cancel");
     Task<ConflictDecision> ShowConflictAsync(FileConflict conflict);
     Task<PaneTarget?> SelectTargetAsync(IReadOnlyList<PaneTarget> targets);
+    Task ShowComparisonAsync(FileComparisonResult result);
 }

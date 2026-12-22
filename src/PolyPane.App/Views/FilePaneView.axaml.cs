@@ -69,12 +69,14 @@ public sealed partial class FilePaneView : UserControl
         if (_observedTab is not null)
         {
             _observedTab.PropertyChanged -= OnTabPropertyChanged;
+            _observedTab.SelectionRequested -= OnSelectionRequested;
         }
 
         _observedTab = tab;
         if (_observedTab is not null)
         {
             _observedTab.PropertyChanged += OnTabPropertyChanged;
+            _observedTab.SelectionRequested += OnSelectionRequested;
         }
     }
 
@@ -104,6 +106,20 @@ public sealed partial class FilePaneView : UserControl
 
     private static string HeaderWithSort(string title, string sortBy, TabViewModel? tab) =>
         tab?.SortBy == sortBy ? $"{title} {(tab.SortDescending ? "▼" : "▲")}" : title;
+
+    private void OnSelectionRequested(IReadOnlyList<FileItemViewModel> items)
+    {
+        FileGrid.SelectedItems.Clear();
+        foreach (var item in items)
+        {
+            FileGrid.SelectedItems.Add(item);
+        }
+
+        if (items.Count > 0)
+        {
+            FileGrid.ScrollIntoView(items[0], FileGrid.Columns[0]);
+        }
+    }
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {

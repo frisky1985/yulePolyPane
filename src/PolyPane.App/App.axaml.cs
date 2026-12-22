@@ -26,8 +26,9 @@ public sealed partial class App : Application
     {
         var fileSystem = new FileSystemService();
         var operations = new FileOperationService(fileSystem, new PlatformTrashService());
+        var comparisons = new FileComparisonService();
         var settings = new JsonSettingsService(Path.Combine(AppContext.BaseDirectory, "Data"));
         dialogs = new WindowDialogService();
-        return new MainWindowViewModel(fileSystem, operations, settings, dialogs);
+        return new MainWindowViewModel(fileSystem, operations, comparisons, settings, dialogs);
     }
 }

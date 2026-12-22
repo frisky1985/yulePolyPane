@@ -60,6 +60,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
     public IRelayCommand CloseCommand { get; }
     public IReadOnlyList<FileItemViewModel> SelectedItems => _selectedItems;
     public IReadOnlyList<string> SelectedPaths => _selectedItems.Select(item => item.FullPath).ToArray();
+    public event Action<IReadOnlyList<FileItemViewModel>>? SelectionRequested;
     public bool CanGoBack => _historyIndex > 0;
     public bool CanGoForward => _historyIndex >= 0 && _historyIndex < _history.Count - 1;
     public WorkspaceViewModel Workspace => _pane.Workspace;
@@ -226,7 +227,7 @@ public sealed class TabViewModel : ObservableObject, IDisposable
         RebuildItems();
     }
 
-    public void SetSelection(IEnumerable<FileItemViewModel> selectedItems)
+    public void SetSelection(IEnumerable<FileItemViewModel> selectedItems, bool notifyView = false)
     {
         _selectedItems = selectedItems.Distinct().ToArray();
         var selectedBytes = _selectedItems.Where(item => !item.IsDirectory).Sum(item => item.Size);
@@ -234,6 +235,10 @@ public sealed class TabViewModel : ObservableObject, IDisposable
             ? $"{Items.Count} items"
             : $"{_selectedItems.Count} selected of {Items.Count} items - {DisplayText.Bytes(selectedBytes)}";
         _pane.Workspace.NotifySelectionChanged();
+        if (notifyView)
+        {
+            SelectionRequested?.Invoke(_selectedItems);
+        }
     }
 
     public async Task OpenAsync(FileItemViewModel item)

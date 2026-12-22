@@ -15,6 +15,7 @@ public partial class WorkspaceViewModel : ObservableObject
 {
     private readonly IFileSystemService _fileSystem;
     private readonly IFileOperationService _operations;
+    private readonly IFileComparisonService _comparisons;
     private readonly ISettingsService _settings;
     private readonly IWorkspaceDialogService _dialogs;
     private ClipboardPayload? _clipboard;
@@ -32,11 +33,13 @@ public partial class WorkspaceViewModel : ObservableObject
     public WorkspaceViewModel(
         IFileSystemService fileSystem,
         IFileOperationService operations,
+        IFileComparisonService comparisons,
         ISettingsService settings,
         IWorkspaceDialogService dialogs)
     {
         _fileSystem = fileSystem;
         _operations = operations;
+        _comparisons = comparisons;
         _settings = settings;
         _dialogs = dialogs;
         HomePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -358,6 +361,72 @@ public partial class WorkspaceViewModel : ObservableObject
             $"Renaming '{item.Name}'",
             (_, _, token) => _operations.RenameAsync(item.FullPath, name, token),
             [pane.SelectedTab.CurrentPath]);
+    }
+
+    public async Task CompareForPaneAsync(FilePaneViewModel source)
+    {
+        var selected = source.SelectedTab.SelectedItems;
+        if (selected.Any(item => item.IsDirectory) || selected.Count is 0 or > 2)
+        {
+            ReportStatus("Select two files in this pane, or one file in each of two visible panes.");
+            return;
+        }
+
+        string leftPath;
+        string rightPath;
+        if (selected.Count == 2)
+        {
+            leftPath = selected[0].FullPath;
+            rightPath = selected[1].FullPath;
+        }
+        else
+        {
+            var otherSelection = VisiblePanes
+                .Where(pane => pane != source)
+                .Select(pane => pane.SelectedTab.SelectedItems)
+                .FirstOrDefault(items => items.Count == 1 && !items[0].IsDirectory);
+            if (otherSelection is null)
+            {
+                ReportStatus("Select one file in another visible pane to complete the comparison.");
+                return;
+            }
+
+            leftPath = selected[0].FullPath;
+            rightPath = otherSelection[0].FullPath;
+        }
+
+        try
+        {
+            var result = await _comparisons.CompareAsync(leftPath, rightPath);
+            await _dialogs.ShowComparisonAsync(result);
+        }
+        catch (Exception ex)
+        {
+            ReportError($"Files could not be compared: {ex.Message}");
+        }
+    }
+
+    public async Task OpenContainingFolderForPaneAsync(FilePaneViewModel source)
+    {
+        var selected = source.SelectedTab.SelectedItems;
+        if (selected.Count != 1 || selected[0].IsDirectory)
+        {
+            ReportStatus("Select exactly one file to open its containing folder.");
+            return;
+        }
+
+        var item = selected[0];
+        var parent = _fileSystem.GetParentPath(item.FullPath);
+        if (string.IsNullOrWhiteSpace(parent))
+        {
+            ReportError($"No containing folder was found for '{item.FullPath}'.");
+            return;
+        }
+
+        if (await source.OpenInNewTabAsync(parent, item.FullPath))
+        {
+            ReportStatus($"Opened '{parent}' in a new tab.");
+        }
     }
 
     public async Task DeleteForPaneAsync(FilePaneViewModel pane, bool permanent)

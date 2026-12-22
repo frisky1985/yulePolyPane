@@ -195,6 +195,8 @@
         <DataGrid.ContextMenu>
           <ContextMenu x:DataType="vm:FilePaneViewModel">
             <MenuItem Header="Open" Command="{Binding OpenSelectedCommand}" />
+            <MenuItem Header="Open Containing Folder" Command="{Binding OpenContainingFolderCommand}" />
+            <MenuItem Header="Compare Selected Files" Command="{Binding CompareFilesCommand}" />
             <Separator />
             <MenuItem Header="New Folder" Command="{Binding NewFolderCommand}" />
             <MenuItem Header="New File" Command="{Binding NewFileCommand}" />

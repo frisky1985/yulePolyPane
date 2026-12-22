@@ -12,9 +12,10 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
     public MainWindowViewModel(
         IFileSystemService fileSystem,
         IFileOperationService operations,
+        IFileComparisonService comparisons,
         ISettingsService settings,
         IWorkspaceDialogService dialogs)
-        : base(fileSystem, operations, settings, dialogs)
+        : base(fileSystem, operations, comparisons, settings, dialogs)
     {
         TraceExplorer = new TraceExplorerViewModel(
             () => ActivePane.SelectedTab.CurrentPath,
@@ -70,7 +71,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
                 : StringComparison.Ordinal));
         if (item is not null)
         {
-            ActivePane.SelectedTab.SetSelection([item]);
+            ActivePane.SelectedTab.SetSelection([item], notifyView: true);
         }
 
         ReportStatus($"Located trace source '{Path.GetFileName(path)}'.");
