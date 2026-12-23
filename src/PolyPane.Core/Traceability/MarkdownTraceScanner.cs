@@ -236,7 +236,7 @@ public sealed partial class MarkdownTraceScanner
                 return null;
             }
 
-            var id = ReadString(rootElement, "id");
+            var id = ReadString(rootElement, "id") ?? string.Empty;
             if (!TraceIdentity.IsValid(id))
             {
                 diagnostics.Add(new TraceDiagnostic
@@ -296,8 +296,9 @@ public sealed partial class MarkdownTraceScanner
                 }
             }
 
-            var links = new List<TraceLinkDeclaration>();
-            if (rootElement.TryGetProperty("links", out var linksElement) &&
+            var attributes = ReadAttributes(rootElement, id, source, diagnostics);
+
+            var links = new List<TraceLinkDeclaration>();            if (rootElement.TryGetProperty("links", out var linksElement) &&
                 linksElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var linkElement in linksElement.EnumerateArray())
@@ -345,6 +346,7 @@ public sealed partial class MarkdownTraceScanner
                 Kind = kind,
                 Title = title ?? string.Empty,
                 Processes = processes,
+                Attributes = attributes,
                 Links = links,
                 Source = source,
                 Revision = revision
@@ -400,6 +402,73 @@ public sealed partial class MarkdownTraceScanner
         }
 
         return false;
+    }
+
+    private static List<TraceAttribute> ReadAttributes(
+        JsonElement rootElement,
+        string id,
+        TraceSourceLocation source,
+        List<TraceDiagnostic> diagnostics)
+    {
+        var attributes = new List<TraceAttribute>();
+        if (!rootElement.TryGetProperty("attributes", out var attributesElement) ||
+            attributesElement.ValueKind != JsonValueKind.Object)
+        {
+            return attributes;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in attributesElement.EnumerateObject())
+        {
+            var name = TraceAttributeNames.Normalize(property.Name);
+            if (name.Length == 0 || !seen.Add(name))
+            {
+                continue;
+            }
+
+            var value = property.Value.ValueKind switch
+            {
+                JsonValueKind.String => property.Value.GetString()?.Trim(),
+                JsonValueKind.Number => property.Value.GetRawText(),
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                _ => null
+            };
+
+            if (value is null)
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.InvalidAttributeValue,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = TraceIdentity.Normalize(id),
+                    Source = source,
+                    Message = $"Node '{id}' attribute '{property.Name}' must be a text, number or boolean value."
+                });
+                continue;
+            }
+
+            if (value.Length == 0)
+            {
+                continue;
+            }
+
+            if (!TraceAttributeNames.IsKnownValue(name, value))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.InvalidAttributeValue,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = TraceIdentity.Normalize(id),
+                    Source = source,
+                    Message = $"Node '{id}' uses the unsupported {name} value '{value}'."
+                });
+            }
+
+            attributes.Add(new TraceAttribute { Name = name, Value = value });
+        }
+
+        return attributes;
     }
 
     private static string? ReadString(JsonElement element, string propertyName) =>

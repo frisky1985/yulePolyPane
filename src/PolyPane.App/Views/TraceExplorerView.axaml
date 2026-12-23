@@ -82,6 +82,40 @@
     <Style Selector="Border.docline.focus">
       <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
     </Style>
+    <Style Selector="Button.table-head">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.table-head:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="Button.table-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="4,3" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.table-row.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.table-cell">
+      <Setter Property="Margin" Value="4,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource WindowBackgroundBrush}">
@@ -125,7 +159,7 @@
           </StackPanel>
         </Border>
 
-        <Grid IsVisible="{Binding HasNodes}" ColumnDefinitions="*,350" RowDefinitions="Auto,Auto">
+        <Grid IsVisible="{Binding HasNodes}" ColumnDefinitions="*,350" RowDefinitions="Auto,Auto,Auto">
           <Border Grid.Row="0"
                   Grid.ColumnSpan="2"
                   Background="{DynamicResource SurfaceBrush}"
@@ -192,7 +226,80 @@
             </StackPanel>
           </Border>
 
-          <StackPanel Grid.Row="1" Grid.Column="0" Spacing="14" Margin="0,12,12,0">
+          <Border Grid.Row="1"
+                  Grid.ColumnSpan="2"
+                  Margin="0,12,0,0"
+                  Background="{DynamicResource SurfaceBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <TextBlock Classes="eyebrow" Text="{Binding ItemsHeader}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1"
+                         Margin="10,0,8,0"
+                         MinHeight="26"
+                         FontSize="11"
+                         Text="{Binding TableSearch}"
+                         Watermark="Filter id, title, owner, status..." />
+                <ComboBox Grid.Column="2"
+                          Margin="0,0,8,0"
+                          MinHeight="26"
+                          FontSize="11"
+                          ItemsSource="{Binding TableKinds}"
+                          SelectedItem="{Binding SelectedTableKind}" />
+                <ComboBox Grid.Column="3"
+                          MinHeight="26"
+                          FontSize="11"
+                          ItemsSource="{Binding TableProcesses}"
+                          SelectedItem="{Binding SelectedTableProcess}" />
+              </Grid>
+              <Grid ColumnDefinitions="92,104,*,88,78,70,88">
+                <Button Grid.Column="0" Classes="table-head" Content="{Binding TableIdHeader}" Command="{Binding SortTableCommand}" CommandParameter="Id" />
+                <Button Grid.Column="1" Classes="table-head" Content="{Binding TableKindHeader}" Command="{Binding SortTableCommand}" CommandParameter="Kind" />
+                <Button Grid.Column="2" Classes="table-head" Content="{Binding TableTitleHeader}" Command="{Binding SortTableCommand}" CommandParameter="Title" />
+                <Button Grid.Column="3" Classes="table-head" Content="{Binding TableProcessHeader}" Command="{Binding SortTableCommand}" CommandParameter="Process" />
+                <Button Grid.Column="4" Classes="table-head" Content="{Binding TableOwnerHeader}" Command="{Binding SortTableCommand}" CommandParameter="Owner" />
+                <Button Grid.Column="5" Classes="table-head" Content="{Binding TableStatusHeader}" Command="{Binding SortTableCommand}" CommandParameter="Status" />
+                <Button Grid.Column="6" Classes="table-head" Content="{Binding TableVerificationHeader}" Command="{Binding SortTableCommand}" CommandParameter="Verification" />
+              </Grid>
+              <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding TableRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceTableRowViewModel">
+                      <Button Classes="table-row"
+                              Classes.selected="{Binding IsSelected}"
+                              Command="{Binding SelectCommand}">
+                        <Grid ColumnDefinitions="92,104,*,88,78,70,88">
+                          <TextBlock Grid.Column="0" Classes="table-cell" Text="{Binding Id}" FontWeight="SemiBold" />
+                          <TextBlock Grid.Column="1" Classes="table-cell" Text="{Binding KindText}" Foreground="{DynamicResource MutedTextBrush}" />
+                          <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="table-cell" Text="{Binding Title}" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding GapBadge}"
+                                       IsVisible="{Binding HasGaps}"
+                                       Margin="4,0"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ErrorBrush}" />
+                          </Grid>
+                          <TextBlock Grid.Column="3" Classes="table-cell" Text="{Binding ProcessText}" Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Grid.Column="4" Classes="table-cell" Text="{Binding OwnerText}" />
+                          <TextBlock Grid.Column="5" Classes="table-cell" Text="{Binding StatusText}" />
+                          <TextBlock Grid.Column="6" Classes="table-cell" Text="{Binding VerificationText}" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <TextBlock Text="{Binding TableSummary}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+          </Border>
+
+          <StackPanel Grid.Row="2" Grid.Column="0" Spacing="14" Margin="0,12,12,0">
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
@@ -203,10 +310,51 @@
                 <TextBlock Text="{Binding SelectionTitle}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding SelectionKind}" Foreground="{DynamicResource MutedTextBrush}" />
                 <TextBlock Text="{Binding SelectionDetails}" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SelectionAttributes}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
                   <Button Classes="primary" Content="Open source" Command="{Binding OpenSourceCommand}" IsEnabled="{Binding HasSelection}" />
                   <TextBlock Text="{Binding SelectionState}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
                 </StackPanel>
+                <Border Margin="0,6,0,0"
+                        Padding="8,6"
+                        Background="{DynamicResource SurfaceAltBrush}"
+                        CornerRadius="4"
+                        IsVisible="{Binding HasSelection}">
+                  <StackPanel Spacing="5">
+                    <TextBlock Classes="eyebrow" Text="ATTRIBUTES" />
+                    <Grid ColumnDefinitions="76,*,Auto,Auto">
+                      <TextBlock Text="Owner" VerticalAlignment="Center" FontSize="11" />
+                      <TextBox Grid.Column="1"
+                               MinHeight="24"
+                               FontSize="11"
+                               Text="{Binding AttributeOwner}"
+                               Watermark="unassigned" />
+                      <TextBlock Grid.Column="2" Text="Status" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11" />
+                      <ComboBox Grid.Column="3"
+                                MinWidth="118"
+                                MinHeight="24"
+                                FontSize="11"
+                                ItemsSource="{Binding StatusOptions}"
+                                SelectedItem="{Binding AttributeStatus}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="76,*,Auto">
+                      <TextBlock Text="Verification" VerticalAlignment="Center" FontSize="11" />
+                      <ComboBox Grid.Column="1"
+                                MinHeight="24"
+                                FontSize="11"
+                                ItemsSource="{Binding VerificationOptions}"
+                                SelectedItem="{Binding AttributeVerification}" />
+                      <Button Grid.Column="2"
+                              Margin="8,0,0,0"
+                              Content="Save attributes"
+                              Command="{Binding SaveAttributesCommand}"
+                              ToolTip.Tip="Write owner, status and verification into this item's polypane block, then rescan" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
               </StackPanel>
             </Border>
 
@@ -487,7 +635,7 @@
             </Border>
           </StackPanel>
 
-          <StackPanel Grid.Row="1" Grid.Column="1" Spacing="12" Margin="0,12,0,0">
+          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="12" Margin="0,12,0,0">
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"

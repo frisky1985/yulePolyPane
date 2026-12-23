@@ -71,7 +71,72 @@ public enum TraceDiagnosticCode
     UnknownDocumentStatus,
     MissingDocumentVersion,
     UnknownDocumentLink,
-    UnapprovedDocument
+    UnapprovedDocument,
+    InvalidAttributeValue
+}
+
+/// <summary>
+/// Lifecycle and ownership attributes declared in a polypane block's
+/// <c>attributes</c> object. Unknown names are kept so projects can add their own
+/// fields without changing the scanner.
+/// </summary>
+public static class TraceAttributeNames
+{
+    public const string Owner = "owner";
+    public const string Status = "status";
+    public const string Verification = "verification";
+
+    public static readonly IReadOnlyList<string> All = [Owner, Status, Verification];
+
+    public static readonly IReadOnlyList<string> StatusValues =
+        ["draft", "in_review", "approved", "rejected", "obsolete"];
+
+    public static readonly IReadOnlyList<string> VerificationValues =
+        ["analysis", "inspection", "test", "demonstration"];
+
+    public static string Normalize(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim().ToLowerInvariant();
+
+    public static bool IsKnownValue(string name, string value) => Normalize(name) switch
+    {
+        Owner => value.Trim().Length > 0,
+        Status => StatusValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase),
+        Verification => VerificationValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase),
+        _ => true
+    };
+}
+
+public sealed record TraceAttribute
+{
+    public required string Name { get; init; }
+    public required string Value { get; init; }
+}
+
+public static class TraceAttributeExtensions
+{
+    public static string? Find(this IReadOnlyList<TraceAttribute> attributes, string name)
+    {
+        var key = TraceAttributeNames.Normalize(name);
+        foreach (var attribute in attributes)
+        {
+            if (string.Equals(TraceAttributeNames.Normalize(attribute.Name), key, StringComparison.Ordinal))
+            {
+                return attribute.Value;
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Diagnostic codes that mean "coverage is incomplete", as opposed to broken data.</summary>
+public static class TraceGapCodes
+{
+    public static bool IsGap(TraceDiagnosticCode code) => code is
+        TraceDiagnosticCode.MissingAllocation or
+        TraceDiagnosticCode.MissingImplementation or
+        TraceDiagnosticCode.MissingVerification or
+        TraceDiagnosticCode.IsolatedNode;
 }
 
 public static class TraceProcessValues
@@ -143,12 +208,15 @@ public sealed record TraceNode
     public required TraceNodeKind Kind { get; init; }
     public string Title { get; init; } = string.Empty;
     public IReadOnlyList<string> Processes { get; init; } = [];
+    public IReadOnlyList<TraceAttribute> Attributes { get; init; } = [];
     public required TraceSourceLocation Source { get; init; }
     public required string Revision { get; init; }
 
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Id : Title;
 
     public string ProcessSummary => Processes.Count == 0 ? "Unassigned" : string.Join(", ", Processes);
+
+    public string? GetAttribute(string name) => Attributes.Find(name);
 }
 
 public sealed record TraceRelation
@@ -203,9 +271,12 @@ public sealed record TraceDeclaration
     public required TraceNodeKind Kind { get; init; }
     public string Title { get; init; } = string.Empty;
     public IReadOnlyList<string> Processes { get; init; } = [];
+    public IReadOnlyList<TraceAttribute> Attributes { get; init; } = [];
     public IReadOnlyList<TraceLinkDeclaration> Links { get; init; } = [];
     public required TraceSourceLocation Source { get; init; }
     public required string Revision { get; init; }
+
+    public string? GetAttribute(string name) => Attributes.Find(name);
 
     public TraceNode ToNode() => new()
     {
@@ -213,6 +284,7 @@ public sealed record TraceDeclaration
         Kind = Kind,
         Title = Title,
         Processes = Processes,
+        Attributes = Attributes,
         Source = Source,
         Revision = Revision
     };

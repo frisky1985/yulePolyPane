@@ -7,13 +7,7 @@ namespace PolyPane.App.ViewModels;
 
 public sealed partial class TraceExplorerViewModel : ObservableObject
 {
-    private static readonly HashSet<TraceDiagnosticCode> GapCodes =
-    [
-        TraceDiagnosticCode.MissingAllocation,
-        TraceDiagnosticCode.MissingImplementation,
-        TraceDiagnosticCode.MissingVerification,
-        TraceDiagnosticCode.IsolatedNode
-    ];
+    private const string AllProcesses = "All processes";
 
     private readonly Func<string> _getActivePath;
     private readonly Func<string, Task> _openSource;
@@ -21,6 +15,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<Task<string?>> _pickFolder;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
+    private IReadOnlyList<TraceTableRow> _tableSource = [];
     private TraceAssuranceReport _assurance = TraceAssurance.Assess(TraceGraph.Empty);
     private TraceBaseline? _baseline;
     private IReadOnlyList<TraceEvidenceCatalogEntry> _evidenceEntries = [];
@@ -179,6 +174,20 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _reportStatus = reportStatus;
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         VModel = new VModelViewModel(SelectProcess);
+
+        TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
+        foreach (var kind in Enum.GetValues<TraceNodeKind>())
+        {
+            TableKinds.Add(new TraceTableKindOption(kind, TraceNodeViewModel.FormatKind(kind)));
+        }
+
+        SelectedTableKind = TableKinds[0];
+
+        TableProcesses.Add(AllProcesses);
+        foreach (var process in TraceProcessValues.All)
+        {
+            TableProcesses.Add(process);
+        }
     }
 
     public VModelViewModel VModel { get; }
@@ -366,7 +375,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// Rewrites one Markdown document and rescans, so the graph, the rendered view and
     /// the line numbers all agree afterwards.
     /// </summary>
-    private async Task EditDocumentAsync(string path, Func<string, string> transform, string message)
+    private async Task EditDocumentAsync(
+        string path,
+        Func<string, string> transform,
+        string message,
+        string unchangedMessage = "That link is already recorded in the document.")
     {
         try
         {
@@ -374,13 +387,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             var updated = transform(original.Text);
             if (string.Equals(updated, original.Text, StringComparison.Ordinal))
             {
-                StatusText = "That link is already recorded in the document.";
+                StatusText = unchangedMessage;
                 return;
             }
 
             await File.WriteAllTextAsync(path, updated, new System.Text.UTF8Encoding(original.HasBom));
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
         {
             StatusText = $"Document could not be written: {exception.Message}";
             _reportStatus(StatusText);
@@ -408,8 +422,139 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
-    public ObservableCollection<ProcessGroupViewModel> Groups { get; } = [];
-    public ObservableCollection<TraceLinkViewModel> Upstream { get; } = [];
+    public string ItemsHeader => $"ITEMS ({TableRows.Count})";
+
+    public string TableIdHeader => TableHeader("ID", TraceTableColumn.Id);
+
+    public string TableKindHeader => TableHeader("KIND", TraceTableColumn.Kind);
+
+    public string TableTitleHeader => TableHeader("TITLE", TraceTableColumn.Title);
+
+    public string TableProcessHeader => TableHeader("PROCESS", TraceTableColumn.Process);
+
+    public string TableOwnerHeader => TableHeader("OWNER", TraceTableColumn.Owner);
+
+    public string TableStatusHeader => TableHeader("STATUS", TraceTableColumn.Status);
+
+    public string TableVerificationHeader => TableHeader("VERIFICATION", TraceTableColumn.Verification);
+
+    [RelayCommand]
+    private void SortTable(string? column)
+    {
+        if (!Enum.TryParse<TraceTableColumn>(column, ignoreCase: true, out var parsed))
+        {
+            return;
+        }
+
+        if (TableColumn == parsed)
+        {
+            TableDescending = !TableDescending;
+            return;
+        }
+
+        TableColumn = parsed;
+        TableDescending = false;
+    }
+
+    partial void OnTableSearchChanged(string value) => RefreshTable();
+
+    partial void OnSelectedTableKindChanged(TraceTableKindOption? value) => RefreshTable();
+
+    partial void OnSelectedTableProcessChanged(string value) => RefreshTable();
+
+    partial void OnTableColumnChanged(TraceTableColumn value)
+    {
+        NotifyTableHeaders();
+        RefreshTable();
+    }
+
+    partial void OnTableDescendingChanged(bool value)
+    {
+        NotifyTableHeaders();
+        RefreshTable();
+    }
+
+    private string TableHeader(string label, TraceTableColumn column) =>
+        TableColumn == column ? $"{label} {(TableDescending ? "▾" : "▴")}" : label;
+
+    private void NotifyTableHeaders()
+    {
+        OnPropertyChanged(nameof(TableIdHeader));
+        OnPropertyChanged(nameof(TableKindHeader));
+        OnPropertyChanged(nameof(TableTitleHeader));
+        OnPropertyChanged(nameof(TableProcessHeader));
+        OnPropertyChanged(nameof(TableOwnerHeader));
+        OnPropertyChanged(nameof(TableStatusHeader));
+        OnPropertyChanged(nameof(TableVerificationHeader));
+    }
+
+    /// <summary>Re-applies the table filters and sorting to the current graph.</summary>
+    private void RefreshTable()
+    {
+        var selectedId = _selectedNode?.Id;
+        var rows = TraceTable.Apply(_tableSource, new TraceTableQuery
+        {
+            Search = TableSearch,
+            Kind = SelectedTableKind?.Kind,
+            Process = SelectedTableProcess == AllProcesses ? null : SelectedTableProcess,
+            Column = TableColumn,
+            Descending = TableDescending
+        });
+
+        TableRows.Clear();
+        foreach (var row in rows)
+        {
+            var viewModel = new TraceTableRowViewModel(row, SelectTableRow)
+            {
+                IsSelected = selectedId is not null && TraceIdentity.IsSameId(row.Id, selectedId)
+            };
+            TableRows.Add(viewModel);
+        }
+
+        TableSummary = _tableSource.Count == 0
+            ? "No items."
+            : $"{rows.Count} of {_tableSource.Count} items";
+        OnPropertyChanged(nameof(ItemsHeader));
+    }
+
+    private void SelectTableRow(TraceTableRowViewModel row)
+    {
+        if (_nodesById.TryGetValue(TraceIdentity.CreateKey(row.Id), out var node))
+        {
+            SelectNode(node);
+        }
+    }
+
+    [RelayCommand]
+    private async Task SaveAttributesAsync()
+    {
+        if (_selectedNode is null)
+        {
+            return;
+        }
+
+        var node = _selectedNode;
+        if (!File.Exists(node.SourcePath))
+        {
+            StatusText = $"Attributes of {node.Id} are not stored in a local Markdown file.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        var values = new Dictionary<string, string?>
+        {
+            [TraceAttributeNames.Owner] = AttributeOwner,
+            [TraceAttributeNames.Status] = AttributeStatus,
+            [TraceAttributeNames.Verification] = AttributeVerification
+        };
+        await EditDocumentAsync(
+            node.SourcePath,
+            text => TraceAttributeEditor.SetValues(text, node.Id, values),
+            $"Saved attributes for {node.Id}.",
+            "Attributes are unchanged.");
+    }
+
+    public ObservableCollection<ProcessGroupViewModel> Groups { get; } = [];    public ObservableCollection<TraceLinkViewModel> Upstream { get; } = [];
     public ObservableCollection<TraceLinkViewModel> Downstream { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> SelectionGaps { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> Diagnostics { get; } = [];
@@ -419,12 +564,47 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<TraceReferenceViewModel> References { get; } = [];
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
     public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
+    public ObservableCollection<TraceTableRowViewModel> TableRows { get; } = [];
+    public ObservableCollection<TraceTableKindOption> TableKinds { get; } = [];
+    public ObservableCollection<string> TableProcesses { get; } = [];
+    public ObservableCollection<string> StatusOptions { get; } = [.. TraceAttributeNames.StatusValues];
+    public ObservableCollection<string> VerificationOptions { get; } = [.. TraceAttributeNames.VerificationValues];
 
     [ObservableProperty]
     private TraceNodeViewModel? _selectedLinkTarget;
 
     [ObservableProperty]
     private bool _hasLinkTargets;
+
+    [ObservableProperty]
+    private string _tableSearch = string.Empty;
+
+    [ObservableProperty]
+    private TraceTableKindOption? _selectedTableKind;
+
+    [ObservableProperty]
+    private string _selectedTableProcess = AllProcesses;
+
+    [ObservableProperty]
+    private TraceTableColumn _tableColumn = TraceTableColumn.Id;
+
+    [ObservableProperty]
+    private bool _tableDescending;
+
+    [ObservableProperty]
+    private string _tableSummary = "No items.";
+
+    [ObservableProperty]
+    private string _attributeOwner = string.Empty;
+
+    [ObservableProperty]
+    private string _attributeStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _attributeVerification = string.Empty;
+
+    [ObservableProperty]
+    private string _selectionAttributes = "No attributes declared.";
 
     public bool HasNodes => !IsEmpty;
 
@@ -951,6 +1131,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     {
         var previousSelectionId = _selectedNode?.Id;
         _graph = graph;
+        _tableSource = TraceTable.Build(graph);
         _nodesById.Clear();
         Groups.Clear();
 
@@ -1015,6 +1196,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         LoadDiagnostics(graph);
         RefreshAssurance(graph);
+        RefreshTable();
         UpdateConfigurationSummary();
 
         TraceNodeViewModel? selection = null;
@@ -1097,6 +1279,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             SelectedLinkTarget = null;
             HasLinkTargets = false;
             ClearDocument();
+            AttributeOwner = string.Empty;
+            AttributeStatus = string.Empty;
+            AttributeVerification = string.Empty;
+            SelectionAttributes = "No attributes declared.";
+            foreach (var row in TableRows)
+            {
+                row.IsSelected = false;
+            }
+
             OnPropertyChanged(nameof(SelectedNode));
             OpenSourceCommand.NotifyCanExecuteChanged();
             return;
@@ -1113,6 +1304,16 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         SelectionTitle = $"{node.Id} · {node.Title}";
         SelectionKind = $"{node.KindText} · {node.ProcessText}";
         SelectionDetails = $"{node.SourceText} · revision {node.RevisionText}";
+        AttributeOwner = node.Node.GetAttribute(TraceAttributeNames.Owner) ?? string.Empty;
+        AttributeStatus = node.Node.GetAttribute(TraceAttributeNames.Status) ?? string.Empty;
+        AttributeVerification = node.Node.GetAttribute(TraceAttributeNames.Verification) ?? string.Empty;
+        SelectionAttributes = node.Node.Attributes.Count == 0
+            ? "No attributes declared."
+            : string.Join(" · ", node.Node.Attributes.Select(attribute => $"{attribute.Name} {attribute.Value}"));
+        foreach (var row in TableRows)
+        {
+            row.IsSelected = TraceIdentity.IsSameId(row.Id, node.Id);
+        }
         var incident = _graph.GetIncoming(node.Id).Concat(_graph.GetOutgoing(node.Id)).ToList();
         var suspect = incident.Count(relation => relation.Status == TraceLinkStatus.Suspect);
         var retracted = incident.Count(relation => relation.Status == TraceLinkStatus.Retracted);
@@ -1328,7 +1529,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
-    private static bool IsGap(TraceDiagnosticCode code) => GapCodes.Contains(code);
+    private static bool IsGap(TraceDiagnosticCode code) => TraceGapCodes.IsGap(code);
 
     private static StringComparison PathComparison => OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase
@@ -1407,6 +1608,43 @@ public sealed partial class TraceNodeViewModel : ObservableObject
 
         return builder.ToString();
     }
+}
+
+/// <summary>One row of the module-style item table, projected from a <see cref="TraceTableRow"/>.</summary>
+public sealed partial class TraceTableRowViewModel : ObservableObject
+{
+    private bool _isSelected;
+
+    public TraceTableRowViewModel(TraceTableRow row, Action<TraceTableRowViewModel> select)
+    {
+        Row = row;
+        SelectCommand = new RelayCommand(() => select(this));
+    }
+
+    public TraceTableRow Row { get; }
+    public string Id => Row.Id;
+    public string KindText => TraceNodeViewModel.FormatKind(Row.Node.Kind);
+    public string Title => Row.Title;
+    public string ProcessText => Row.Processes;
+    public string OwnerText => Display(Row.Owner);
+    public string StatusText => Display(Row.Status);
+    public string VerificationText => Display(Row.Verification);
+    public bool HasGaps => Row.GapCount > 0;
+    public string GapBadge => Row.GapCount == 0 ? string.Empty : $"⚠ {Row.GapCount}";
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+
+    private static string Display(string value) => value.Length == 0 ? "—" : value;
+}
+
+public sealed record TraceTableKindOption(TraceNodeKind? Kind, string Label)
+{
+    public override string ToString() => Label;
 }
 
 public sealed class TraceLinkViewModel
