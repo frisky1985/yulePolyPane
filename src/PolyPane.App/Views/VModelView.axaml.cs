@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using PolyPane.App.ViewModels;
@@ -62,4 +63,48 @@ public partial class VModelView : UserControl
 
     private void OnLinkNodePointerExited(object? sender, PointerEventArgs e) =>
         ViewModel?.HoverLinkNode(null);
+
+    private void OnLinkWheel(object? sender, PointerWheelEventArgs e)
+    {
+        ViewModel?.ZoomLink(e.Delta.Y >= 0 ? 1.12 : 1 / 1.12);
+        e.Handled = true;
+    }
+
+    private void OnLinkPanStart(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control control || !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _panOrigin = e.GetPosition(control);
+        _panning = true;
+        e.Pointer.Capture(control);
+    }
+
+    private void OnLinkPanMove(object? sender, PointerEventArgs e)
+    {
+        if (!_panning || sender is not Control control)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(control);
+        ViewModel?.PanLink(position.X - _panOrigin.X, position.Y - _panOrigin.Y);
+        _panOrigin = position;
+    }
+
+    private void OnLinkPanEnd(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_panning)
+        {
+            return;
+        }
+
+        _panning = false;
+        e.Pointer.Capture(null);
+    }
+
+    private bool _panning;
+    private Point _panOrigin;
 }

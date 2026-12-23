@@ -1,0 +1,172 @@
+using System.Text.Json;
+using DocumentFormat.OpenXml.Packaging;
+using PolyPane.Core.Traceability;
+using Xunit;
+
+namespace PolyPane.Core.Tests;
+
+public sealed class TraceReviewExportTests
+{
+    [Fact]
+    public async Task Export_writes_html_docx_xlsx_pdf_and_a_hashed_manifest()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, revision) = await CreateBaselineAsync(temp.Root);
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "05-review.md"), "# Changed after freezing\n");
+        var exportedAt = new DateTimeOffset(2026, 12, 23, 10, 30, 0, TimeSpan.Zero);
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            Enum.GetValues<TraceExportFormat>(),
+            exportedAt);
+
+        Assert.StartsWith(baseline.BaselineId, Path.GetFileName(result.DirectoryPath), StringComparison.Ordinal);
+        Assert.Equal(4, result.Files.Count);
+        Assert.True(File.Exists(result.ManifestPath));
+        Assert.Equal(
+            ["trace-review.docx", "trace-review.html", "trace-review.pdf", "trace-review.xlsx"],
+            result.Files.Select(file => file.Name).OrderBy(name => name, StringComparer.Ordinal));
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        Assert.Contains(baseline.BaselineId, html, StringComparison.Ordinal);
+        Assert.Contains(revision, html, StringComparison.Ordinal);
+        Assert.Contains("Approval", html, StringComparison.Ordinal);
+        Assert.Contains("Reviewer narrative &lt;keep&gt;", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reviewer narrative <keep>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("```polypane", html, StringComparison.Ordinal);
+
+        using (var word = WordprocessingDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.docx"), false))
+        {
+            var text = word.MainDocumentPart!.Document.Body!.InnerText;
+            Assert.Contains(baseline.BaselineId, text, StringComparison.Ordinal);
+            Assert.Contains(revision, text, StringComparison.Ordinal);
+            Assert.Contains("Approval", text, StringComparison.Ordinal);
+            Assert.Contains("STKH-001", text, StringComparison.Ordinal);
+            Assert.Contains("Reviewer narrative <keep>", text, StringComparison.Ordinal);
+        }
+
+        using (var sheet = SpreadsheetDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.xlsx"), false))
+        {
+            var text = sheet.WorkbookPart!.WorksheetParts.Select(part => part.Worksheet.InnerText)
+                .Aggregate(string.Concat);
+            Assert.Contains(baseline.BaselineId, text, StringComparison.Ordinal);
+            Assert.Contains(revision, text, StringComparison.Ordinal);
+            Assert.Contains("Approval", text, StringComparison.Ordinal);
+            Assert.Contains("STKH-001", text, StringComparison.Ordinal);
+        }
+
+        var pdf = await File.ReadAllBytesAsync(Path.Combine(result.DirectoryPath, "trace-review.pdf"));
+        Assert.True(pdf.Length > 1000);
+        Assert.Equal("%PDF-"u8.ToArray(), pdf[..5]);
+
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.ManifestPath));
+        Assert.Equal(baseline.BaselineId, manifest.RootElement.GetProperty("baselineId").GetString());
+        foreach (var file in manifest.RootElement.GetProperty("files").EnumerateArray())
+        {
+            var name = file.GetProperty("name").GetString()!;
+            var expectedHash = file.GetProperty("sha256").GetString()!;
+            var actualHash = TraceBaselineHasher.ComputeSha256(
+                await File.ReadAllBytesAsync(Path.Combine(result.DirectoryPath, name)));
+            Assert.Equal(expectedHash, actualHash);
+        }
+    }
+
+    [Fact]
+    public async Task Export_uses_the_frozen_item_set_and_generated_markdown_never_enters_a_scan()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+        var unrelated = temp.WriteFile("unrelated.md", """
+            # Unrelated
+
+            ```polypane
+            {"id":"AFTER-001","kind":"SystemRequirement","processes":["SYS.2"]}
+            ```
+            """);
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html],
+            DateTimeOffset.UtcNow);
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        Assert.Contains("STKH-001", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("AFTER-001", html, StringComparison.Ordinal);
+        Assert.True(File.Exists(unrelated));
+
+        temp.WriteFile("exports/derived/ignored.md", """
+            ```polypane
+            {"id":"DERIVED-001","kind":"SystemRequirement","processes":["SYS.2"]}
+            ```
+            """);
+        var scan = await new MarkdownTraceScanner().ScanAsync(temp.Root);
+        Assert.Contains(scan.Declarations, node => node.Id == "AFTER-001");
+        Assert.DoesNotContain(scan.Declarations, node => node.Id == "DERIVED-001");
+    }
+
+    [Fact]
+    public async Task Export_rejects_a_baseline_whose_markdown_snapshot_was_tampered_with()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+        var tampered = baseline with
+        {
+            SourceDocuments =
+            [
+                .. baseline.SourceDocuments.Select(document => document with
+                {
+                    Markdown = document.Markdown + "\nChanged without refreezing."
+                })
+            ]
+        };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => new TraceReviewExporter(temp.Root).ExportAsync(
+            tampered,
+            [TraceExportFormat.Pdf],
+            DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public async Task Export_requires_at_least_one_format()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [],
+            DateTimeOffset.UtcNow));
+    }
+
+    private static async Task<(TraceBaseline Baseline, string Revision)> CreateBaselineAsync(string root)
+    {
+        foreach (var file in DemoTraceProject.CreateFiles())
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, file.Key), file.Value);
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(root, "05-review.md"), """
+            # Review note
+
+            Reviewer narrative <keep> & approve.
+
+            ```polypane-doc
+            {"id":"DOC-REVIEW","title":"Review note","version":"1.0","status":"approved","owner":"qa","approvedBy":"manager","links":["STKH-001"]}
+            ```
+            """);
+
+        var scan = await new MarkdownTraceScanner().ScanAsync(root);
+        var graph = TraceGraphBuilder.Build(scan);
+        var documents = await new SupDocumentScanner().ScanAsync(root);
+        var document = Assert.Single(documents.Documents);
+        var freeze = await new TraceBaselineStore(root).FreezeAsync(
+            graph,
+            scan.Revision,
+            new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero),
+            documents.Documents);
+        Assert.True(freeze.Frozen);
+        Assert.NotEmpty(freeze.Baseline!.SourceDocuments);
+        Assert.True(document.IsApproved);
+        return (freeze.Baseline, scan.Revision);
+    }
+}

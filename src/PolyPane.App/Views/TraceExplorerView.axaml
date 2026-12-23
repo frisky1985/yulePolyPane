@@ -136,6 +136,12 @@
           <Button Content="Sync Feishu"
                   Command="{Binding SyncFeishuCommand}"
                   ToolTip.Tip="Read-only import of the Feishu tables bound in .polypane/trace/feishu.json" />
+          <Button Content="+ Item"
+                  Command="{Binding ShowItemTemplateCommand}"
+                  ToolTip.Tip="Create a requirement, design item, code unit or test from a Markdown template" />
+          <Button Content="+ Doc"
+                  Command="{Binding ShowDocumentTemplateCommand}"
+                  ToolTip.Tip="Create a managed polypane-doc Markdown document" />
           <Button Content="Create demo"
                   Command="{Binding CreateDemoCommand}"
                   ToolTip.Tip="Create a polypane-demo folder with a complete SYS.1-SWE.6 example chain and scan it" />
@@ -636,6 +642,75 @@
           </StackPanel>
 
           <StackPanel Grid.Row="2" Grid.Column="1" Spacing="12" Margin="0,12,0,0">
+            <Border IsVisible="{Binding IsAuthoring}"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel>
+                    <TextBlock Classes="eyebrow" Text="AUTHORING" />
+                    <TextBlock Text="{Binding AuthoringTitle}" FontWeight="SemiBold" FontSize="13" />
+                  </StackPanel>
+                  <Button Grid.Column="1"
+                          Content="×"
+                          Padding="6,0"
+                          Command="{Binding CancelAuthoringCommand}"
+                          ToolTip.Tip="Close the template" />
+                </Grid>
+                <TextBlock Text="Creates editable Markdown and a fenced declaration, then rescans the project."
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Classes="eyebrow" Text="ID" />
+                <TextBox Text="{Binding TemplateId}" Watermark="SYSR-042 or DOC-SRS" />
+                <TextBlock Classes="eyebrow" Text="TITLE" />
+                <TextBox Text="{Binding TemplateTitle}" Watermark="A clear, reviewable title" />
+                <StackPanel IsVisible="{Binding IsItemTemplate}" Spacing="6">
+                  <TextBlock Classes="eyebrow" Text="KIND" />
+                  <ComboBox ItemsSource="{Binding TemplateKinds}" SelectedItem="{Binding SelectedTemplateKind}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceTableKindOption">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Classes="eyebrow" Text="PROCESS" />
+                  <ComboBox ItemsSource="{Binding TemplateProcesses}" SelectedItem="{Binding SelectedTemplateProcess}" HorizontalAlignment="Stretch" />
+                  <TextBlock Classes="eyebrow" Text="VERIFICATION" />
+                  <ComboBox ItemsSource="{Binding TemplateVerificationOptions}" SelectedItem="{Binding SelectedTemplateVerification}" HorizontalAlignment="Stretch" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding IsDocumentTemplate}" Spacing="6">
+                  <TextBlock Classes="eyebrow" Text="VERSION" />
+                  <TextBox Text="{Binding TemplateVersion}" Watermark="0.1.0" />
+                </StackPanel>
+                <TextBlock Classes="eyebrow" Text="OWNER (OPTIONAL)" />
+                <TextBox Text="{Binding TemplateOwner}" Watermark="owner or role" />
+                <TextBlock Classes="eyebrow" Text="MARKDOWN FILE" />
+                <TextBox Text="{Binding TemplatePath}"
+                         Watermark="Filled automatically; existing files are appended, never replaced"
+                         FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                         FontSize="10" />
+                <TextBlock Classes="eyebrow" Text="BODY (MARKDOWN)" />
+                <TextBox Text="{Binding TemplateBody}"
+                         Watermark="Leave empty to use the template guidance"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         MinHeight="90"
+                         MaxHeight="180" />
+                <TextBlock Text="{Binding TemplateStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource ErrorBrush}"
+                           TextWrapping="Wrap" />
+                <Button Classes="primary"
+                        Content="Create Markdown"
+                        HorizontalAlignment="Left"
+                        Command="{Binding CreateFromTemplateCommand}" />
+              </StackPanel>
+            </Border>
+
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
@@ -670,6 +745,38 @@
                 </Grid>
                 <TextBlock Text="{Binding BaselineStatusText}"
                            FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <Separator Margin="0,4" />
+                <TextBlock Classes="eyebrow" Text="REVIEW EXPORTS" />
+                <TextBlock Text="Derived from the frozen baseline; never scanned back into the graph."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <WrapPanel>
+                  <CheckBox Content="HTML" IsChecked="{Binding ExportHtml}" Margin="0,0,12,4" />
+                  <CheckBox Content="DOCX" IsChecked="{Binding ExportDocx}" Margin="0,0,12,4" />
+                  <CheckBox Content="XLSX" IsChecked="{Binding ExportXlsx}" Margin="0,0,12,4" />
+                  <CheckBox Content="PDF" IsChecked="{Binding ExportPdf}" Margin="0,0,0,4" />
+                </WrapPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Classes="primary"
+                          Content="Export review"
+                          Command="{Binding ExportReviewCommand}"
+                          ToolTip.Tip="Write the selected review formats and a SHA-256 manifest under exports/" />
+                  <Button Content="Locate package"
+                          Command="{Binding OpenExportCommand}"
+                          IsEnabled="{Binding HasExport}"
+                          ToolTip.Tip="Show the generated package in the Files view" />
+                </StackPanel>
+                <TextBlock Text="{Binding ExportTitle}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ExportStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ExportPathText}"
+                           FontSize="10"
+                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
               </StackPanel>

@@ -35,6 +35,8 @@ public sealed partial class VModelViewModel : ObservableObject
     public const double LinkCanvasHeight = 420;
 
     private readonly Action<string> _selectProcess;
+    private readonly Action<string>? _selectItem;
+    private readonly Func<string?>? _getSelectedItemId;
     private VModelLayoutResult _layout = VModelLayout.Build(1100, CanvasHeight);
     private IReadOnlyList<VModelEvidenceSummary> _packages = [];
     private IReadOnlyList<TraceEvidenceCatalogEntry> _catalog = [];
@@ -56,13 +58,45 @@ public sealed partial class VModelViewModel : ObservableObject
     private Geometry _linkSolidGeometry = new StreamGeometry();
     private Geometry _linkDashedGeometry = new StreamGeometry();
     private Geometry _linkDottedGeometry = new StreamGeometry();
+    private Geometry _linkSuspectGeometry = new StreamGeometry();
     private Geometry _linkHotGeometry = new StreamGeometry();
     private VModelLinkMap _linkMap = new([], [], 0, 0);
+    private string? _linkFocusId;
+    private int _linkHops = 2;
+    private double _linkZoom = 1;
+    private double _linkPanX;
+    private double _linkPanY;
+    private string _linkCountText = string.Empty;
 
-    public VModelViewModel(Action<string> selectProcess)
+    public VModelViewModel(
+        Action<string> selectProcess,
+        Action<string>? selectItem = null,
+        Func<string?>? getSelectedItemId = null)
     {
         _selectProcess = selectProcess;
+        _selectItem = selectItem;
+        _getSelectedItemId = getSelectedItemId;
+
+        foreach (var kind in Enum.GetValues<TraceRelationKind>())
+        {
+            LinkRelationToggles.Add(new VModelLinkToggleViewModel(
+                kind,
+                kind.ToDeclarationName(),
+                RebuildLinkMap));
+        }
+
+        foreach (var status in Enum.GetValues<TraceLinkStatus>())
+        {
+            LinkStatusToggles.Add(new VModelLinkToggleViewModel(
+                status,
+                status.ToString().ToLowerInvariant(),
+                RebuildLinkMap));
+        }
     }
+
+    public ObservableCollection<VModelLinkToggleViewModel> LinkRelationToggles { get; } = [];
+
+    public ObservableCollection<VModelLinkToggleViewModel> LinkStatusToggles { get; } = [];
 
     public ObservableCollection<VModelStationViewModel> Stations { get; } = [];
     public ObservableCollection<VModelCoverageOptionViewModel> CoverageOptions { get; } = [];
@@ -146,6 +180,158 @@ public sealed partial class VModelViewModel : ObservableObject
     {
         get => _linkDottedGeometry;
         private set => SetProperty(ref _linkDottedGeometry, value);
+    }
+
+    /// <summary>Links that are suspect or retracted, drawn apart so they stand out.</summary>
+    public Geometry LinkSuspectGeometry
+    {
+        get => _linkSuspectGeometry;
+        private set => SetProperty(ref _linkSuspectGeometry, value);
+    }
+
+    public string? LinkFocusId
+    {
+        get => _linkFocusId;
+        private set
+        {
+            if (!SetProperty(ref _linkFocusId, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(HasLinkFocus));
+            OnPropertyChanged(nameof(LinkFocusText));
+        }
+    }
+
+    public bool HasLinkFocus => LinkFocusId is not null;
+
+    public string LinkFocusText => LinkFocusId is null
+        ? "All items"
+        : $"{LinkFocusId} ±{_linkHops}";
+
+    public int LinkHops => _linkHops;
+
+    public bool IsLinkHops1 => _linkHops == 1;
+
+    public bool IsLinkHops2 => _linkHops == 2;
+
+    public bool IsLinkHops3 => _linkHops == 3;
+
+    public string LinkCountText
+    {
+        get => _linkCountText;
+        private set => SetProperty(ref _linkCountText, value);
+    }
+
+    public bool HasLinkEdges => _linkMap.Edges.Count > 0;
+
+    public bool ShowLinkEmpty => HasStations && !HasLinkEdges;
+
+    public double LinkZoom
+    {
+        get => _linkZoom;
+        private set
+        {
+            var clamped = Math.Clamp(value, 0.5, 2.5);
+            if (!SetProperty(ref _linkZoom, clamped))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(LinkZoomText));
+        }
+    }
+
+    public string LinkZoomText => $"{LinkZoom * 100:0}%";
+
+    public double LinkPanX
+    {
+        get => _linkPanX;
+        private set => SetProperty(ref _linkPanX, value);
+    }
+
+    public double LinkPanY
+    {
+        get => _linkPanY;
+        private set => SetProperty(ref _linkPanY, value);
+    }
+
+    public void ZoomLink(double factor)
+    {
+        var target = Math.Clamp(_linkZoom * factor, 0.5, 2.5);
+        var applied = target / _linkZoom;
+        if (Math.Abs(applied - 1) < 0.0001)
+        {
+            return;
+        }
+
+        // Keep the middle of the canvas in place while the scale changes.
+        var centerX = Math.Max(_viewportWidth <= 0 ? 900 : _viewportWidth, VModelLinkLayout.MinimumWidth) / 2;
+        var centerY = LinkCanvasHeight / 2;
+        LinkPanX = centerX * (1 - applied) + LinkPanX * applied;
+        LinkPanY = centerY * (1 - applied) + LinkPanY * applied;
+        LinkZoom = target;
+    }
+
+    public void PanLink(double deltaX, double deltaY)
+    {
+        LinkPanX += deltaX;
+        LinkPanY += deltaY;
+    }
+
+    [RelayCommand]
+    private void ZoomLinkIn() => ZoomLink(1.2);
+
+    [RelayCommand]
+    private void ZoomLinkOut() => ZoomLink(1 / 1.2);
+
+    [RelayCommand]
+    private void ResetLinkView()
+    {
+        LinkZoom = 1;
+        LinkPanX = 0;
+        LinkPanY = 0;
+    }
+
+    /// <summary>Focuses the link graph on the item currently selected in the explorer.</summary>
+    [RelayCommand]
+    private void FocusSelectedLink()
+    {
+        var selected = _getSelectedItemId?.Invoke();
+        if (string.IsNullOrWhiteSpace(selected))
+        {
+            return;
+        }
+
+        LinkFocusId = selected;
+        RebuildLinkMap();
+        ResetLinkView();
+    }
+
+    [RelayCommand]
+    private void ClearLinkFocus()
+    {
+        LinkFocusId = null;
+        RebuildLinkMap();
+        ResetLinkView();
+    }
+
+    [RelayCommand]
+    private void SetLinkHops(string hops)
+    {
+        if (!int.TryParse(hops, out var value) || value < 1 || value > 3 || value == _linkHops)
+        {
+            return;
+        }
+
+        _linkHops = value;
+        OnPropertyChanged(nameof(LinkHops));
+        OnPropertyChanged(nameof(IsLinkHops1));
+        OnPropertyChanged(nameof(IsLinkHops2));
+        OnPropertyChanged(nameof(IsLinkHops3));
+        OnPropertyChanged(nameof(LinkFocusText));
+        RebuildLinkMap();
     }
 
     public Geometry LinkHotGeometry
@@ -352,7 +538,8 @@ public sealed partial class VModelViewModel : ObservableObject
         ApplyLinkLayout(VModelLinkLayout.Build(
             _graph,
             Math.Max(width, VModelLinkLayout.MinimumWidth),
-            LinkCanvasHeight));
+            LinkCanvasHeight,
+            CurrentLinkFilter));
     }
 
     public void HoverStation(string? process)
@@ -549,7 +736,26 @@ public sealed partial class VModelViewModel : ObservableObject
         ApplyLinkLayout(VModelLinkLayout.Build(
             _graph,
             Math.Max(_viewportWidth <= 0 ? 900 : _viewportWidth, VModelLinkLayout.MinimumWidth),
-            LinkCanvasHeight));
+            LinkCanvasHeight,
+            CurrentLinkFilter));
+    }
+
+    /// <summary>Filter state the link graph is currently drawn with.</summary>
+    public VModelLinkFilter CurrentLinkFilter => new()
+    {
+        FocusId = LinkFocusId,
+        Hops = _linkHops,
+        Relations = LinkRelationToggles.Where(toggle => toggle.IsOn)
+            .Select(toggle => (TraceRelationKind)toggle.Key)
+            .ToHashSet(),
+        Statuses = LinkStatusToggles.Where(toggle => toggle.IsOn)
+            .Select(toggle => (TraceLinkStatus)toggle.Key)
+            .ToHashSet()
+    };
+
+    private void RebuildLinkMap()
+    {
+        BuildLinkMap();
     }
 
     private void ApplyLinkLayout(VModelLinkMap map)
@@ -562,23 +768,47 @@ public sealed partial class VModelViewModel : ObservableObject
             var state = stateByProcess.TryGetValue(node.Process, out var value)
                 ? value
                 : VModelStationState.NoEvidence;
-            LinkNodes.Add(new VModelLinkNodeViewModel(node, state, SelectStationByProcess));
+            var id = node.Id;
+            var process = node.Process;
+            LinkNodes.Add(new VModelLinkNodeViewModel(
+                node,
+                state,
+                () => SelectLinkNode(process, id),
+                id == LinkFocusId));
         }
 
+        var claimed = map.Edges.Where(edge => edge.Status == TraceLinkStatus.Active).ToList();
         var byId = map.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-        LinkSolidGeometry = CreateEdges(map.Edges
+        LinkSolidGeometry = CreateEdges(claimed
             .Where(edge => edge.Kind is not (TraceRelationKind.VerifiedBy or TraceRelationKind.Refines))
             .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
             .Select(edge => (byId[edge.From], byId[edge.To])));
-        LinkDashedGeometry = CreateEdges(map.Edges
+        LinkDashedGeometry = CreateEdges(claimed
             .Where(edge => edge.Kind == TraceRelationKind.VerifiedBy)
             .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
             .Select(edge => (byId[edge.From], byId[edge.To])));
-        LinkDottedGeometry = CreateEdges(map.Edges
+        LinkDottedGeometry = CreateEdges(claimed
             .Where(edge => edge.Kind == TraceRelationKind.Refines)
             .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
             .Select(edge => (byId[edge.From], byId[edge.To])));
+        LinkSuspectGeometry = CreateEdges(map.Edges
+            .Where(edge => edge.Status != TraceLinkStatus.Active)
+            .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
+            .Select(edge => (byId[edge.From], byId[edge.To])));
         LinkHotGeometry = new StreamGeometry();
+        LinkCountText = $"{map.Nodes.Count} item(s) · {map.Edges.Count} link(s)";
+        OnPropertyChanged(nameof(HasLinkEdges));
+        OnPropertyChanged(nameof(ShowLinkEmpty));
+    }
+
+    /// <summary>
+    /// A link node click selects the process for the drawer and the item itself so
+    /// the tree, the items table and the document panel follow along.
+    /// </summary>
+    private void SelectLinkNode(string process, string id)
+    {
+        SelectStationByProcess(process);
+        _selectItem?.Invoke(id);
     }
 
     private IReadOnlyList<VModelEvidenceViewModel> BuildEvidenceDetails(VModelStationEvidence evidence)
@@ -1073,7 +1303,8 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
     public VModelLinkNodeViewModel(
         VModelLinkNode node,
         VModelStationState state,
-        Action<string> selectProcess)
+        Action select,
+        bool isFocused = false)
     {
         Id = node.Id;
         KindText = TraceNodeViewModel.FormatKind(node.Kind);
@@ -1081,7 +1312,8 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
         X = node.X - VModelLinkLayout.NodeWidth / 2;
         Y = node.Y - VModelLinkLayout.NodeHeight / 2;
         State = state;
-        SelectCommand = new RelayCommand(() => selectProcess(node.Process));
+        IsFocused = isFocused;
+        SelectCommand = new RelayCommand(select);
     }
 
     public string Id { get; }
@@ -1090,6 +1322,7 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
     public double X { get; }
     public double Y { get; }
     public VModelStationState State { get; }
+    public bool IsFocused { get; }
     public bool IsReady => State == VModelStationState.Ready;
     public bool IsAttention => State == VModelStationState.Attention;
     public bool IsBlocked => State == VModelStationState.Blocked;
@@ -1100,5 +1333,35 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
     {
         get => _isHot;
         set => SetProperty(ref _isHot, value);
+    }
+}
+
+/// <summary>One chip in the link graph toolbar: a relation kind or a link status.</summary>
+public sealed partial class VModelLinkToggleViewModel : ObservableObject
+{
+    private readonly Action _changed;
+    private bool _isOn = true;
+
+    public VModelLinkToggleViewModel(object key, string label, Action changed)
+    {
+        Key = key;
+        Label = label;
+        _changed = changed;
+    }
+
+    public object Key { get; }
+
+    public string Label { get; }
+
+    public bool IsOn
+    {
+        get => _isOn;
+        set
+        {
+            if (SetProperty(ref _isOn, value))
+            {
+                _changed();
+            }
+        }
     }
 }

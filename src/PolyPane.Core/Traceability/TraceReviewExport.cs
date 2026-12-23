@@ -1,0 +1,415 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace PolyPane.Core.Traceability;
+
+public enum TraceExportFormat
+{
+    Html,
+    Docx,
+    Xlsx,
+    Pdf
+}
+
+public sealed record TraceExportFile(
+    TraceExportFormat Format,
+    string Name,
+    string Sha256,
+    long Length);
+
+public sealed record TraceReviewExportManifest
+{
+    public required string BaselineId { get; init; }
+    public required string SourceRevision { get; init; }
+    public required DateTimeOffset FrozenAt { get; init; }
+    public required DateTimeOffset ExportedAt { get; init; }
+    public required string ApprovalSummary { get; init; }
+    public required IReadOnlyList<TraceExportFile> Files { get; init; }
+}
+
+public sealed record TraceReviewExportResult(
+    string DirectoryPath,
+    string BaselineId,
+    string ManifestPath,
+    IReadOnlyList<TraceExportFile> Files);
+
+public sealed record TraceReviewSourceDocument(
+    string RelativePath,
+    string Title,
+    string Markdown,
+    IReadOnlyList<string> ItemIds);
+
+/// <summary>The immutable content projected into every review export format.</summary>
+public sealed record TraceReviewPackage
+{
+    public required string ProjectName { get; init; }
+    public required TraceBaseline Baseline { get; init; }
+    public required DateTimeOffset ExportedAt { get; init; }
+    public required string ApprovalSummary { get; init; }
+    public required IReadOnlyList<TraceReviewSourceDocument> SourceDocuments { get; init; }
+}
+
+/// <summary>
+/// Creates derived review documents from a frozen baseline. The Markdown workspace
+/// remains the source of truth; generated packages live under exports/ and are
+/// excluded from subsequent scans.
+/// </summary>
+public sealed class TraceReviewExporter
+{
+    private static readonly JsonSerializerOptions ManifestOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private static readonly UTF8Encoding Utf8 = new(false);
+    private readonly string _projectRoot;
+
+    public TraceReviewExporter(string projectRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        _projectRoot = Path.GetFullPath(projectRoot);
+    }
+
+    public string ExportsRoot => Path.Combine(_projectRoot, "exports");
+
+    public async Task<TraceReviewExportResult> ExportAsync(
+        TraceBaseline baseline,
+        IEnumerable<TraceExportFormat> formats,
+        DateTimeOffset exportedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(formats);
+        var selected = formats.Distinct().ToList();
+        if (selected.Count == 0)
+        {
+            throw new ArgumentException("Select at least one export format.", nameof(formats));
+        }
+
+        if (!TraceBaselineHasher.Verify(baseline))
+        {
+            throw new InvalidDataException(
+                $"Baseline '{baseline.BaselineId}' failed its integrity check and cannot be exported.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var package = TraceReviewContent.Load(_projectRoot, baseline, exportedAt);
+        Directory.CreateDirectory(ExportsRoot);
+        var packageName = CreatePackageName(baseline.BaselineId, exportedAt);
+        var destination = Path.Combine(ExportsRoot, packageName);
+        for (var suffix = 2; Directory.Exists(destination); suffix++)
+        {
+            destination = Path.Combine(ExportsRoot, $"{packageName}-{suffix}");
+        }
+
+        var temporary = Path.Combine(ExportsRoot, $".{Guid.NewGuid():N}.tmp");
+        Directory.CreateDirectory(temporary);
+        try
+        {
+            var files = new List<TraceExportFile>();
+            foreach (var format in selected)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var name = $"trace-review.{format.ToString().ToLowerInvariant()}";
+                var path = Path.Combine(temporary, name);
+                switch (format)
+                {
+                    case TraceExportFormat.Html:
+                        await File.WriteAllTextAsync(
+                            path,
+                            TraceReviewHtml.Render(package),
+                            Utf8,
+                            cancellationToken).ConfigureAwait(false);
+                        break;
+                    case TraceExportFormat.Docx:
+                        TraceReviewOpenXml.WriteDocx(path, package);
+                        break;
+                    case TraceExportFormat.Xlsx:
+                        TraceReviewOpenXml.WriteXlsx(path, package);
+                        break;
+                    case TraceExportFormat.Pdf:
+                        TraceReviewPdf.Write(path, package);
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(formats), format, "Unsupported export format.");
+                }
+
+                var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+                files.Add(new TraceExportFile(
+                    format,
+                    name,
+                    TraceBaselineHasher.ComputeSha256(bytes),
+                    bytes.LongLength));
+            }
+
+            var manifest = new TraceReviewExportManifest
+            {
+                BaselineId = baseline.BaselineId,
+                SourceRevision = baseline.SourceRevision,
+                FrozenAt = baseline.FrozenAt,
+                ExportedAt = exportedAt,
+                ApprovalSummary = package.ApprovalSummary,
+                Files = files
+            };
+            var manifestPath = Path.Combine(temporary, "manifest.json");
+            await File.WriteAllTextAsync(
+                manifestPath,
+                JsonSerializer.Serialize(manifest, ManifestOptions),
+                Utf8,
+                cancellationToken).ConfigureAwait(false);
+
+            Directory.Move(temporary, destination);
+            return new TraceReviewExportResult(
+                destination,
+                baseline.BaselineId,
+                Path.Combine(destination, "manifest.json"),
+                files);
+        }
+        catch
+        {
+            if (Directory.Exists(temporary))
+            {
+                Directory.Delete(temporary, recursive: true);
+            }
+
+            throw;
+        }
+    }
+
+    private static string CreatePackageName(string baselineId, DateTimeOffset exportedAt)
+    {
+        var safeId = string.Concat(baselineId.Select(character =>
+            char.IsLetterOrDigit(character) || character is '-' or '_' ? character : '-'));
+        return $"{safeId}-{exportedAt.ToUniversalTime():yyyyMMdd-HHmmss}";
+    }
+}
+
+internal static class TraceReviewContent
+{
+    public static TraceReviewPackage Load(
+        string projectRoot,
+        TraceBaseline baseline,
+        DateTimeOffset exportedAt)
+    {
+        var sources = baseline.SourceDocuments
+            .OrderBy(document => document.RelativePath, StringComparer.Ordinal)
+            .Select(document => new TraceReviewSourceDocument(
+                document.RelativePath,
+                document.Title,
+                StripManagedBlocks(document.Markdown),
+                document.ItemIds))
+            .ToList();
+
+        var approvedItems = baseline.Nodes.Count(node => string.Equals(
+            node.GetAttribute(TraceAttributeNames.Status),
+            "approved",
+            StringComparison.OrdinalIgnoreCase));
+        var approvedDocuments = baseline.Documents.Count(document => document.IsApproved);
+        var approval = $"{approvedDocuments}/{baseline.Documents.Count} managed documents approved; " +
+                       $"{approvedItems}/{baseline.Nodes.Count} items approved";
+
+        return new TraceReviewPackage
+        {
+            ProjectName = new DirectoryInfo(projectRoot).Name,
+            Baseline = baseline,
+            ExportedAt = exportedAt,
+            ApprovalSummary = approval,
+            SourceDocuments = sources
+        };
+    }
+
+    internal static IReadOnlyList<IReadOnlyList<string>> ItemRows(TraceReviewPackage package) =>
+        [.. package.Baseline.Nodes
+            .OrderBy(node => node.Id, StringComparer.Ordinal)
+            .Select(node => (IReadOnlyList<string>)
+            [
+                node.Id,
+                node.Kind.ToString(),
+                node.DisplayTitle,
+                node.ProcessSummary,
+                node.GetAttribute(TraceAttributeNames.Owner) ?? string.Empty,
+                node.GetAttribute(TraceAttributeNames.Status) ?? string.Empty,
+                node.GetAttribute(TraceAttributeNames.Verification) ?? string.Empty,
+                node.Revision,
+                string.Join("; ", package.Baseline.Relations
+                    .Where(relation => TraceIdentity.IsSameId(relation.From, node.Id))
+                    .Select(relation => $"{relation.Kind.ToDeclarationName()} {relation.To}"))
+            ])];
+
+    internal static IReadOnlyList<IReadOnlyList<string>> LinkRows(TraceReviewPackage package) =>
+        [.. package.Baseline.Relations
+            .OrderBy(relation => relation.From, StringComparer.Ordinal)
+            .ThenBy(relation => relation.To, StringComparer.Ordinal)
+            .Select(relation => (IReadOnlyList<string>)
+            [
+                relation.From,
+                relation.Kind.ToDeclarationName(),
+                relation.To,
+                relation.Status.ToString(),
+                relation.Provenance
+            ])];
+
+    internal static IReadOnlyList<IReadOnlyList<string>> DocumentRows(TraceReviewPackage package) =>
+        [.. package.Baseline.Documents
+            .OrderBy(document => document.Id, StringComparer.Ordinal)
+            .Select(document => (IReadOnlyList<string>)
+            [
+                document.Id,
+                document.DisplayTitle,
+                document.VersionText,
+                document.Status.ToString(),
+                document.Owner,
+                document.ApprovedBy,
+                string.Join(", ", document.Links)
+            ])];
+
+    internal static IReadOnlyList<IReadOnlyList<string>> ProcessRows(TraceReviewPackage package) =>
+        [.. package.Baseline.Processes
+            .OrderBy(process => process.Process, StringComparer.Ordinal)
+            .Select(process => (IReadOnlyList<string>)
+            [
+                process.Process,
+                process.Status.ToString(),
+                process.NodeCount.ToString(),
+                process.GapCount.ToString(),
+                process.SuspectCount.ToString(),
+                process.ErrorCount.ToString()
+            ])];
+
+    internal static IReadOnlyList<(string Label, string Value)> Metadata(TraceReviewPackage package) =>
+    [
+        ("Project", package.ProjectName),
+        ("Baseline", package.Baseline.BaselineId),
+        ("Source revision", package.Baseline.SourceRevision),
+        ("Frozen (UTC)", package.Baseline.FrozenAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")),
+        ("Exported (UTC)", package.ExportedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")),
+        ("Approval", package.ApprovalSummary),
+        ("Contents", $"{package.Baseline.Nodes.Count} items · {package.Baseline.Relations.Count} links · {package.Baseline.Documents.Count} managed documents"),
+        ("Source", "Markdown workspace; these exports are derived review artifacts")
+    ];
+
+    private static string StripManagedBlocks(string markdown)
+    {
+        var lines = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var kept = new List<string>(lines.Length);
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var trimmed = lines[index].Trim();
+            if (!IsManagedOpening(trimmed))
+            {
+                kept.Add(lines[index]);
+                continue;
+            }
+
+            var fence = trimmed.StartsWith("~~~", StringComparison.Ordinal) ? "~~~" : "```";
+            index++;
+            while (index < lines.Length && !lines[index].Trim().StartsWith(fence, StringComparison.Ordinal))
+            {
+                index++;
+            }
+        }
+
+        return string.Join('\n', kept).Trim();
+    }
+
+    private static bool IsManagedOpening(string line) =>
+        line is "```polypane" or "~~~polypane" or "```polypane-doc" or "~~~polypane-doc";
+
+}
+
+internal static class TraceReviewHtml
+{
+    public static string Render(TraceReviewPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var html = new StringBuilder();
+        html.AppendLine("<!doctype html>");
+        html.AppendLine("<html lang=\"en\"><head><meta charset=\"utf-8\">");
+        html.AppendLine("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+        html.AppendLine($"<title>{Encode(package.ProjectName)} · Trace review</title>");
+        html.AppendLine("""
+            <style>
+            :root{color-scheme:light;--ink:#17212b;--muted:#5e6b78;--line:#d7dee5;--soft:#f4f7fa;--accent:#155eef}
+            *{box-sizing:border-box}body{margin:0 auto;max-width:1500px;padding:32px;color:var(--ink);font:14px/1.55 "Segoe UI",Arial,sans-serif}
+            h1{font-size:28px;margin:0 0 6px}h2{font-size:19px;margin:30px 0 10px;border-bottom:2px solid var(--accent);padding-bottom:5px}
+            h3{font-size:16px;margin:22px 0 8px}p{margin:7px 0}.muted,small{color:var(--muted)}
+            dl{display:grid;grid-template-columns:180px 1fr;gap:5px 14px;background:var(--soft);padding:16px;border:1px solid var(--line);border-radius:6px}
+            dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 16px}
+            th{text-align:left;background:#eaf0f6;color:#26384a}th,td{border:1px solid var(--line);padding:6px;vertical-align:top;overflow-wrap:anywhere}
+            tr:nth-child(even) td{background:#fafcfd}.source{padding:14px;border:1px solid var(--line);border-radius:6px;margin:12px 0}
+            .source pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 Consolas,monospace;margin:10px 0 0}
+            .notice{border-left:3px solid var(--accent);padding:6px 12px;color:var(--muted)}
+            @page{size:A4 landscape;margin:14mm}@media print{body{max-width:none;padding:0;font-size:11px}table{font-size:9px}.source{break-inside:avoid}h2{break-after:avoid}}
+            </style></head><body>
+            """);
+        html.AppendLine($"<h1>{Encode(package.ProjectName)} · Trace review</h1>");
+        html.AppendLine("<p class=\"notice\">Generated from a frozen baseline. Markdown remains the only source of truth.</p>");
+        html.AppendLine("<dl>");
+        foreach (var (label, value) in TraceReviewContent.Metadata(package))
+        {
+            html.AppendLine($"<dt>{Encode(label)}</dt><dd>{Encode(value)}</dd>");
+        }
+
+        html.AppendLine("</dl>");
+        AppendTable(html, "Process assurance", ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"], TraceReviewContent.ProcessRows(package));
+        AppendTable(html, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package));
+        AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
+        AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
+
+        if (package.SourceDocuments.Count > 0)
+        {
+            html.AppendLine("<h2>Source documents</h2>");
+            foreach (var document in package.SourceDocuments)
+            {
+                html.AppendLine("<section class=\"source\">");
+                html.AppendLine($"<h3>{Encode(document.Title)}</h3>");
+                html.AppendLine($"<small>{Encode(document.RelativePath)} · items: {Encode(string.Join(", ", document.ItemIds))}</small>");
+                html.AppendLine($"<pre>{Encode(document.Markdown)}</pre>");
+                html.AppendLine("</section>");
+            }
+        }
+
+        html.AppendLine("</body></html>");
+        return html.ToString();
+    }
+
+    private static void AppendTable(
+        StringBuilder html,
+        string title,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        html.AppendLine($"<h2>{Encode(title)}</h2>");
+        if (rows.Count == 0)
+        {
+            html.AppendLine("<p class=\"muted\">No entries.</p>");
+            return;
+        }
+
+        html.AppendLine("<table><thead><tr>");
+        foreach (var header in headers)
+        {
+            html.AppendLine($"<th>{Encode(header)}</th>");
+        }
+
+        html.AppendLine("</tr></thead><tbody>");
+        foreach (var row in rows)
+        {
+            html.AppendLine("<tr>");
+            foreach (var value in row)
+            {
+                html.AppendLine($"<td>{Encode(value)}</td>");
+            }
+
+            html.AppendLine("</tr>");
+        }
+
+        html.AppendLine("</tbody></table>");
+    }
+
+    private static string Encode(string value) => WebUtility.HtmlEncode(value);
+}

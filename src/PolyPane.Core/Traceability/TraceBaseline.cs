@@ -5,6 +5,16 @@ using System.Text.Json.Serialization;
 
 namespace PolyPane.Core.Traceability;
 
+/// <summary>A Markdown file captured with a baseline so later edits cannot change its review exports.</summary>
+public sealed record TraceBaselineSourceDocument
+{
+    public required string RelativePath { get; init; }
+    public required string Title { get; init; }
+    public required string Markdown { get; init; }
+    public required string Sha256 { get; init; }
+    public IReadOnlyList<string> ItemIds { get; init; } = [];
+}
+
 /// <summary>
 /// A frozen, immutable view of the trace graph and its process assessment.
 /// Baselines form a hash chain: each one records the previous baseline hash.
@@ -22,6 +32,10 @@ public sealed record TraceBaseline
     public required IReadOnlyList<TraceRelation> Relations { get; init; }
     public required IReadOnlyList<TraceProcessAssessment> Processes { get; init; }
     public IReadOnlyList<SupDocument> Documents { get; init; } = [];
+
+    public IReadOnlyList<TraceBaselineSourceDocument> SourceDocuments { get; init; } = [];
+
+    public string SourceContentHash { get; init; } = string.Empty;
 
     public int NodeCount => Nodes.Count;
 
@@ -160,7 +174,22 @@ public static class TraceBaselineHasher
     public static string ComputeContentHash(TraceBaseline baseline)
     {
         ArgumentNullException.ThrowIfNull(baseline);
-        var payload = new
+        if (baseline.SourceContentHash.Length > 0)
+        {
+            return ComputeSha256(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                baselineId = baseline.BaselineId,
+                frozenAt = baseline.FrozenAt.ToUniversalTime().ToString("O"),
+                sourceRevision = baseline.SourceRevision,
+                previousBaselineId = baseline.PreviousBaselineId,
+                previousHash = baseline.PreviousHash,
+                graphDigest = baseline.GraphDigest,
+                sourceContentHash = baseline.SourceContentHash
+            }, Options));
+        }
+
+        // Keep baselines written before Markdown snapshots were introduced verifiable.
+        return ComputeSha256(JsonSerializer.SerializeToUtf8Bytes(new
         {
             baselineId = baseline.BaselineId,
             frozenAt = baseline.FrozenAt.ToUniversalTime().ToString("O"),
@@ -168,8 +197,21 @@ public static class TraceBaselineHasher
             previousBaselineId = baseline.PreviousBaselineId,
             previousHash = baseline.PreviousHash,
             graphDigest = baseline.GraphDigest
-        };
+        }, Options));
+    }
 
+    public static string ComputeSourceDocumentsHash(IReadOnlyList<TraceBaselineSourceDocument> documents)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+        var payload = documents
+            .OrderBy(document => document.RelativePath, StringComparer.Ordinal)
+            .Select(document => new
+            {
+                relativePath = document.RelativePath,
+                markdown = document.Markdown,
+                sha256 = document.Sha256,
+                itemIds = document.ItemIds.OrderBy(id => TraceIdentity.CreateKey(id), StringComparer.Ordinal)
+            });
         return ComputeSha256(JsonSerializer.SerializeToUtf8Bytes(payload, Options));
     }
 
@@ -182,7 +224,16 @@ public static class TraceBaselineHasher
             baseline.Processes,
             baseline.SourceRevision,
             baseline.Documents);
-        return string.Equals(digest, baseline.GraphDigest, StringComparison.OrdinalIgnoreCase) &&
+        var sourceHash = baseline.SourceDocuments.Count == 0
+            ? string.Empty
+            : ComputeSourceDocumentsHash(baseline.SourceDocuments);
+        var sourcesValid = string.Equals(sourceHash, baseline.SourceContentHash, StringComparison.OrdinalIgnoreCase) &&
+                           baseline.SourceDocuments.All(document => string.Equals(
+                               ComputeSha256(new UTF8Encoding(false).GetBytes(document.Markdown)),
+                               document.Sha256,
+                               StringComparison.OrdinalIgnoreCase));
+        return sourcesValid &&
+               string.Equals(digest, baseline.GraphDigest, StringComparison.OrdinalIgnoreCase) &&
                string.Equals(ComputeContentHash(baseline), baseline.ContentHash, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -239,10 +290,12 @@ public static class TraceBaselineFactory
         string sourceRevision,
         TraceBaseline? previous,
         DateTimeOffset frozenAt,
-        IEnumerable<SupDocument>? documents)
+        IEnumerable<SupDocument>? documents,
+        IEnumerable<TraceBaselineSourceDocument>? sourceDocuments = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         var documentList = documents?.ToList() ?? [];
+        var sourceDocumentList = sourceDocuments?.ToList() ?? [];
         var blockers = GetBlockers(graph, documentList);
         if (blockers.Count > 0)
         {
@@ -270,7 +323,11 @@ public static class TraceBaselineFactory
             Nodes = [.. graph.Nodes],
             Relations = [.. graph.Relations],
             Processes = report.Processes,
-            Documents = documentList
+            Documents = documentList,
+            SourceDocuments = sourceDocumentList,
+            SourceContentHash = sourceDocumentList.Count == 0
+                ? string.Empty
+                : TraceBaselineHasher.ComputeSourceDocumentsHash(sourceDocumentList)
         };
 
         return baseline with { ContentHash = TraceBaselineHasher.ComputeContentHash(baseline) };
@@ -291,11 +348,13 @@ public sealed class TraceBaselineStore
     };
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly string _projectRoot;
 
     public TraceBaselineStore(string projectRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        DirectoryPath = Path.Combine(Path.GetFullPath(projectRoot), ".polypane", "trace", "baselines");
+        _projectRoot = Path.GetFullPath(projectRoot);
+        DirectoryPath = Path.Combine(_projectRoot, ".polypane", "trace", "baselines");
     }
 
     public string DirectoryPath { get; }
@@ -335,9 +394,53 @@ public sealed class TraceBaselineStore
         }
 
         var previous = await LoadLatestAsync(cancellationToken).ConfigureAwait(false);
-        var baseline = TraceBaselineFactory.Create(graph, sourceRevision, previous, frozenAt, documents);
+        var sources = await CaptureSourceDocumentsAsync(graph, documents, cancellationToken).ConfigureAwait(false);
+        var baseline = TraceBaselineFactory.Create(graph, sourceRevision, previous, frozenAt, documents, sources);
         var path = await SaveAsync(baseline, cancellationToken).ConfigureAwait(false);
         return new TraceFreezeResult(baseline, [], path);
+    }
+
+    private async Task<IReadOnlyList<TraceBaselineSourceDocument>> CaptureSourceDocumentsAsync(
+        TraceGraph graph,
+        IReadOnlyList<SupDocument> documents,
+        CancellationToken cancellationToken)
+    {
+        var paths = graph.Nodes.Select(node => node.Source.FilePath)
+            .Concat(documents.Select(document => document.Source.FilePath))
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal);
+        var snapshots = new List<TraceBaselineSourceDocument>();
+        foreach (var path in paths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(_projectRoot, path);
+            if (relative == ".." || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
+                Path.IsPathRooted(relative) || !File.Exists(path))
+            {
+                continue;
+            }
+
+            var markdown = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            var title = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+                .Select(line => line.Trim())
+                .Where(line => line.StartsWith("# ", StringComparison.Ordinal))
+                .Select(line => line[2..].Trim())
+                .FirstOrDefault(value => value.Length > 0) ?? Path.GetFileNameWithoutExtension(path);
+            snapshots.Add(new TraceBaselineSourceDocument
+            {
+                RelativePath = relative,
+                Title = title,
+                Markdown = markdown,
+                Sha256 = TraceBaselineHasher.ComputeSha256(new UTF8Encoding(false).GetBytes(markdown)),
+                ItemIds = [.. graph.Nodes
+                    .Where(node => string.Equals(Path.GetFullPath(node.Source.FilePath), path, StringComparison.Ordinal))
+                    .Select(node => node.Id)
+                    .OrderBy(id => id, StringComparer.Ordinal)]
+            });
+        }
+
+        return snapshots;
     }
 
     public async Task<string> SaveAsync(TraceBaseline baseline, CancellationToken cancellationToken = default)

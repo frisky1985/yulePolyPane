@@ -109,6 +109,28 @@
       <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
       <Setter Property="StrokeThickness" Value="2" />
     </Style>
+    <Style Selector="Path.suspect">
+      <Setter Property="Stroke" Value="{DynamicResource ErrorBrush}" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+    <Style Selector="ToggleButton.chip">
+      <Setter Property="Height" Value="18" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="FontSize" Value="9" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.chip:checked">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
     <Style Selector="Border.node">
       <Setter Property="Width" Value="108" />
       <Setter Property="Height" Value="38" />
@@ -132,6 +154,10 @@
     </Style>
     <Style Selector="Border.node.hot">
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.node.focus">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="Button.drill">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -536,60 +562,165 @@
 
       <!-- Trace link graph -->
       <Border IsVisible="{Binding IsLinkMode}"
-              Height="420"
+              Height="470"
               Background="{DynamicResource SurfaceAltBrush}"
               BorderBrush="{DynamicResource BorderBrush}"
               BorderThickness="1"
               CornerRadius="8"
               ClipToBounds="True">
-        <Grid>
-          <Grid x:Name="LinkCanvas" SizeChanged="OnCanvasSizeChanged">
-            <Path Classes="edge" Data="{Binding LinkSolidGeometry}" />
-            <Path Classes="edge" Data="{Binding LinkDashedGeometry}" StrokeDashArray="5,4" />
-            <Path Classes="edge" Data="{Binding LinkDottedGeometry}" StrokeDashArray="1,3" />
-            <Path Classes="edgehot" Data="{Binding LinkHotGeometry}" />
-            <ItemsControl ItemsSource="{Binding LinkNodes}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <Canvas />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:VModelLinkNodeViewModel">
-                  <Border Classes="node"
-                          Classes.ready="{Binding IsReady}"
-                          Classes.attention="{Binding IsAttention}"
-                          Classes.blocked="{Binding IsBlocked}"
-                          Classes.none="{Binding IsNoEvidence}"
-                          Classes.hot="{Binding IsHot}"
-                          PointerPressed="OnLinkNodePointerPressed"
-                          PointerEntered="OnLinkNodePointerEntered"
-                          PointerExited="OnLinkNodePointerExited"
-                          ToolTip.Tip="{Binding Id}">
-                    <Border.RenderTransform>
-                      <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
-                    </Border.RenderTransform>
-                    <StackPanel VerticalAlignment="Center" Spacing="0">
-                      <TextBlock Text="{Binding Id}"
-                                 FontSize="10"
-                                 FontWeight="SemiBold"
-                                 HorizontalAlignment="Center"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Process}"
-                                 FontSize="9"
-                                 HorizontalAlignment="Center"
-                                 Foreground="{DynamicResource MutedTextBrush}" />
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+        <Grid RowDefinitions="Auto,*">
+          <!-- Focus, hop radius, relation and status filters, zoom -->
+          <Border Grid.Row="0"
+                  Background="{DynamicResource SurfaceBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="0,0,0,1"
+                  Padding="10,6">
+            <StackPanel Spacing="5">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="LINKS"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <Button Classes="mode"
+                        Content="Focus selection"
+                        Command="{Binding FocusSelectedLinkCommand}"
+                        ToolTip.Tip="Keep only the selected item and its neighbours" />
+                <Button Classes="mode"
+                        Classes.on="{Binding HasLinkFocus}"
+                        Content="{Binding LinkFocusText}"
+                        Command="{Binding ClearLinkFocusCommand}"
+                        IsVisible="{Binding HasLinkFocus}"
+                        ToolTip.Tip="Clear the focus and show the whole graph" />
+                <TextBlock Text="hops"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           Margin="6,0,0,0" />
+                <Button Classes="mode" Classes.on="{Binding IsLinkHops1}" Content="1" Command="{Binding SetLinkHopsCommand}" CommandParameter="1" ToolTip.Tip="Neighbours one link away" />
+                <Button Classes="mode" Classes.on="{Binding IsLinkHops2}" Content="2" Command="{Binding SetLinkHopsCommand}" CommandParameter="2" ToolTip.Tip="Neighbours two links away" />
+                <Button Classes="mode" Classes.on="{Binding IsLinkHops3}" Content="3" Command="{Binding SetLinkHopsCommand}" CommandParameter="3" ToolTip.Tip="Neighbours three links away" />
+                <TextBlock Text="{Binding LinkCountText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <Button Classes="mode" Content="−" Command="{Binding ZoomLinkOutCommand}" ToolTip.Tip="Zoom out" />
+                <TextBlock Text="{Binding LinkZoomText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <Button Classes="mode" Content="+" Command="{Binding ZoomLinkInCommand}" ToolTip.Tip="Zoom in" />
+                <Button Classes="mode" Content="Reset view" Command="{Binding ResetLinkViewCommand}" ToolTip.Tip="Zoom and pan back to 100%" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="relations"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ItemsControl ItemsSource="{Binding LinkRelationToggles}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:VModelLinkToggleViewModel">
+                      <ToggleButton Classes="chip" Content="{Binding Label}" IsChecked="{Binding IsOn, Mode=TwoWay}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="status"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ItemsControl ItemsSource="{Binding LinkStatusToggles}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:VModelLinkToggleViewModel">
+                      <ToggleButton Classes="chip" Content="{Binding Label}" IsChecked="{Binding IsOn, Mode=TwoWay}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Grid Grid.Row="1"
+                ClipToBounds="True"
+                Background="Transparent"
+                PointerWheelChanged="OnLinkWheel"
+                PointerPressed="OnLinkPanStart"
+                PointerMoved="OnLinkPanMove"
+                PointerReleased="OnLinkPanEnd">
+            <Grid x:Name="LinkCanvas" SizeChanged="OnCanvasSizeChanged">
+              <Grid.RenderTransform>
+                <TransformGroup>
+                  <ScaleTransform ScaleX="{Binding LinkZoom}" ScaleY="{Binding LinkZoom}" />
+                  <TranslateTransform X="{Binding LinkPanX}" Y="{Binding LinkPanY}" />
+                </TransformGroup>
+              </Grid.RenderTransform>
+              <Path Classes="edge" Data="{Binding LinkSolidGeometry}" />
+              <Path Classes="edge" Data="{Binding LinkDashedGeometry}" StrokeDashArray="5,4" />
+              <Path Classes="edge" Data="{Binding LinkDottedGeometry}" StrokeDashArray="1,3" />
+              <Path Classes="suspect" Data="{Binding LinkSuspectGeometry}" StrokeDashArray="2,2" />
+              <Path Classes="edgehot" Data="{Binding LinkHotGeometry}" />
+              <ItemsControl ItemsSource="{Binding LinkNodes}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <Canvas />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:VModelLinkNodeViewModel">
+                    <Border Classes="node"
+                            Classes.ready="{Binding IsReady}"
+                            Classes.attention="{Binding IsAttention}"
+                            Classes.blocked="{Binding IsBlocked}"
+                            Classes.none="{Binding IsNoEvidence}"
+                            Classes.hot="{Binding IsHot}"
+                            Classes.focus="{Binding IsFocused}"
+                            PointerPressed="OnLinkNodePointerPressed"
+                            PointerEntered="OnLinkNodePointerEntered"
+                            PointerExited="OnLinkNodePointerExited"
+                            ToolTip.Tip="{Binding Id}">
+                      <Border.RenderTransform>
+                        <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
+                      </Border.RenderTransform>
+                      <StackPanel VerticalAlignment="Center" Spacing="0">
+                        <TextBlock Text="{Binding Id}"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Process}"
+                                   FontSize="9"
+                                   HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Grid>
+            <TextBlock Text="Scan a folder to map the trace links."
+                       IsVisible="{Binding !HasStations}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="No link matches the current filters."
+                       IsVisible="{Binding ShowLinkEmpty}"
+                       IsHitTestVisible="False"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       Opacity="0.9" />
           </Grid>
-          <TextBlock Text="Scan a folder to map the trace links."
-                     IsVisible="{Binding !HasStations}"
-                     HorizontalAlignment="Center"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource MutedTextBrush}" />
         </Grid>
       </Border>
     </Grid>

@@ -105,6 +105,30 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _baselineStatusText = string.Empty;
 
     [ObservableProperty]
+    private bool _exportHtml = true;
+
+    [ObservableProperty]
+    private bool _exportDocx = true;
+
+    [ObservableProperty]
+    private bool _exportXlsx = true;
+
+    [ObservableProperty]
+    private bool _exportPdf = true;
+
+    [ObservableProperty]
+    private string _exportTitle = "No review package exported";
+
+    [ObservableProperty]
+    private string _exportStatusText = "Select formats, then export the frozen baseline.";
+
+    [ObservableProperty]
+    private string _exportPathText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasExport;
+
+    [ObservableProperty]
     private string _impactHeader = "Impact (0)";
 
     [ObservableProperty]
@@ -173,7 +197,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _openSource = openSource;
         _reportStatus = reportStatus;
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
-        VModel = new VModelViewModel(SelectProcess);
+        VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
 
         TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
         foreach (var kind in Enum.GetValues<TraceNodeKind>())
@@ -187,7 +211,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         foreach (var process in TraceProcessValues.All)
         {
             TableProcesses.Add(process);
+            TemplateProcesses.Add(process);
         }
+
+        foreach (var kind in Enum.GetValues<TraceNodeKind>())
+        {
+            if (TraceProcessRules.DefaultProcessFor(kind) is not null)
+            {
+                TemplateKinds.Add(new TraceTableKindOption(kind, TraceNodeViewModel.FormatKind(kind)));
+            }
+        }
+
+        SelectedTemplateKind = TemplateKinds.First(option => option.Kind == TraceNodeKind.SystemRequirement);
     }
 
     public VModelViewModel VModel { get; }
@@ -525,6 +560,144 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    partial void OnAuthoringModeChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsAuthoring));
+        OnPropertyChanged(nameof(IsItemTemplate));
+        OnPropertyChanged(nameof(IsDocumentTemplate));
+        OnPropertyChanged(nameof(AuthoringTitle));
+        TemplateStatusText = string.Empty;
+        UpdateTemplatePath();
+    }
+
+    partial void OnTemplateIdChanged(string value) => UpdateTemplatePath();
+
+    partial void OnSelectedTemplateProcessChanged(string value) => UpdateTemplatePath();
+
+    partial void OnSelectedTemplateKindChanged(TraceTableKindOption? value)
+    {
+        if (value?.Kind is { } kind && TraceProcessRules.DefaultProcessFor(kind) is { } process)
+        {
+            SelectedTemplateProcess = process;
+        }
+
+        UpdateTemplatePath();
+    }
+
+    private void UpdateTemplatePath()
+    {
+        if (!IsAuthoring || TemplateId.Trim().Length == 0)
+        {
+            TemplatePath = string.Empty;
+            return;
+        }
+
+        try
+        {
+            TemplatePath = IsItemTemplate && SelectedTemplateKind?.Kind is { } kind
+                ? TraceMarkdownTemplates.DefaultItemPath(new TraceItemTemplateRequest
+                {
+                    Id = TemplateId,
+                    Kind = kind,
+                    Title = TemplateTitle,
+                    Process = SelectedTemplateProcess
+                })
+                : IsDocumentTemplate
+                    ? TraceMarkdownTemplates.DefaultDocumentPath(new TraceDocumentTemplateRequest
+                    {
+                        Id = TemplateId,
+                        Title = TemplateTitle
+                    })
+                    : string.Empty;
+        }
+        catch (ArgumentException)
+        {
+            TemplatePath = string.Empty;
+        }
+    }
+
+    [RelayCommand]
+    private void ShowItemTemplate()
+    {
+        AuthoringMode = AuthoringMode == "Item" ? string.Empty : "Item";
+    }
+
+    [RelayCommand]
+    private void ShowDocumentTemplate()
+    {
+        AuthoringMode = AuthoringMode == "Document" ? string.Empty : "Document";
+    }
+
+    [RelayCommand]
+    private void CancelAuthoring() => AuthoringMode = string.Empty;
+
+    [RelayCommand]
+    private async Task CreateFromTemplateAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            TemplateStatusText = "Open a project folder before creating a template.";
+            return;
+        }
+
+        try
+        {
+            var writer = new TraceTemplateWriter(root);
+            TraceTemplateWriteResult result;
+            string createdId;
+            if (IsItemTemplate && SelectedTemplateKind?.Kind is { } kind)
+            {
+                createdId = TraceIdentity.Normalize(TemplateId);
+                result = await writer.CreateItemAsync(new TraceItemTemplateRequest
+                {
+                    Id = TemplateId,
+                    Kind = kind,
+                    Title = TemplateTitle,
+                    Process = SelectedTemplateProcess,
+                    Owner = TemplateOwner,
+                    Verification = SelectedTemplateVerification == "(not set)" ? string.Empty : SelectedTemplateVerification,
+                    Body = TemplateBody,
+                    RelativePath = TemplatePath
+                });
+            }
+            else if (IsDocumentTemplate)
+            {
+                createdId = TraceIdentity.Normalize(TemplateId);
+                result = await writer.CreateDocumentAsync(new TraceDocumentTemplateRequest
+                {
+                    Id = TemplateId,
+                    Title = TemplateTitle,
+                    Version = TemplateVersion,
+                    Owner = TemplateOwner,
+                    Body = TemplateBody,
+                    RelativePath = TemplatePath
+                });
+            }
+            else
+            {
+                return;
+            }
+
+            await ScanAsync(root);
+            if (IsItemTemplate)
+            {
+                SelectNodeById(createdId);
+            }
+
+            StatusText = $"Created {createdId} in {Path.GetRelativePath(root, result.Path)} and rescanned the project.";
+            TemplateStatusText = string.Empty;
+            AuthoringMode = string.Empty;
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                             or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            TemplateStatusText = exception.Message;
+            _reportStatus($"Template creation failed: {exception.Message}");
+        }
+    }
+
     [RelayCommand]
     private async Task SaveAttributesAsync()
     {
@@ -569,6 +742,50 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<string> TableProcesses { get; } = [];
     public ObservableCollection<string> StatusOptions { get; } = [.. TraceAttributeNames.StatusValues];
     public ObservableCollection<string> VerificationOptions { get; } = [.. TraceAttributeNames.VerificationValues];
+    public ObservableCollection<TraceTableKindOption> TemplateKinds { get; } = [];
+    public ObservableCollection<string> TemplateProcesses { get; } = [];
+    public ObservableCollection<string> TemplateVerificationOptions { get; } = ["(not set)", .. TraceAttributeNames.VerificationValues];
+
+    [ObservableProperty]
+    private string _authoringMode = string.Empty;
+
+    [ObservableProperty]
+    private string _templateId = string.Empty;
+
+    [ObservableProperty]
+    private string _templateTitle = string.Empty;
+
+    [ObservableProperty]
+    private TraceTableKindOption? _selectedTemplateKind;
+
+    [ObservableProperty]
+    private string _selectedTemplateProcess = "SYS.2";
+
+    [ObservableProperty]
+    private string _selectedTemplateVerification = "(not set)";
+
+    [ObservableProperty]
+    private string _templateOwner = string.Empty;
+
+    [ObservableProperty]
+    private string _templateVersion = "0.1.0";
+
+    [ObservableProperty]
+    private string _templatePath = string.Empty;
+
+    [ObservableProperty]
+    private string _templateBody = string.Empty;
+
+    [ObservableProperty]
+    private string _templateStatusText = string.Empty;
+
+    public bool IsAuthoring => AuthoringMode.Length > 0;
+
+    public bool IsItemTemplate => AuthoringMode == "Item";
+
+    public bool IsDocumentTemplate => AuthoringMode == "Document";
+
+    public string AuthoringTitle => IsItemTemplate ? "New trace item" : "New managed document";
 
     [ObservableProperty]
     private TraceNodeViewModel? _selectedLinkTarget;
@@ -828,6 +1045,76 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task ExportReviewAsync()
+    {
+        if (_baseline is null || _scannedRoot.Length == 0)
+        {
+            ExportStatusText = "Freeze a baseline before exporting review documents.";
+            _reportStatus(ExportStatusText);
+            return;
+        }
+
+        var formats = new List<TraceExportFormat>();
+        if (ExportHtml)
+        {
+            formats.Add(TraceExportFormat.Html);
+        }
+
+        if (ExportDocx)
+        {
+            formats.Add(TraceExportFormat.Docx);
+        }
+
+        if (ExportXlsx)
+        {
+            formats.Add(TraceExportFormat.Xlsx);
+        }
+
+        if (ExportPdf)
+        {
+            formats.Add(TraceExportFormat.Pdf);
+        }
+
+        if (formats.Count == 0)
+        {
+            ExportStatusText = "Select at least one format.";
+            return;
+        }
+
+        ExportTitle = "Exporting review package...";
+        ExportStatusText = string.Join(", ", formats);
+        HasExport = false;
+        try
+        {
+            var result = await new TraceReviewExporter(_scannedRoot).ExportAsync(
+                _baseline,
+                formats,
+                DateTimeOffset.Now);
+            ExportTitle = $"{result.Files.Count} format(s) exported · {result.BaselineId}";
+            ExportStatusText = string.Join(" · ", result.Files.Select(file => file.Name));
+            ExportPathText = result.DirectoryPath;
+            HasExport = true;
+            _reportStatus($"Review package exported to {result.DirectoryPath}");
+        }
+        catch (Exception exception)
+        {
+            ExportTitle = "Review export failed";
+            ExportStatusText = exception.Message;
+            ExportPathText = string.Empty;
+            _reportStatus($"Review export failed: {exception.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenExportAsync()
+    {
+        if (HasExport && Directory.Exists(ExportPathText))
+        {
+            await _openSource(ExportPathText);
+        }
+    }
+
+    [RelayCommand]
     private async Task ScanDocumentsAsync()
     {
         var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
@@ -985,6 +1272,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         return () => SelectNode(viewModel);
+    }
+
+    /// <summary>
+    /// Selects one item by id. The link graph uses this so clicking a node lands
+    /// on the same item in the tree, the table and the document panel.
+    /// </summary>
+    private void SelectNodeById(string nodeId)
+    {
+        if (_nodesById.TryGetValue(TraceIdentity.CreateKey(nodeId), out var viewModel))
+        {
+            SelectNode(viewModel);
+        }
     }
 
     private async Task LoadLatestBaselineAsync()

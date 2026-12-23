@@ -89,7 +89,7 @@ public sealed partial class SupDocumentScanner
 {
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
-        "bin", "obj", "node_modules", "artifacts", "packages"
+        "bin", "obj", "node_modules", "artifacts", "packages", "exports"
     };
 
     private static readonly JsonDocumentOptions JsonOptions = new()
