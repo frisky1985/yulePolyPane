@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PolyPane.App.Services;
 using PolyPane.Core.Models;
@@ -7,7 +8,19 @@ namespace PolyPane.App.ViewModels;
 
 public sealed partial class MainWindowViewModel : WorkspaceViewModel
 {
+    private const double MinPaneRatio = 0.15;
+    private const double MaxPaneRatio = 0.85;
+
     private bool _isProcessView;
+
+    [ObservableProperty]
+    private double _twoPaneColumnRatio = 0.5;
+
+    [ObservableProperty]
+    private double _fourPaneColumnRatio = 0.5;
+
+    [ObservableProperty]
+    private double _fourPaneRowRatio = 0.5;
 
     public MainWindowViewModel(
         IFileSystemService fileSystem,
@@ -77,9 +90,22 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         ReportStatus($"Located trace source '{Path.GetFileName(path)}'.");
     }
 
-    protected override void ApplyAdditionalSettings(AppSettings settings) =>
+    protected override void ApplyAdditionalSettings(AppSettings settings)
+    {
         IsProcessView = settings.ProcessView;
+        TwoPaneColumnRatio = NormalizePaneRatio(settings.TwoPaneColumnRatio);
+        FourPaneColumnRatio = NormalizePaneRatio(settings.FourPaneColumnRatio);
+        FourPaneRowRatio = NormalizePaneRatio(settings.FourPaneRowRatio);
+    }
 
-    protected override void CaptureAdditionalSettings(AppSettings settings) =>
+    protected override void CaptureAdditionalSettings(AppSettings settings)
+    {
         settings.ProcessView = IsProcessView;
+        settings.TwoPaneColumnRatio = NormalizePaneRatio(TwoPaneColumnRatio);
+        settings.FourPaneColumnRatio = NormalizePaneRatio(FourPaneColumnRatio);
+        settings.FourPaneRowRatio = NormalizePaneRatio(FourPaneRowRatio);
+    }
+
+    private static double NormalizePaneRatio(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, MinPaneRatio, MaxPaneRatio) : 0.5;
 }

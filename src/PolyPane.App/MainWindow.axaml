@@ -310,18 +310,53 @@
                     ToolTip.Tip="Drag to resize navigation" />
 
       <Panel Grid.Column="2">
-        <ItemsControl IsVisible="{Binding IsFilesView}" ItemsSource="{Binding VisiblePanes}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate x:DataType="vm:MainWindowViewModel">
-              <UniformGrid Columns="{Binding LayoutColumns}" Rows="{Binding LayoutRows}" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:FilePaneViewModel" DataType="vm:FilePaneViewModel">
-              <views:FilePaneView HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <Grid x:Name="PaneGrid"
+              IsVisible="{Binding IsFilesView}"
+              ColumnDefinitions="*,4,*"
+              RowDefinitions="*,4,*">
+          <views:FilePaneView x:Name="PaneView0"
+                              Grid.Row="0"
+                              Grid.Column="0"
+                              DataContext="{Binding Panes[0]}"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch" />
+          <views:FilePaneView x:Name="PaneView1"
+                              Grid.Row="0"
+                              Grid.Column="2"
+                              DataContext="{Binding Panes[1]}"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch" />
+          <views:FilePaneView x:Name="PaneView2"
+                              Grid.Row="2"
+                              Grid.Column="0"
+                              DataContext="{Binding Panes[2]}"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch" />
+          <views:FilePaneView x:Name="PaneView3"
+                              Grid.Row="2"
+                              Grid.Column="2"
+                              DataContext="{Binding Panes[3]}"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch" />
+          <GridSplitter x:Name="PaneColumnSplitter"
+                        Grid.Row="0"
+                        Grid.RowSpan="3"
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        Background="Transparent"
+                        ResizeDirection="Columns"
+                        ToolTip.Tip="Drag to resize panes" />
+          <GridSplitter x:Name="PaneRowSplitter"
+                        Grid.Row="1"
+                        Grid.Column="0"
+                        Grid.ColumnSpan="3"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        Background="Transparent"
+                        ResizeDirection="Rows"
+                        ToolTip.Tip="Drag to resize panes" />
+        </Grid>
         <ContentControl IsVisible="{Binding IsProcessView}" Content="{Binding TraceExplorer}">
           <ContentControl.ContentTemplate>
             <DataTemplate x:DataType="vm:TraceExplorerViewModel">

@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -9,9 +11,15 @@ namespace PolyPane.App.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private const double SplitterThickness = 4;
+    private const double MinPaneWidth = 200;
+    private const double MinPaneHeight = 140;
+
     private readonly MainWindowViewModel _viewModel;
     private bool _allowClose;
     private bool _saving;
+    private bool _paneLayoutReady;
+    private int _appliedLayout;
 
     public MainWindow() : this(App.CreateDefaultViewModel(out var dialogs))
     {
@@ -23,7 +31,10 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
+        _appliedLayout = viewModel.Layout;
+        ConfigurePaneLayout();
         _viewModel.FocusAddressRequested += OnFocusAddressRequested;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Bubble, true);
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
@@ -33,6 +44,107 @@ public sealed partial class MainWindow : Window
     {
         base.OnOpened(e);
         await _viewModel.InitializeAsync();
+        ConfigurePaneLayout();
+        _paneLayoutReady = true;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(WorkspaceViewModel.Layout))
+        {
+            return;
+        }
+
+        if (_paneLayoutReady)
+        {
+            CapturePaneRatios();
+        }
+
+        ConfigurePaneLayout();
+    }
+
+    /// <summary>
+    /// Applies the current layout to the pane grid: which panes and splitters are
+    /// visible, and how the restored ratios translate into grid lengths.
+    /// </summary>
+    private void ConfigurePaneLayout()
+    {
+        var layout = _viewModel.Layout;
+
+        PaneView1.IsVisible = layout >= 2;
+        PaneView2.IsVisible = layout == 4;
+        PaneView3.IsVisible = layout == 4;
+        PaneColumnSplitter.IsVisible = layout >= 2;
+        PaneRowSplitter.IsVisible = layout == 4;
+
+        var columns = PaneGrid.ColumnDefinitions;
+        if (layout == 1)
+        {
+            columns[0].MinWidth = 0;
+            columns[2].MinWidth = 0;
+            columns[0].Width = new GridLength(1, GridUnitType.Star);
+            columns[1].Width = new GridLength(0);
+            columns[2].Width = new GridLength(0);
+        }
+        else
+        {
+            var ratio = layout == 2 ? _viewModel.TwoPaneColumnRatio : _viewModel.FourPaneColumnRatio;
+            columns[0].MinWidth = MinPaneWidth;
+            columns[2].MinWidth = MinPaneWidth;
+            columns[1].Width = new GridLength(SplitterThickness);
+            columns[0].Width = new GridLength(ratio, GridUnitType.Star);
+            columns[2].Width = new GridLength(1 - ratio, GridUnitType.Star);
+        }
+
+        var rows = PaneGrid.RowDefinitions;
+        if (layout == 4)
+        {
+            var ratio = _viewModel.FourPaneRowRatio;
+            rows[0].MinHeight = MinPaneHeight;
+            rows[2].MinHeight = MinPaneHeight;
+            rows[1].Height = new GridLength(SplitterThickness);
+            rows[0].Height = new GridLength(ratio, GridUnitType.Star);
+            rows[2].Height = new GridLength(1 - ratio, GridUnitType.Star);
+        }
+        else
+        {
+            rows[0].MinHeight = 0;
+            rows[2].MinHeight = 0;
+            rows[0].Height = new GridLength(1, GridUnitType.Star);
+            rows[1].Height = new GridLength(0);
+            rows[2].Height = new GridLength(0);
+        }
+
+        _appliedLayout = layout;
+    }
+
+    /// <summary>
+    /// Reads the on-screen pane sizes back into the view model so the ratio of the
+    /// layout that is currently visible survives layout switches and restarts.
+    /// </summary>
+    private void CapturePaneRatios()
+    {
+        var columns = PaneGrid.ColumnDefinitions;
+        var columnSpace = columns[0].ActualWidth + columns[2].ActualWidth;
+        if (_appliedLayout >= 2 && columnSpace > 0)
+        {
+            var ratio = columns[0].ActualWidth / columnSpace;
+            if (_appliedLayout == 2)
+            {
+                _viewModel.TwoPaneColumnRatio = ratio;
+            }
+            else
+            {
+                _viewModel.FourPaneColumnRatio = ratio;
+            }
+        }
+
+        var rows = PaneGrid.RowDefinitions;
+        var rowSpace = rows[0].ActualHeight + rows[2].ActualHeight;
+        if (_appliedLayout == 4 && rowSpace > 0)
+        {
+            _viewModel.FourPaneRowRatio = rows[0].ActualHeight / rowSpace;
+        }
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -134,6 +246,11 @@ public sealed partial class MainWindow : Window
         }
 
         _saving = true;
+        if (_paneLayoutReady)
+        {
+            CapturePaneRatios();
+        }
+
         await _viewModel.SaveAsync();
         _allowClose = true;
         Close();
@@ -142,6 +259,7 @@ public sealed partial class MainWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _viewModel.FocusAddressRequested -= OnFocusAddressRequested;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         RemoveHandler(KeyDownEvent, OnWindowKeyDown);
         Closing -= OnWindowClosing;
         Closed -= OnWindowClosed;

@@ -22,6 +22,9 @@ public sealed class JsonSettingsServiceTests
         Assert.Equal("System", settings.Theme);
         Assert.True(settings.ConfirmDelete);
         Assert.False(settings.ProcessView);
+        Assert.Equal(0.5, settings.TwoPaneColumnRatio);
+        Assert.Equal(0.5, settings.FourPaneColumnRatio);
+        Assert.Equal(0.5, settings.FourPaneRowRatio);
         Assert.Empty(settings.Favorites);
     }
 
@@ -38,6 +41,9 @@ public sealed class JsonSettingsServiceTests
             ShowHidden = true,
             ConfirmDelete = false,
             ProcessView = true,
+            TwoPaneColumnRatio = 0.35,
+            FourPaneColumnRatio = 0.55,
+            FourPaneRowRatio = 0.65,
             Favorites = [new FavoriteItem("Example", "/tmp/example")],
             Panes = [new PaneSettings { SelectedTabIndex = 1, Tabs = [new TabSettings { Path = "/tmp" }] }]
         };
@@ -50,6 +56,9 @@ public sealed class JsonSettingsServiceTests
         Assert.True(actual.ShowHidden);
         Assert.False(actual.ConfirmDelete);
         Assert.True(actual.ProcessView);
+        Assert.Equal(0.35, actual.TwoPaneColumnRatio);
+        Assert.Equal(0.55, actual.FourPaneColumnRatio);
+        Assert.Equal(0.65, actual.FourPaneRowRatio);
         Assert.Equal(expected.Favorites, actual.Favorites);
         Assert.Equal(1, Assert.Single(actual.Panes).SelectedTabIndex);
         Assert.Equal("/tmp", Assert.Single(actual.Panes[0].Tabs).Path);

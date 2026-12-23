@@ -64,8 +64,6 @@ public partial class WorkspaceViewModel : ObservableObject
     public ObservableCollection<DirectoryTreeItemViewModel> DirectoryRoots { get; } = [];
     public ObservableCollection<FavoriteItemViewModel> Favorites { get; } = [];
     public TaskCenterViewModel TaskCenter { get; } = new();
-    public int LayoutColumns => Layout == 1 ? 1 : 2;
-    public int LayoutRows => Layout == 4 ? 2 : 1;
     public string ActiveSelectionSummary => ActivePane.SelectedTab.SelectionSummary;
     public string CurrentLocation => ActivePane.SelectedTab.CurrentPath;
     public bool CanUndo => _operations.CanUndo;
@@ -105,8 +103,6 @@ public partial class WorkspaceViewModel : ObservableObject
             if (SetProperty(ref _layout, value))
             {
                 UpdateVisiblePanes();
-                OnPropertyChanged(nameof(LayoutColumns));
-                OnPropertyChanged(nameof(LayoutRows));
             }
         }
     }
