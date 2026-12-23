@@ -59,6 +59,9 @@
           <Button Content="Sync Feishu"
                   Command="{Binding SyncFeishuCommand}"
                   ToolTip.Tip="Read-only import of the Feishu tables bound in .polypane/trace/feishu.json" />
+          <Button Content="Create demo"
+                  Command="{Binding CreateDemoCommand}"
+                  ToolTip.Tip="Create a polypane-demo folder with a complete SYS.1-SWE.6 example chain and scan it" />
           <Button Classes="primary" Content="Scan folder" Command="{Binding RescanCommand}" />
         </StackPanel>
       </Grid>
@@ -302,6 +305,11 @@
                          TextWrapping="Wrap"
                          Text='Add a fenced block named polypane with JSON: {&quot;id&quot;:&quot;SYSREQ-001&quot;,&quot;kind&quot;:&quot;SystemRequirement&quot;,&quot;processes&quot;:[&quot;SYS.2&quot;],&quot;links&quot;:[{&quot;type&quot;:&quot;allocated_to&quot;,&quot;target&quot;:&quot;SWEREQ-001&quot;}]}' />
             </Border>
+            <Button Classes="primary"
+                    Content="Create demo project"
+                    HorizontalAlignment="Center"
+                    Command="{Binding CreateDemoCommand}"
+                    ToolTip.Tip="Writes a polypane-demo folder into the active folder and scans it" />
           </StackPanel>
         </Border>
 

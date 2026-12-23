@@ -233,6 +233,36 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private Task RescanAsync() => ScanAsync(_getActivePath());
 
     [RelayCommand]
+    private async Task CreateDemoAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            _reportStatus("Open a folder before creating the demo project.");
+            return;
+        }
+
+        var directory = Path.Combine(root, DemoTraceProject.FolderName);
+        try
+        {
+            Directory.CreateDirectory(directory);
+            foreach (var file in DemoTraceProject.CreateFiles())
+            {
+                await File.WriteAllTextAsync(Path.Combine(directory, file.Key), file.Value);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Demo project could not be created: {exception.Message}";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        await ScanAsync(directory);
+        _reportStatus($"Demo project created in {directory}. {StatusText}");
+    }
+
+    [RelayCommand]
     private async Task SyncFeishuAsync()
     {
         var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
