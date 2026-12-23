@@ -566,8 +566,18 @@
                   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                     <Button Classes="mode" Classes.on="{Binding IsRenderedDocument}" Content="Rendered" Command="{Binding SetDocumentModeCommand}" CommandParameter="Rendered" ToolTip.Tip="Render headings, lists, tables and references" />
                     <Button Classes="mode" Classes.on="{Binding IsSourceDocument}" Content="Source" Command="{Binding SetDocumentModeCommand}" CommandParameter="Source" ToolTip.Tip="Raw Markdown with line numbers" />
+                    <Button Classes="mode" Classes.on="{Binding IsDocumentEditing}" Content="Edit" Command="{Binding ToggleDocumentEditCommand}" IsVisible="{Binding HasDocument}" ToolTip.Tip="Edit the raw Markdown in place" />
                   </StackPanel>
                 </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsDocumentEditing}">
+                  <Button Classes="primary" Content="Save" Command="{Binding SaveDocumentCommand}" ToolTip.Tip="Write the document atomically and rescan the project" />
+                  <Button Content="Reload" Command="{Binding ReloadDocumentCommand}" ToolTip.Tip="Discard the draft and read the file again" />
+                  <TextBlock Text="{Binding DocumentEditStatus}"
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource MutedTextBrush}"
+                             TextTrimming="CharacterEllipsis" />
+                </StackPanel>
                 <TextBlock Text="{Binding DocumentReadStatus}"
                            IsVisible="{Binding !HasDocument}"
                            FontSize="11"
@@ -575,9 +585,20 @@
                            Foreground="{DynamicResource MutedTextBrush}" />
                 <views:MarkdownDocumentView x:Name="MarkdownDocument"
                                             IsVisible="{Binding IsRenderedDocument}" />
+                <TextBox IsVisible="{Binding IsDocumentEditing}"
+                         Text="{Binding DocumentSourceText, Mode=TwoWay}"
+                         AcceptsReturn="True"
+                         TextWrapping="NoWrap"
+                         MinHeight="220"
+                         MaxHeight="320"
+                         FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                         FontSize="11"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ToolTip.Tip="Markdown source; Save writes this file and rescans" />
                 <ListBox x:Name="DocumentLineList"
                          ItemsSource="{Binding DocumentLines}"
-                         IsVisible="{Binding IsSourceDocument}"
+                         IsVisible="{Binding ShowSourceList}"
                          Background="Transparent"
                          BorderThickness="0"
                          Padding="0"
@@ -986,6 +1007,25 @@
                 <TextBlock Text="{Binding ImpactHeader}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding ImpactSummary}"
                            FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,2">
+                  <Button Classes="primary"
+                          Content="Export impact"
+                          Command="{Binding ExportImpactCommand}"
+                          ToolTip.Tip="Write the change impact attachment as HTML and PDF, including the baseline hash" />
+                  <Button Content="Locate attachment"
+                          Command="{Binding OpenImpactCommand}"
+                          IsEnabled="{Binding HasImpactExport}"
+                          ToolTip.Tip="Show the exported impact attachment in the Files view" />
+                </StackPanel>
+                <TextBlock Text="{Binding ImpactExportText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ImpactPathText}"
+                           FontSize="10"
+                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
                 <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">

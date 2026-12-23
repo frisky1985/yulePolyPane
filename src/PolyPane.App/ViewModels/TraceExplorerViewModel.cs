@@ -142,6 +142,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private bool _hasImpacts;
 
     [ObservableProperty]
+    private string _impactExportText = string.Empty;
+
+    [ObservableProperty]
+    private string _impactPathText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasImpactExport;
+
+    private TraceGraph? _impactGraph;
+    private TraceGraph? _impactSourceGraph;
+
+    [ObservableProperty]
     private string _documentsHeader = "DOCUMENTS (0)";
 
     [ObservableProperty]
@@ -187,7 +199,31 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsSourceDocument))]
     private bool _isRenderedDocument = true;
 
+    [ObservableProperty]
+    private string _documentSourceText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isDocumentEditing;
+
+    [ObservableProperty]
+    private bool _isDocumentDirty;
+
+    [ObservableProperty]
+    private string _documentEditStatus = string.Empty;
+
     public bool IsSourceDocument => !IsRenderedDocument;
+
+    /// <summary>The read-only source list is replaced by the editor while editing.</summary>
+    public bool ShowSourceList => IsSourceDocument && !IsDocumentEditing;
+
+    public bool CanEditDocument => HasDocument;
+
+    public bool CanSaveDocument => IsDocumentEditing && IsDocumentDirty && _documentPath.Length > 0;
+
+    private string _documentOriginalText = string.Empty;
+    private string _documentNewline = TraceMarkdownDraft.LineFeed;
+    private string _documentPath = string.Empty;
+    private bool _documentHasBom;
 
     private AssuranceViewMode _assuranceView = AssuranceViewMode.VModel;
 
@@ -1366,7 +1402,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             return;
         }
 
-        var report = TraceImpactAnalyzer.Compare(_baseline, _graph);
+        // Compare against the baseline graph so links whose upstream revision moved
+        // become suspect even in a fresh session, then expand the closure.
+        var compared = TraceReconciler.Reconcile(_baseline.ToGraph(), _graph);
+        var report = TraceImpactAnalyzer.Compare(_baseline, compared);
         Impacts.Clear();
         foreach (var change in report.Changes)
         {
@@ -1406,7 +1445,57 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         ImpactSummary = report.Summary;
         HasImpacts = true;
         BaselineStatusText = report.Summary;
+        _impactGraph = compared;
+        _impactSourceGraph = _graph;
+        VModel.SetImpactOverlay(TraceImpactOverlayBuilder.Build(_baseline, compared));
+        ExportImpactCommand.NotifyCanExecuteChanged();
         _reportStatus($"Impact since {_baseline.BaselineId}: {report.Summary}");
+    }
+
+    private bool CanExportImpact() =>
+        HasImpacts && _baseline is not null && _scannedRoot.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(CanExportImpact))]
+    private async Task ExportImpactAsync()
+    {
+        if (_baseline is null || _impactGraph is null)
+        {
+            ImpactExportText = "Check the impact against a baseline first.";
+            _reportStatus(ImpactExportText);
+            return;
+        }
+
+        ImpactExportText = "Exporting impact attachment...";
+        try
+        {
+            var result = await new TraceImpactExporter(_scannedRoot).ExportAsync(
+                _baseline,
+                _impactGraph,
+                [TraceExportFormat.Html, TraceExportFormat.Pdf],
+                DateTimeOffset.Now);
+            ImpactExportText = $"{result.Files.Count} format(s) · hash {ShortHash(result.BaselineContentHash)}";
+            ImpactPathText = result.DirectoryPath;
+            HasImpactExport = true;
+            _reportStatus($"Impact attachment exported to {result.DirectoryPath}");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or InvalidDataException
+                                             or ArgumentException)
+        {
+            ImpactExportText = $"Impact export failed: {exception.Message}";
+            ImpactPathText = string.Empty;
+            HasImpactExport = false;
+            _reportStatus(ImpactExportText);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenImpactAsync()
+    {
+        if (HasImpactExport && Directory.Exists(ImpactPathText))
+        {
+            await _openSource(ImpactPathText);
+        }
     }
 
     private bool CanVerifyFromGit() =>
@@ -1482,13 +1571,26 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         UpdateBaselineSummary();
+        ClearImpactState();
+        ShowImpactCommand.NotifyCanExecuteChanged();
+        UpdateConfigurationSummary();
+        RefreshAssurance(_graph);
+    }
+
+    /// <summary>The overlay and its list describe one graph; a rescan invalidates both.</summary>
+    private void ClearImpactState()
+    {
         Impacts.Clear();
         ImpactHeader = "Impact (0)";
         ImpactSummary = string.Empty;
         HasImpacts = false;
-        ShowImpactCommand.NotifyCanExecuteChanged();
-        UpdateConfigurationSummary();
-        RefreshAssurance(_graph);
+        _impactGraph = null;
+        _impactSourceGraph = null;
+        ImpactExportText = string.Empty;
+        ImpactPathText = string.Empty;
+        HasImpactExport = false;
+        VModel.SetImpactOverlay(null);
+        ExportImpactCommand.NotifyCanExecuteChanged();
     }
 
     private void UpdateBaselineSummary()
@@ -1688,6 +1790,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private void RefreshAssurance(TraceGraph graph)
     {
+        if (_impactSourceGraph is not null && !ReferenceEquals(_impactSourceGraph, graph))
+        {
+            ClearImpactState();
+        }
+
         _assurance = TraceAssurance.Assess(graph);
         Assessments.Clear();
         foreach (var process in _assurance.Processes)
@@ -1870,24 +1977,194 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasLinkTargets = LinkTargets.Count > 0;
     }
 
+    partial void OnDocumentSourceTextChanged(string value) =>
+        IsDocumentDirty = IsDocumentEditing && TraceMarkdownDraft.IsChanged(_documentOriginalText, value);
+
+    partial void OnIsRenderedDocumentChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowSourceList));
+
+    partial void OnIsDocumentEditingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowSourceList));
+        OnPropertyChanged(nameof(CanSaveDocument));
+        SaveDocumentCommand.NotifyCanExecuteChanged();
+        ReloadDocumentCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsDocumentDirtyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanSaveDocument));
+        SaveDocumentCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnHasDocumentChanged(bool value) =>
+        OnPropertyChanged(nameof(CanEditDocument));
+
     private void ClearDocument()
     {
         DocumentLines.Clear();
         DocumentMarkdown = string.Empty;
         DocumentTitle = string.Empty;
         DocumentReadStatus = string.Empty;
+        DocumentSourceText = string.Empty;
+        DocumentEditStatus = string.Empty;
+        IsDocumentEditing = false;
+        IsDocumentDirty = false;
+        _documentPath = string.Empty;
+        _documentOriginalText = string.Empty;
         HasDocument = false;
     }
 
     [RelayCommand]
-    private void SetDocumentMode(string? mode) =>
-        IsRenderedDocument = !string.Equals(mode, "Source", StringComparison.OrdinalIgnoreCase);
+    private void SetDocumentMode(string? mode)
+    {
+        var rendered = !string.Equals(mode, "Source", StringComparison.OrdinalIgnoreCase);
+        if (rendered && IsDocumentDirty)
+        {
+            DocumentEditStatus = "Save or discard the pending edits before leaving the source view.";
+            return;
+        }
+
+        IsRenderedDocument = rendered;
+    }
 
     /// <summary>Switches to the source view and scrolls to the requested line.</summary>
     public void ShowDocumentSource(int line)
     {
         IsRenderedDocument = false;
         DocumentFocusLine = line;
+    }
+
+    [RelayCommand]
+    private void ToggleDocumentEdit()
+    {
+        if (!HasDocument)
+        {
+            return;
+        }
+
+        if (IsDocumentEditing)
+        {
+            CancelDocumentEdit();
+            return;
+        }
+
+        IsRenderedDocument = false;
+        IsDocumentEditing = true;
+        DocumentEditStatus = "Editing. Save writes this file and rescans the project.";
+    }
+
+    private void CancelDocumentEdit()
+    {
+        IsDocumentEditing = false;
+        DocumentSourceText = _documentOriginalText;
+        IsDocumentDirty = false;
+        DocumentEditStatus = "Edit cancelled; the file was not changed.";
+    }
+
+    private bool CanReloadDocument() => IsDocumentEditing && _documentPath.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(CanReloadDocument))]
+    private async Task ReloadDocumentAsync()
+    {
+        if (_selectedNode is null)
+        {
+            return;
+        }
+
+        await LoadDocumentAsync(_selectedNode);
+        IsDocumentEditing = true;
+        DocumentEditStatus = "Reloaded from disk.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSaveDocument))]
+    private async Task SaveDocumentAsync()
+    {
+        var path = _documentPath;
+        if (path.Length == 0 || !IsWritableMarkdown(_scannedRoot, path))
+        {
+            DocumentEditStatus = "This document is outside the scanned project or is not a Markdown file.";
+            _reportStatus(DocumentEditStatus);
+            return;
+        }
+
+        try
+        {
+            var current = await ReadTextAsync(path);
+            if (TraceMarkdownDraft.IsChanged(current.Text, _documentOriginalText))
+            {
+                DocumentEditStatus = "The file changed on disk since it was loaded; reload before saving.";
+                _reportStatus(DocumentEditStatus);
+                return;
+            }
+
+            await WriteMarkdownAsync(
+                path,
+                TraceMarkdownDraft.ApplyNewline(DocumentSourceText, _documentNewline),
+                _documentHasBom);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            DocumentEditStatus = $"Document could not be written: {exception.Message}";
+            _reportStatus(DocumentEditStatus);
+            return;
+        }
+
+        IsDocumentEditing = false;
+        IsDocumentDirty = false;
+        await ScanAsync(_scannedRoot);
+        if (_selectedNode is not null)
+        {
+            await LoadDocumentAsync(_selectedNode);
+        }
+
+        DocumentEditStatus =
+            $"Saved {Path.GetFileName(path)}. The baseline and impact analysis must be checked again.";
+        _reportStatus(DocumentEditStatus);
+    }
+
+    /// <summary>A direct edit may only touch Markdown inside the scanned project.</summary>
+    private static bool IsWritableMarkdown(string root, string path)
+    {
+        if (root.Length == 0 ||
+            !string.Equals(Path.GetExtension(path), ".md", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var relative = Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(path));
+        return relative != ".." &&
+               !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+               !Path.IsPathRooted(relative);
+    }
+
+    private static async Task WriteMarkdownAsync(string path, string text, bool hasBom)
+    {
+        var directory = Path.GetDirectoryName(path)
+                        ?? throw new InvalidOperationException("The document has no parent directory.");
+        var temporary = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await File.WriteAllTextAsync(temporary, text, new System.Text.UTF8Encoding(hasBom));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     private async Task LoadDocumentAsync(TraceNodeViewModel node)
@@ -1909,16 +2186,22 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         try
         {
-            var lines = await File.ReadAllLinesAsync(node.SourcePath, cancellation.Token);
+            var original = await ReadTextAsync(node.SourcePath);
             cancellation.Token.ThrowIfCancellationRequested();
+
+            var normalized = TraceMarkdownDraft.Normalize(original.Text);
+            var lines = TraceMarkdownDraft.SplitLines(normalized);
+            var discarded = IsDocumentDirty &&
+                            _documentPath.Length > 0 &&
+                            !string.Equals(_documentPath, node.SourcePath, PathComparison);
 
             var byLine = _graph.InlineReferences
                 .Where(reference => string.Equals(reference.Source.FilePath, node.SourcePath, PathComparison))
                 .GroupBy(reference => reference.Source.Line)
                 .ToDictionary(group => group.Key, group => (IReadOnlyList<TraceInlineReference>)[.. group]);
 
-            var rows = new List<DocumentLineViewModel>(lines.Length);
-            for (var index = 0; index < lines.Length; index++)
+            var rows = new List<DocumentLineViewModel>(lines.Count);
+            for (var index = 0; index < lines.Count; index++)
             {
                 var number = index + 1;
                 rows.Add(DocumentLineViewModel.Create(
@@ -1935,9 +2218,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 DocumentLines.Add(row);
             }
 
+            _documentPath = node.SourcePath;
+            _documentOriginalText = normalized;
+            _documentNewline = TraceMarkdownDraft.NewlineOf(original.Text);
+            _documentHasBom = original.HasBom;
+            DocumentSourceText = normalized;
+            IsDocumentDirty = false;
             DocumentTitle = $"{Path.GetFileName(node.SourcePath)} · {rows.Count} lines";
-            DocumentMarkdown = string.Join('\n', lines);
+            DocumentMarkdown = normalized;
             DocumentReadStatus = string.Empty;
+            DocumentEditStatus = discarded
+                ? "Unsaved edits to the previous document were discarded."
+                : string.Empty;
             HasDocument = true;
             DocumentFocusLine = node.Node.Source.Line;
         }

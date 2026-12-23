@@ -76,11 +76,18 @@ public static class VModelLinkLayout
     public static VModelLinkMap Build(TraceGraph graph, double width, double height) =>
         Build(graph, width, height, VModelLinkFilter.All);
 
+    /// <summary>
+    /// Places <paramref name="placeholders"/> (items that only exist in a baseline)
+    /// and their <paramref name="extraRelations"/> on the same layers as the live
+    /// graph, so a removed item cannot silently disappear from an impact overlay.
+    /// </summary>
     public static VModelLinkMap Build(
         TraceGraph graph,
         double width,
         double height,
-        VModelLinkFilter? filter)
+        VModelLinkFilter? filter,
+        IReadOnlyList<TraceNode>? placeholders = null,
+        IReadOnlyList<TraceRelation>? extraRelations = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
 
@@ -92,21 +99,26 @@ public static class VModelLinkLayout
             .Where(relation => filter.Relations.Contains(relation.Kind))
             .Where(relation => filter.Statuses.Contains(relation.Status))
             .ToList();
+        var extras = (extraRelations ?? [])
+            .Where(relation => filter.Relations.Contains(relation.Kind))
+            .Where(relation => filter.Statuses.Contains(relation.Status))
+            .ToList();
+        relations.AddRange(extras);
         var visible = ResolveVisibleIds(graph, relations, filter);
+        foreach (var placeholder in placeholders ?? [])
+        {
+            visible.Add(TraceIdentity.Normalize(placeholder.Id));
+        }
 
         var nodes = graph.Nodes
-            .Where(node => visible.Contains(node.Id))
-            .Select(node =>
+            .Concat(placeholders ?? [])
+            .Where(node => visible.Contains(TraceIdentity.Normalize(node.Id)))
+            .DistinctBy(node => TraceIdentity.CreateKey(node.Id), StringComparer.Ordinal)
+            .Select(node => new
             {
-                var process = TraceProcessRules.EffectiveProcesses(node).FirstOrDefault()
-                              ?? TraceProcessRules.DefaultProcessFor(node.Kind)
-                              ?? "Unassigned";
-                return new
-                {
-                    Node = node,
-                    Process = process,
-                    Layer = LayerOf(process)
-                };
+                Node = node,
+                Process = ProcessOf(node),
+                Layer = LayerOf(ProcessOf(node))
             })
             .OrderBy(item => item.Layer)
             .ThenBy(item => item.Node.Id, StringComparer.Ordinal)
@@ -147,6 +159,12 @@ public static class VModelLinkLayout
 
         return new VModelLinkMap(placed, edges, safeWidth, safeHeight);
     }
+
+    /// <summary>The process whose layer a work product is drawn on.</summary>
+    public static string ProcessOf(TraceNode node) =>
+        TraceProcessRules.EffectiveProcesses(node).FirstOrDefault()
+        ?? TraceProcessRules.DefaultProcessFor(node.Kind)
+        ?? "Unassigned";
 
     /// <summary>
     /// Nodes to keep: everything with a visible link, or the focus item and its

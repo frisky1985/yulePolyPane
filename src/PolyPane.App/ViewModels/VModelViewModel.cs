@@ -60,8 +60,11 @@ public sealed partial class VModelViewModel : ObservableObject
     private Geometry _linkDashedGeometry = new StreamGeometry();
     private Geometry _linkDottedGeometry = new StreamGeometry();
     private Geometry _linkSuspectGeometry = new StreamGeometry();
+    private Geometry _linkRemovedGeometry = new StreamGeometry();
     private Geometry _linkHotGeometry = new StreamGeometry();
     private VModelLinkMap _linkMap = new([], [], 0, 0);
+    private TraceImpactOverlay? _impactOverlay;
+    private bool _showImpactOverlay;
     private string? _linkFocusId;
     private int _linkHops = 2;
     private double _linkZoom = 1;
@@ -192,6 +195,45 @@ public sealed partial class VModelViewModel : ObservableObject
     {
         get => _linkSuspectGeometry;
         private set => SetProperty(ref _linkSuspectGeometry, value);
+    }
+
+    /// <summary>Links that only exist because an item was removed since the baseline.</summary>
+    public Geometry LinkRemovedGeometry
+    {
+        get => _linkRemovedGeometry;
+        private set => SetProperty(ref _linkRemovedGeometry, value);
+    }
+
+    public bool HasImpactOverlay => _impactOverlay is not null;
+
+    public string ImpactOverlayText => _impactOverlay is null
+        ? string.Empty
+        : $"{_impactOverlay.Summary} · {_impactOverlay.BaselineId}";
+
+    /// <summary>
+    /// The baseline-versus-current overlay on the link graph. It only recolours
+    /// nodes and never changes the layout, so the map stays recognisable.
+    /// </summary>
+    public bool ShowImpactOverlay
+    {
+        get => _showImpactOverlay;
+        set
+        {
+            if (SetProperty(ref _showImpactOverlay, value))
+            {
+                RebuildLinkMap();
+            }
+        }
+    }
+
+    public void SetImpactOverlay(TraceImpactOverlay? overlay)
+    {
+        _impactOverlay = overlay;
+        _showImpactOverlay = overlay is not null;
+        OnPropertyChanged(nameof(HasImpactOverlay));
+        OnPropertyChanged(nameof(ShowImpactOverlay));
+        OnPropertyChanged(nameof(ImpactOverlayText));
+        RebuildLinkMap();
     }
 
     public string? LinkFocusId
@@ -543,12 +585,7 @@ public sealed partial class VModelViewModel : ObservableObject
 
         _viewportWidth = width;
         ApplyLayout(width);
-
-        ApplyLinkLayout(VModelLinkLayout.Build(
-            _graph,
-            Math.Max(width, VModelLinkLayout.MinimumWidth),
-            LinkCanvasHeight,
-            CurrentLinkFilter));
+        ApplyLinkLayout(BuildLinkMapModel());
     }
 
     public void HoverStation(string? process)
@@ -742,11 +779,42 @@ public sealed partial class VModelViewModel : ObservableObject
     private void BuildLinkMap()
     {
         LinkNodes.Clear();
-        ApplyLinkLayout(VModelLinkLayout.Build(
+        ApplyLinkLayout(BuildLinkMapModel());
+    }
+
+    /// <summary>
+    /// Draws the live graph, plus any removed baseline items and doomed links when
+    /// the impact overlay is on. Removed items keep their baseline layer.
+    /// </summary>
+    private VModelLinkMap BuildLinkMapModel()
+    {
+        var width = Math.Max(_viewportWidth <= 0 ? 900 : _viewportWidth, VModelLinkLayout.MinimumWidth);
+        var overlay = _showImpactOverlay ? _impactOverlay : null;
+        var placeholders = overlay?.Nodes
+            .Where(node => node.IsPlaceholder && node.Node is not null)
+            .Select(node => node.Node!)
+            .ToList();
+        var currentKeys = new HashSet<(string From, string To, TraceRelationKind Kind)>(
+            _graph.Relations.Select(relation => (
+                TraceIdentity.CreateKey(relation.From),
+                TraceIdentity.CreateKey(relation.To),
+                relation.Kind)));
+        var removedRelations = overlay?.Edges
+            .Where(edge => edge.Removed)
+            .Where(edge => !currentKeys.Contains((
+                TraceIdentity.CreateKey(edge.Relation.From),
+                TraceIdentity.CreateKey(edge.Relation.To),
+                edge.Relation.Kind)))
+            .Select(edge => edge.Relation)
+            .ToList();
+
+        return VModelLinkLayout.Build(
             _graph,
-            Math.Max(_viewportWidth <= 0 ? 900 : _viewportWidth, VModelLinkLayout.MinimumWidth),
+            width,
             LinkCanvasHeight,
-            CurrentLinkFilter));
+            CurrentLinkFilter,
+            placeholders,
+            removedRelations);
     }
 
     /// <summary>Filter state the link graph is currently drawn with.</summary>
@@ -771,6 +839,11 @@ public sealed partial class VModelViewModel : ObservableObject
     {
         _linkMap = map;
         var stateByProcess = Stations.ToDictionary(station => station.Process, station => station.State, StringComparer.Ordinal);
+        var overlay = _showImpactOverlay ? _impactOverlay : null;
+        var impactByKey = overlay?.Nodes.ToDictionary(
+            node => TraceIdentity.CreateKey(node.Id),
+            node => node.State,
+            StringComparer.Ordinal);
         LinkNodes.Clear();
         foreach (var node in map.Nodes)
         {
@@ -779,11 +852,16 @@ public sealed partial class VModelViewModel : ObservableObject
                 : VModelStationState.NoEvidence;
             var id = node.Id;
             var process = node.Process;
+            var impact = impactByKey is not null &&
+                         impactByKey.TryGetValue(TraceIdentity.CreateKey(id), out var impactState)
+                ? impactState
+                : TraceImpactNodeState.None;
             LinkNodes.Add(new VModelLinkNodeViewModel(
                 node,
                 state,
                 () => SelectLinkNode(process, id),
-                id == LinkFocusId));
+                id == LinkFocusId,
+                impact));
         }
 
         var claimed = map.Edges.Where(edge => edge.Status == TraceLinkStatus.Active).ToList();
@@ -801,9 +879,19 @@ public sealed partial class VModelViewModel : ObservableObject
             .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
             .Select(edge => (byId[edge.From], byId[edge.To])));
         LinkSuspectGeometry = CreateEdges(map.Edges
-            .Where(edge => edge.Status != TraceLinkStatus.Active)
+            .Where(edge => edge.Status == TraceLinkStatus.Suspect ||
+                           (overlay is null && edge.Status == TraceLinkStatus.Retracted))
             .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
             .Select(edge => (byId[edge.From], byId[edge.To])));
+        LinkRemovedGeometry = overlay is null
+            ? new StreamGeometry()
+            : CreateEdges(overlay.Edges
+                .Where(edge => edge.Removed)
+                .Where(edge => byId.ContainsKey(TraceIdentity.Normalize(edge.Relation.From)) &&
+                               byId.ContainsKey(TraceIdentity.Normalize(edge.Relation.To)))
+                .Select(edge => (
+                    byId[TraceIdentity.Normalize(edge.Relation.From)],
+                    byId[TraceIdentity.Normalize(edge.Relation.To)])));
         LinkHotGeometry = new StreamGeometry();
         LinkCountText = $"{map.Nodes.Count} item(s) · {map.Edges.Count} link(s)";
         OnPropertyChanged(nameof(HasLinkEdges));
@@ -1313,7 +1401,8 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
         VModelLinkNode node,
         VModelStationState state,
         Action select,
-        bool isFocused = false)
+        bool isFocused = false,
+        TraceImpactNodeState impact = TraceImpactNodeState.None)
     {
         Id = node.Id;
         KindText = TraceNodeViewModel.FormatKind(node.Kind);
@@ -1322,6 +1411,7 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
         Y = node.Y - VModelLinkLayout.NodeHeight / 2;
         State = state;
         IsFocused = isFocused;
+        ImpactState = impact;
         SelectCommand = new RelayCommand(select);
     }
 
@@ -1332,10 +1422,20 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
     public double Y { get; }
     public VModelStationState State { get; }
     public bool IsFocused { get; }
+    public TraceImpactNodeState ImpactState { get; }
     public bool IsReady => State == VModelStationState.Ready;
     public bool IsAttention => State == VModelStationState.Attention;
     public bool IsBlocked => State == VModelStationState.Blocked;
     public bool IsNoEvidence => State == VModelStationState.NoEvidence;
+    public bool IsImpacted => ImpactState != TraceImpactNodeState.None;
+    public bool IsImpactChanged => ImpactState == TraceImpactNodeState.Changed;
+    public bool IsImpactAdded => ImpactState == TraceImpactNodeState.Added;
+    public bool IsImpactRemoved => ImpactState == TraceImpactNodeState.Removed;
+    public bool IsImpactAffected => ImpactState == TraceImpactNodeState.Affected;
+    public bool IsImpactSuspect => ImpactState == TraceImpactNodeState.Suspect;
+    public string ImpactText => ImpactState == TraceImpactNodeState.None
+        ? Process
+        : $"{Process} · {ImpactState.ToString().ToLowerInvariant()}";
     public IRelayCommand SelectCommand { get; }
 
     public bool IsHot

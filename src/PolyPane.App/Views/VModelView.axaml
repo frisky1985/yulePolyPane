@@ -159,6 +159,31 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
       <Setter Property="BorderThickness" Value="2" />
     </Style>
+    <Style Selector="Border.node.impactchanged">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.node.impactadded">
+      <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.node.impactremoved">
+      <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Border.node.impactaffected">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="Border.node.impactsuspect">
+      <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Path.removededge">
+      <Setter Property="Stroke" Value="{DynamicResource ErrorBrush}" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
     <Style Selector="Button.drill">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -811,6 +836,16 @@
                            VerticalAlignment="Center"
                            Margin="10,0,0,0"
                            Foreground="{DynamicResource MutedTextBrush}" />
+                <ToggleButton Classes="chip"
+                              Content="Impact overlay"
+                              IsChecked="{Binding ShowImpactOverlay, Mode=TwoWay}"
+                              IsVisible="{Binding HasImpactOverlay}"
+                              ToolTip.Tip="Colour the graph by baseline versus current state" />
+                <TextBlock Text="{Binding ImpactOverlayText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding HasImpactOverlay}"
+                           Foreground="{DynamicResource MutedTextBrush}" />
                 <Button Classes="mode" Content="−" Command="{Binding ZoomLinkOutCommand}" ToolTip.Tip="Zoom out" />
                 <TextBlock Text="{Binding LinkZoomText}"
                            FontSize="10"
@@ -854,6 +889,35 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
+              <!-- Impact overlay legend: same states as the Impact list -->
+              <StackPanel Orientation="Horizontal"
+                          Spacing="9"
+                          IsVisible="{Binding HasImpactOverlay}">
+                <TextBlock Text="impact"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" Background="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="changed" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" Background="{DynamicResource SuccessBrush}" />
+                  <TextBlock Text="added" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" Background="{DynamicResource ErrorBrush}" />
+                  <TextBlock Text="removed (baseline only)" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" Background="{DynamicResource WarningBrush}" />
+                  <TextBlock Text="downstream affected" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" BorderThickness="2" BorderBrush="{DynamicResource ErrorBrush}" />
+                  <TextBlock Text="suspect path" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+              </StackPanel>
             </StackPanel>
           </Border>
 
@@ -875,6 +939,7 @@
               <Path Classes="edge" Data="{Binding LinkDashedGeometry}" StrokeDashArray="5,4" />
               <Path Classes="edge" Data="{Binding LinkDottedGeometry}" StrokeDashArray="1,3" />
               <Path Classes="suspect" Data="{Binding LinkSuspectGeometry}" StrokeDashArray="2,2" />
+              <Path Classes="removededge" Data="{Binding LinkRemovedGeometry}" StrokeDashArray="2,3" />
               <Path Classes="edgehot" Data="{Binding LinkHotGeometry}" />
               <ItemsControl ItemsSource="{Binding LinkNodes}">
                 <ItemsControl.ItemsPanel>
@@ -891,6 +956,11 @@
                             Classes.none="{Binding IsNoEvidence}"
                             Classes.hot="{Binding IsHot}"
                             Classes.focus="{Binding IsFocused}"
+                            Classes.impactchanged="{Binding IsImpactChanged}"
+                            Classes.impactadded="{Binding IsImpactAdded}"
+                            Classes.impactremoved="{Binding IsImpactRemoved}"
+                            Classes.impactaffected="{Binding IsImpactAffected}"
+                            Classes.impactsuspect="{Binding IsImpactSuspect}"
                             PointerPressed="OnLinkNodePointerPressed"
                             PointerEntered="OnLinkNodePointerEntered"
                             PointerExited="OnLinkNodePointerExited"
@@ -904,9 +974,10 @@
                                    FontWeight="SemiBold"
                                    HorizontalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding Process}"
+                        <TextBlock Text="{Binding ImpactText}"
                                    FontSize="9"
                                    HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource MutedTextBrush}" />
                       </StackPanel>
                     </Border>

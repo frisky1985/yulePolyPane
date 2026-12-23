@@ -42,6 +42,9 @@ public sealed record TraceBaseline
     public int RelationCount => Relations.Count;
 
     public int DocumentCount => Documents.Count;
+
+    /// <summary>The frozen graph, useful for comparisons that must not read the workspace.</summary>
+    public TraceGraph ToGraph() => new(Nodes, Relations);
 }
 
 public sealed record TraceFreezeResult(
