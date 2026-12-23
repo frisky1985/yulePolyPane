@@ -62,6 +62,8 @@ public enum TraceDiagnosticCode
     MissingUpstreamTrace,
     UnexpectedProcessAssignment,
     SuspectRelation,
+    UnknownInlineReference,
+    SelfInlineReference,
     UnreadableFile,
     InvalidDocumentJson,
     MissingDocumentId,
@@ -174,6 +176,27 @@ public sealed record TraceDiagnostic
 
 public sealed record TraceLinkDeclaration(TraceRelationKind Kind, string Target);
 
+/// <summary>
+/// A <c>[[ID]]</c> reference written in document body text. Unlike a declared
+/// relation it is navigational only: it does not change coverage, but it lets a
+/// reader jump from prose to the referenced item and back.
+/// </summary>
+public sealed record TraceInlineReference
+{
+    public required string TargetId { get; init; }
+    public required TraceSourceLocation Source { get; init; }
+
+    /// <summary>The item whose prose contains the reference, or null for document-level text.</summary>
+    public string? OwnerId { get; init; }
+
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>The literal source text, e.g. <c>[[SYS-002|braking spec]]</c>.</summary>
+    public string RawText { get; init; } = string.Empty;
+
+    public string DisplayLabel => Label.Length == 0 ? TargetId : Label;
+}
+
 public sealed record TraceDeclaration
 {
     public required string Id { get; init; }
@@ -200,6 +223,7 @@ public sealed record TraceScanResult
     public required string RootPath { get; init; }
     public required string Revision { get; init; }
     public IReadOnlyList<TraceDeclaration> Declarations { get; init; } = [];
+    public IReadOnlyList<TraceInlineReference> References { get; init; } = [];
     public IReadOnlyList<TraceDiagnostic> Diagnostics { get; init; } = [];
 
     public static TraceScanResult Empty(string rootPath) => new()

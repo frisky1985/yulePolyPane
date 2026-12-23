@@ -1,0 +1,103 @@
+using CommunityToolkit.Mvvm.Input;
+using PolyPane.Core.Traceability;
+
+namespace PolyPane.App.ViewModels;
+
+/// <summary>
+/// One end of a body-text reference, shown in the selected item panel. Incoming
+/// entries point at the prose owner, outgoing entries point at the referenced item.
+/// </summary>
+public sealed class TraceReferenceViewModel
+{
+    public TraceReferenceViewModel(TraceInlineReference reference, bool incoming, Action<string>? select)
+    {
+        Direction = incoming ? "referenced by" : "refers to";
+        var counterpart = incoming ? reference.OwnerId : reference.TargetId;
+        CounterpartId = counterpart ?? "document";
+        Label = reference.Label;
+        SourceText = reference.Source.DisplayName;
+        IsNavigable = counterpart is not null;
+        if (counterpart is not null && select is not null)
+        {
+            SelectCommand = new RelayCommand(() => select(counterpart));
+        }
+    }
+
+    public string Direction { get; }
+    public string CounterpartId { get; }
+    public string Label { get; }
+    public string SourceText { get; }
+    public bool IsNavigable { get; }
+    public IRelayCommand? SelectCommand { get; }
+}
+
+/// <summary>A run of plain text or a clickable reference inside one document line.</summary>
+public sealed class DocumentSegmentViewModel
+{
+    public DocumentSegmentViewModel(string text, string? targetId, Action<string>? select)
+    {
+        Text = text;
+        TargetId = targetId;
+        IsReference = targetId is not null;
+        if (targetId is not null && select is not null)
+        {
+            SelectCommand = new RelayCommand(() => select(targetId));
+        }
+    }
+
+    public string Text { get; }
+    public string? TargetId { get; }
+    public bool IsReference { get; }
+    public IRelayCommand? SelectCommand { get; }
+}
+
+public sealed class DocumentLineViewModel
+{
+    private DocumentLineViewModel(int number, IReadOnlyList<DocumentSegmentViewModel> segments, bool isFocus)
+    {
+        Number = number;
+        Segments = segments;
+        IsFocus = isFocus;
+    }
+
+    public int Number { get; }
+    public string NumberText => Number.ToString();
+    public IReadOnlyList<DocumentSegmentViewModel> Segments { get; }
+    public bool IsFocus { get; }
+    public bool IsBlank => Segments.Count == 0;
+
+    public static DocumentLineViewModel Create(
+        int number,
+        string text,
+        IReadOnlyList<TraceInlineReference> references,
+        bool isFocus,
+        Action<string>? select)
+    {
+        var segments = new List<DocumentSegmentViewModel>();
+        var cursor = 0;
+        foreach (var reference in references)
+        {
+            var raw = reference.RawText.Length > 0 ? reference.RawText : $"[[{reference.TargetId}]]";
+            var index = text.IndexOf(raw, cursor, StringComparison.Ordinal);
+            if (index < 0)
+            {
+                continue;
+            }
+
+            if (index > cursor)
+            {
+                segments.Add(new DocumentSegmentViewModel(text[cursor..index], null, null));
+            }
+
+            segments.Add(new DocumentSegmentViewModel(reference.DisplayLabel, reference.TargetId, select));
+            cursor = index + raw.Length;
+        }
+
+        if (cursor < text.Length)
+        {
+            segments.Add(new DocumentSegmentViewModel(text[cursor..], null, null));
+        }
+
+        return new DocumentLineViewModel(number, segments, isFocus);
+    }
+}

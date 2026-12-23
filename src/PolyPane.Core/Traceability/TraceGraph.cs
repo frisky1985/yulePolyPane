@@ -7,11 +7,13 @@ public sealed class TraceGraph
     private readonly Dictionary<string, List<TraceRelation>> _outgoing;
     private readonly Dictionary<string, List<TraceRelation>> _incoming;
     private readonly List<TraceDiagnostic> _diagnostics;
+    private readonly List<TraceInlineReference> _inlineReferences;
 
     internal TraceGraph(
         IEnumerable<TraceNode> nodes,
         IEnumerable<TraceRelation> relations,
-        IEnumerable<TraceDiagnostic>? diagnostics = null)
+        IEnumerable<TraceDiagnostic>? diagnostics = null,
+        IEnumerable<TraceInlineReference>? inlineReferences = null)
     {
         var nodeList = new List<TraceNode>();
         _nodesByKey = new Dictionary<string, TraceNode>(StringComparer.Ordinal);
@@ -36,6 +38,9 @@ public sealed class TraceGraph
         }
 
         Nodes = nodeList;
+        _inlineReferences = [.. (inlineReferences ?? [])
+            .OrderBy(reference => reference.Source.FilePath, StringComparer.Ordinal)
+            .ThenBy(reference => reference.Source.Line)];
         _diagnostics = [.. diagnostics ?? []];
         StructuralDiagnostics = [.. _diagnostics];
         _diagnostics.AddRange(TraceRules.Evaluate(nodeList, _relations, _outgoing, _incoming));
@@ -51,6 +56,7 @@ public sealed class TraceGraph
     public IReadOnlyList<TraceNode> Nodes { get; }
     public IReadOnlyList<TraceRelation> Relations => _relations;
     public IReadOnlyList<TraceDiagnostic> Diagnostics { get; }
+    public IReadOnlyList<TraceInlineReference> InlineReferences => _inlineReferences;
 
     internal IReadOnlyList<TraceDiagnostic> StructuralDiagnostics { get; }
 
@@ -87,6 +93,31 @@ public sealed class TraceGraph
     public IReadOnlyList<TracePath> GetTransitiveDownstream(string? id) => Traverse(id, upstream: false, transitive: true);
 
     public IReadOnlyList<TracePath> GetTransitiveUpstream(string? id) => Traverse(id, upstream: true, transitive: true);
+
+    /// <summary>Body references pointing at <paramref name="id"/>.</summary>
+    public IReadOnlyList<TraceInlineReference> GetIncomingReferences(string? id) =>
+        GetReferences(id, owner: false);
+
+    /// <summary>Body references written inside the prose owned by <paramref name="id"/>.</summary>
+    public IReadOnlyList<TraceInlineReference> GetOutgoingReferences(string? id) =>
+        GetReferences(id, owner: true);
+
+    private IReadOnlyList<TraceInlineReference> GetReferences(string? id, bool owner)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return [];
+        }
+
+        var key = TraceIdentity.CreateKey(id);
+        return
+        [
+            .. _inlineReferences.Where(reference => owner
+                ? reference.OwnerId is not null &&
+                  string.Equals(TraceIdentity.CreateKey(reference.OwnerId), key, StringComparison.Ordinal)
+                : string.Equals(TraceIdentity.CreateKey(reference.TargetId), key, StringComparison.Ordinal))
+        ];
+    }
 
     private IReadOnlyList<TraceRelation> GetIndexed(
         Dictionary<string, List<TraceRelation>> index,

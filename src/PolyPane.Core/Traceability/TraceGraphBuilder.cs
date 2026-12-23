@@ -72,7 +72,36 @@ public static class TraceGraphBuilder
             }
         }
 
-        return new TraceGraph(nodes, relations, diagnostics);
+        var references = new List<TraceInlineReference>(scan.References);
+        foreach (var reference in references)
+        {
+            if (!byKey.ContainsKey(TraceIdentity.CreateKey(reference.TargetId)))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.UnknownInlineReference,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = reference.OwnerId,
+                    Source = reference.Source,
+                    Message = $"The reference [[{reference.TargetId}]] at {reference.Source.DisplayName} has no matching item."
+                });
+                continue;
+            }
+
+            if (reference.OwnerId is not null && TraceIdentity.IsSameId(reference.OwnerId, reference.TargetId))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.SelfInlineReference,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = reference.OwnerId,
+                    Source = reference.Source,
+                    Message = $"'{reference.OwnerId}' references itself at {reference.Source.DisplayName}."
+                });
+            }
+        }
+
+        return new TraceGraph(nodes, relations, diagnostics, references);
     }
 
     internal readonly record struct RelationKey(string FromKey, string ToKey, TraceRelationKind Kind)

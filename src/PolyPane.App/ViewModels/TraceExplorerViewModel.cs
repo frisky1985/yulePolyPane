@@ -29,6 +29,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _lastSavedRevision = string.Empty;
     private string _lastScanRevision = string.Empty;
     private CancellationTokenSource? _scanCancellation;
+    private CancellationTokenSource? _documentCancellation;
     private TraceNodeViewModel? _selectedNode;
 
     [ObservableProperty]
@@ -135,6 +136,33 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _evidenceStatusText = string.Empty;
+
+    [ObservableProperty]
+    private string _referencesHeader = "References (0)";
+
+    [ObservableProperty]
+    private bool _hasReferences;
+
+    [ObservableProperty]
+    private string _documentTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _documentReadStatus = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDocument;
+
+    [ObservableProperty]
+    private int _documentFocusLine = 1;
+
+    [ObservableProperty]
+    private string _documentMarkdown = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSourceDocument))]
+    private bool _isRenderedDocument = true;
+
+    public bool IsSourceDocument => !IsRenderedDocument;
 
     private AssuranceViewMode _assuranceView = AssuranceViewMode.VModel;
 
@@ -265,6 +293,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<ProcessAssessmentViewModel> Assessments { get; } = [];
     public ObservableCollection<TraceImpactItemViewModel> Impacts { get; } = [];
     public ObservableCollection<SupDocumentViewModel> Documents { get; } = [];
+    public ObservableCollection<TraceReferenceViewModel> References { get; } = [];
+    public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
 
     public bool HasNodes => !IsEmpty;
 
@@ -926,6 +956,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             UpstreamHeader = "Upstream (0)";
             DownstreamHeader = "Downstream (0)";
             GapsHeader = "Gaps (0)";
+            References.Clear();
+            ReferencesHeader = "References (0)";
+            HasReferences = false;
+            ClearDocument();
             OnPropertyChanged(nameof(SelectedNode));
             OpenSourceCommand.NotifyCanExecuteChanged();
             return;
@@ -974,8 +1008,137 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         GapsHeader = $"Gaps ({SelectionGaps.Count})";
         HasGaps = SelectionGaps.Count > 0;
+        UpdateReferences(node);
+        _ = LoadDocumentAsync(node);
         OnPropertyChanged(nameof(SelectedNode));
         OpenSourceCommand.NotifyCanExecuteChanged();
+    }
+
+    private void UpdateReferences(TraceNodeViewModel node)
+    {
+        References.Clear();
+        void SelectTarget(string id)
+        {
+            if (_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var target))
+            {
+                SelectNode(target);
+            }
+        }
+
+        foreach (var reference in _graph.GetIncomingReferences(node.Id))
+        {
+            References.Add(new TraceReferenceViewModel(reference, incoming: true, SelectTarget));
+        }
+
+        foreach (var reference in _graph.GetOutgoingReferences(node.Id))
+        {
+            References.Add(new TraceReferenceViewModel(reference, incoming: false, SelectTarget));
+        }
+
+        ReferencesHeader = $"References ({References.Count})";
+        HasReferences = References.Count > 0;
+    }
+
+    private void ClearDocument()
+    {
+        DocumentLines.Clear();
+        DocumentMarkdown = string.Empty;
+        DocumentTitle = string.Empty;
+        DocumentReadStatus = string.Empty;
+        HasDocument = false;
+    }
+
+    [RelayCommand]
+    private void SetDocumentMode(string? mode) =>
+        IsRenderedDocument = !string.Equals(mode, "Source", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Switches to the source view and scrolls to the requested line.</summary>
+    public void ShowDocumentSource(int line)
+    {
+        IsRenderedDocument = false;
+        DocumentFocusLine = line;
+    }
+
+    private async Task LoadDocumentAsync(TraceNodeViewModel node)
+    {
+        var cancellation = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _documentCancellation, cancellation);
+        if (previous is not null)
+        {
+            try
+            {
+                previous.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            previous.Dispose();
+        }
+
+        try
+        {
+            var lines = await File.ReadAllLinesAsync(node.SourcePath, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+
+            var byLine = _graph.InlineReferences
+                .Where(reference => string.Equals(reference.Source.FilePath, node.SourcePath, PathComparison))
+                .GroupBy(reference => reference.Source.Line)
+                .ToDictionary(group => group.Key, group => (IReadOnlyList<TraceInlineReference>)[.. group]);
+
+            var rows = new List<DocumentLineViewModel>(lines.Length);
+            for (var index = 0; index < lines.Length; index++)
+            {
+                var number = index + 1;
+                rows.Add(DocumentLineViewModel.Create(
+                    number,
+                    lines[index],
+                    byLine.TryGetValue(number, out var references) ? references : [],
+                    number == node.Node.Source.Line,
+                    SelectReferenceTarget));
+            }
+
+            DocumentLines.Clear();
+            foreach (var row in rows)
+            {
+                DocumentLines.Add(row);
+            }
+
+            DocumentTitle = $"{Path.GetFileName(node.SourcePath)} · {rows.Count} lines";
+            DocumentMarkdown = string.Join('\n', lines);
+            DocumentReadStatus = string.Empty;
+            HasDocument = true;
+            DocumentFocusLine = node.Node.Source.Line;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            ClearDocument();
+            DocumentReadStatus = $"Document could not be read: {exception.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_documentCancellation, cancellation))
+            {
+                _documentCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    public void SelectReferenceTarget(string id)
+    {
+        if (_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var target))
+        {
+            SelectNode(target);
+        }
+        else
+        {
+            _reportStatus($"'{id}' is referenced but does not exist.");
+        }
     }
 
     private void FillLinks(ObservableCollection<TraceLinkViewModel> target, IReadOnlyList<TracePath> paths, bool upstream)

@@ -55,6 +55,23 @@
     <Style Selector="TextBlock.status.blocked">
       <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
     </Style>
+    <Style Selector="Button.doc-link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,1" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontFamily" Value="Consolas, Menlo, DejaVu Sans Mono, monospace" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.doc-link:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="Border.docline.focus">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource WindowBackgroundBrush}">
@@ -180,6 +197,122 @@
                   <Button Classes="primary" Content="Open source" Command="{Binding OpenSourceCommand}" IsEnabled="{Binding HasSelection}" />
                   <TextBlock Text="{Binding SelectionState}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
                 </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <StackPanel Spacing="3">
+              <TextBlock Text="{Binding ReferencesHeader}" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding References}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceReferenceViewModel">
+                    <Button Classes="trace-link"
+                            Command="{Binding SelectCommand}"
+                            IsEnabled="{Binding IsNavigable}"
+                            ToolTip.Tip="{Binding SourceText}">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Direction}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                        <TextBlock Text="{Binding CounterpartId}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Label}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="No [[ID]] references in this item's prose."
+                         IsVisible="{Binding !HasReferences}"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="10"
+                    IsVisible="{Binding HasSelection}">
+              <StackPanel Spacing="5">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <TextBlock Classes="eyebrow" Text="DOCUMENT" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding DocumentTitle}"
+                             Margin="8,0,8,0"
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource MutedTextBrush}"
+                             TextTrimming="CharacterEllipsis" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                    <Button Classes="mode" Classes.on="{Binding IsRenderedDocument}" Content="Rendered" Command="{Binding SetDocumentModeCommand}" CommandParameter="Rendered" ToolTip.Tip="Render headings, lists, tables and references" />
+                    <Button Classes="mode" Classes.on="{Binding IsSourceDocument}" Content="Source" Command="{Binding SetDocumentModeCommand}" CommandParameter="Source" ToolTip.Tip="Raw Markdown with line numbers" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding DocumentReadStatus}"
+                           IsVisible="{Binding !HasDocument}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <views:MarkdownDocumentView x:Name="MarkdownDocument"
+                                            IsVisible="{Binding IsRenderedDocument}" />
+                <ListBox x:Name="DocumentLineList"
+                         ItemsSource="{Binding DocumentLines}"
+                         IsVisible="{Binding IsSourceDocument}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="0"
+                         SelectionMode="Single">
+                  <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                      <Setter Property="Padding" Value="0" />
+                      <Setter Property="MinHeight" Value="0" />
+                      <Setter Property="Background" Value="Transparent" />
+                    </Style>
+                    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                      <Setter Property="Background" Value="Transparent" />
+                    </Style>
+                    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                      <Setter Property="Background" Value="Transparent" />
+                    </Style>
+                  </ListBox.Styles>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DocumentLineViewModel">
+                      <Border Classes="docline" Classes.focus="{Binding IsFocus}" Padding="0,0,0,0">
+                        <Grid ColumnDefinitions="34,Auto">
+                          <TextBlock Text="{Binding NumberText}"
+                                     FontSize="10"
+                                     TextAlignment="Right"
+                                     Margin="0,2,8,0"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                          <ItemsControl Grid.Column="1" ItemsSource="{Binding Segments}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:DocumentSegmentViewModel">
+                                <Panel>
+                                  <TextBlock Text="{Binding Text}"
+                                             FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                             FontSize="11"
+                                             Margin="0,1"
+                                             IsVisible="{Binding !IsReference}" />
+                                  <Button Classes="doc-link"
+                                          Command="{Binding SelectCommand}"
+                                          IsVisible="{Binding IsReference}"
+                                          ToolTip.Tip="{Binding TargetId}">
+                                    <TextBlock Text="{Binding Text}" TextDecorations="Underline" />
+                                  </Button>
+                                </Panel>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
               </StackPanel>
             </Border>
 

@@ -54,7 +54,7 @@ public static class TraceReconciler
             AddHistoricalNode(previous, relation.To, nodes, nodeKeys);
         }
 
-        return new TraceGraph(nodes, relations, diagnostics);
+        return new TraceGraph(nodes, relations, diagnostics, current.InlineReferences);
     }
 
     private static void AddHistoricalNode(

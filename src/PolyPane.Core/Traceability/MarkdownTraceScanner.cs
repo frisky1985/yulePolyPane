@@ -43,6 +43,7 @@ public sealed partial class MarkdownTraceScanner
         }
 
         var declarations = new List<TraceDeclaration>();
+        var references = new List<TraceInlineReference>();
         var diagnostics = new List<TraceDiagnostic>();
         var versionParts = new List<string>();
         var gitHead = _readGitHead(root);
@@ -74,6 +75,8 @@ public sealed partial class MarkdownTraceScanner
                 declarations.Add(block.Declaration);
                 versionParts.Add($"{block.RelativePath}:{block.ContentHash}");
             }
+
+            CollectInlineReferences(lines, file, blocks, references);
         }
 
         var revision = gitHead ?? $"sha256:{HashText(string.Join('\n', versionParts))}";
@@ -82,6 +85,7 @@ public sealed partial class MarkdownTraceScanner
             RootPath = root,
             Revision = revision,
             Declarations = declarations,
+            References = references,
             Diagnostics = diagnostics
         };
     }
@@ -405,9 +409,90 @@ public sealed partial class MarkdownTraceScanner
 
     private sealed record BlockResult(TraceDeclaration Declaration, string RelativePath, string ContentHash);
 
+    /// <summary>
+    /// Collects <c>[[ID]]</c> and <c>[[ID|label]]</c> references from prose. Fenced
+    /// code is skipped, and each reference is attributed to the nearest preceding
+    /// polypane block in the same file so the reader can navigate both ways.
+    /// </summary>
+    private static void CollectInlineReferences(
+        string[] lines,
+        string file,
+        List<BlockResult> blocks,
+        List<TraceInlineReference> references)
+    {
+        var fencedLines = FindFencedLines(lines);
+        var owners = blocks
+            .Select(block => (Line: block.Declaration.Source.Line, Id: block.Declaration.Id))
+            .OrderBy(owner => owner.Line)
+            .ToList();
+
+        var ownerIndex = 0;
+        string? owner = null;
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var lineNumber = index + 1;
+            if (fencedLines.Contains(lineNumber))
+            {
+                continue;
+            }
+
+            while (ownerIndex < owners.Count && owners[ownerIndex].Line <= lineNumber)
+            {
+                owner = owners[ownerIndex].Id;
+                ownerIndex++;
+            }
+
+            foreach (var match in InlineReferenceRegex().Matches(lines[index]).Cast<Match>())
+            {
+                var target = TraceIdentity.Normalize(match.Groups["target"].Value);
+                if (target.Length == 0)
+                {
+                    continue;
+                }
+
+                references.Add(new TraceInlineReference
+                {
+                    TargetId = target,
+                    OwnerId = owner,
+                    Label = match.Groups["label"].Value.Trim(),
+                    RawText = match.Value,
+                    Source = new TraceSourceLocation(file, lineNumber)
+                });
+            }
+        }
+    }
+
+    private static HashSet<int> FindFencedLines(string[] lines)
+    {
+        var fenced = new HashSet<int>();
+        var index = 0;
+        while (index < lines.Length)
+        {
+            var opening = FenceRegex().Match(lines[index]);
+            if (!opening.Success)
+            {
+                index++;
+                continue;
+            }
+
+            var closing = FindClosingFence(lines, index + 1, opening.Groups["fence"].Value);
+            for (var line = index + 1; line <= Math.Min(closing + 1, lines.Length); line++)
+            {
+                fenced.Add(line);
+            }
+
+            index = closing + 1;
+        }
+
+        return fenced;
+    }
+
     [GeneratedRegex("^ {0,3}(?<fence>`{3,}|~{3,})(?<info>[^`~]*)$")]
     private static partial Regex FenceRegex();
 
     [GeneratedRegex("^ {0,3}#{1,6}\\s+(?<text>.+?)\\s*#*\\s*$")]
     private static partial Regex HeadingRegex();
+
+    [GeneratedRegex(@"\[\[(?<target>[^\[\]\|]+)(?:\|(?<label>[^\[\]]+))?\]\]")]
+    private static partial Regex InlineReferenceRegex();
 }

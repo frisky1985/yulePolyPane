@@ -35,6 +35,7 @@ public static class TraceGraphMerger
         }
 
         var diagnostics = primary.StructuralDiagnostics.Concat(overlay.StructuralDiagnostics);
-        return new TraceGraph(nodes, relations, diagnostics);
+        var references = primary.InlineReferences.Concat(overlay.InlineReferences).Distinct();
+        return new TraceGraph(nodes, relations, diagnostics, references);
     }
 }
