@@ -13,10 +13,22 @@
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource WindowBackgroundBrush}">
   <Window.KeyBindings>
-    <KeyBinding Gesture="Ctrl+D1" Command="{Binding ShowFilesCommand}" />
-    <KeyBinding Gesture="Ctrl+D2" Command="{Binding ShowProcessCommand}" />
+    <KeyBinding Gesture="Ctrl+Shift+D1" Command="{Binding ShowFilesCommand}" />
+    <KeyBinding Gesture="Ctrl+Shift+D2" Command="{Binding ShowProcessCommand}" />
   </Window.KeyBindings>
   <Window.Styles>
+    <Style Selector="GridSplitter.split">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="2" />
+    </Style>
+    <Style Selector="GridSplitter.split:pointerover">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="GridSplitter.split:pressed">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
     <Style Selector="Border.status-error">
       <Setter Property="Background" Value="#35A43A45" />
     </Style>
@@ -188,12 +200,12 @@
                     Classes.active="{Binding IsFilesView}"
                     Content="Files"
                     Command="{Binding ShowFilesCommand}"
-                    ToolTip.Tip="Browse folders and files (Ctrl+1)" />
+                    ToolTip.Tip="Browse folders and files (Ctrl+Shift+1)" />
             <Button Classes="nav-mode"
                     Classes.active="{Binding IsProcessView}"
                     Content="Process"
                     Command="{Binding ShowProcessCommand}"
-                    ToolTip.Tip="Browse SYS/SWE trace items (Ctrl+2)" />
+                    ToolTip.Tip="Browse SYS/SWE trace items (Ctrl+Shift+2)" />
           </StackPanel>
 
           <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsFilesView}">
@@ -302,10 +314,10 @@
       </Border>
 
       <GridSplitter Grid.Column="1"
+                    Classes="split"
                     Width="4"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Stretch"
-                    Background="Transparent"
                     ResizeDirection="Columns"
                     ToolTip.Tip="Drag to resize navigation" />
 
@@ -339,21 +351,21 @@
                               HorizontalAlignment="Stretch"
                               VerticalAlignment="Stretch" />
           <GridSplitter x:Name="PaneColumnSplitter"
+                        Classes="split"
                         Grid.Row="0"
                         Grid.RowSpan="3"
                         Grid.Column="1"
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch"
-                        Background="Transparent"
                         ResizeDirection="Columns"
                         ToolTip.Tip="Drag to resize panes" />
           <GridSplitter x:Name="PaneRowSplitter"
+                        Classes="split"
                         Grid.Row="1"
                         Grid.Column="0"
                         Grid.ColumnSpan="3"
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch"
-                        Background="Transparent"
                         ResizeDirection="Rows"
                         ToolTip.Tip="Drag to resize panes" />
         </Grid>

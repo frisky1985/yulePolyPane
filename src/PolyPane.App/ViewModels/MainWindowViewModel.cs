@@ -60,6 +60,8 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
 
     public event EventHandler? FocusAddressRequested;
 
+    public event EventHandler? FocusFilterRequested;
+
     [RelayCommand]
     private void ShowFiles() => IsProcessView = false;
 
@@ -69,13 +71,66 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
     [RelayCommand]
     private void FocusAddress() => FocusAddressRequested?.Invoke(this, EventArgs.Empty);
 
-    private async Task OpenTraceSourceAsync(string path)
+    [RelayCommand]
+    private void FocusFilter() => FocusFilterRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Moves the active pane to the next (or previous) visible pane in the current layout.
+    /// </summary>
+    public void CyclePane(int direction)
     {
-        IsProcessView = false;
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
+        var visible = Panes.Take(Layout).ToList();
+        if (visible.Count <= 1)
         {
-            await ActivePane.SelectedTab.NavigateAsync(directory);
+            return;
+        }
+
+        var index = Math.Max(0, visible.IndexOf(ActivePane));
+        var next = ((index + direction) % visible.Count + visible.Count) % visible.Count;
+        ActivePane = visible[next];
+    }
+
+    /// <summary>
+    /// Opens a folder passed on the command line, or reveals a file inside its folder.
+    /// </summary>
+    public async Task OpenStartupPathAsync(string path)
+    {
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            ReportError($"Path could not be resolved: {path}");
+            return;
+        }
+
+        if (Directory.Exists(fullPath))
+        {
+            await ActivePane.SelectedTab.NavigateAsync(fullPath);
+            return;
+        }
+
+        if (File.Exists(fullPath))
+        {
+            if (await RevealFileAsync(fullPath))
+            {
+                ReportStatus($"Opened '{Path.GetFileName(fullPath)}'.");
+            }
+
+            return;
+        }
+
+        ReportError($"Path not found: {path}");
+    }
+
+    private async Task<bool> RevealFileAsync(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(directory) || !await ActivePane.SelectedTab.NavigateAsync(directory))
+        {
+            return false;
         }
 
         var item = ActivePane.SelectedTab.Items.FirstOrDefault(candidate =>
@@ -85,6 +140,18 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         if (item is not null)
         {
             ActivePane.SelectedTab.SetSelection([item], notifyView: true);
+        }
+
+        return true;
+    }
+
+    private async Task OpenTraceSourceAsync(string path)
+    {
+        IsProcessView = false;
+        if (!await RevealFileAsync(path))
+        {
+            ReportError($"Trace source could not be opened: {path}");
+            return;
         }
 
         ReportStatus($"Located trace source '{Path.GetFileName(path)}'.");

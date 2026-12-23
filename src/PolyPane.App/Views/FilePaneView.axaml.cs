@@ -32,6 +32,49 @@ public sealed partial class FilePaneView : UserControl
         AddressBox.SelectAll();
     }
 
+    public void FocusFilter()
+    {
+        FilterBox.Focus();
+        FilterBox.SelectAll();
+    }
+
+    public void FocusFiles() => FileGrid.Focus();
+
+    public async Task CopySelectedPathsAsync()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var paths = _viewModel.SelectedTab.SelectedPaths;
+        if (paths.Count == 0)
+        {
+            _viewModel.Workspace.ReportStatus("Nothing selected to copy.");
+            return;
+        }
+
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+        {
+            await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
+            _viewModel.Workspace.ReportStatus($"Copied {paths.Count} path(s).");
+        }
+    }
+
+    private async void OnCopyPathsClick(object? sender, RoutedEventArgs e) => await CopySelectedPathsAsync();
+
+    private void OnFilterKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || _viewModel is null)
+        {
+            return;
+        }
+
+        _viewModel.SelectedTab.FilterText = string.Empty;
+        FileGrid.Focus();
+        e.Handled = true;
+    }
+
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_viewModel is not null)

@@ -20,20 +20,28 @@ public sealed partial class MainWindow : Window
     private bool _saving;
     private bool _paneLayoutReady;
     private int _appliedLayout;
+    private string? _startupPath;
 
-    public MainWindow() : this(App.CreateDefaultViewModel(out var dialogs))
+    public MainWindow() : this(App.CreateDefaultViewModel(out var dialogs), null)
     {
         dialogs.Owner = this;
     }
 
-    public MainWindow(MainWindowViewModel viewModel)
+    public MainWindow(string? startupPath) : this(App.CreateDefaultViewModel(out var dialogs), startupPath)
+    {
+        dialogs.Owner = this;
+    }
+
+    public MainWindow(MainWindowViewModel viewModel, string? startupPath = null)
     {
         InitializeComponent();
         _viewModel = viewModel;
+        _startupPath = startupPath;
         DataContext = viewModel;
         _appliedLayout = viewModel.Layout;
         ConfigurePaneLayout();
         _viewModel.FocusAddressRequested += OnFocusAddressRequested;
+        _viewModel.FocusFilterRequested += OnFocusFilterRequested;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Bubble, true);
         Closing += OnWindowClosing;
@@ -44,6 +52,13 @@ public sealed partial class MainWindow : Window
     {
         base.OnOpened(e);
         await _viewModel.InitializeAsync();
+        if (!string.IsNullOrWhiteSpace(_startupPath))
+        {
+            var startupPath = _startupPath;
+            _startupPath = null;
+            await _viewModel.OpenStartupPathAsync(startupPath);
+        }
+
         ConfigurePaneLayout();
         _paneLayoutReady = true;
     }
@@ -153,9 +168,23 @@ public sealed partial class MainWindow : Window
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
-        if (control && e.Key == Key.L)
+        if (control && !alt && e.Key == Key.L)
         {
             Execute(_viewModel.FocusAddressCommand);
+            e.Handled = true;
+            return;
+        }
+
+        if (control && !alt && e.Key == Key.F)
+        {
+            Execute(_viewModel.FocusFilterCommand);
+            e.Handled = true;
+            return;
+        }
+
+        if (control && !alt && shift && e.Key == Key.C)
+        {
+            _ = FindActivePaneView()?.CopySelectedPathsAsync();
             e.Handled = true;
             return;
         }
@@ -167,6 +196,13 @@ public sealed partial class MainWindow : Window
 
         if (control && !alt)
         {
+            if (!shift && e.Key is Key.D1 or Key.D2 or Key.D4)
+            {
+                Execute(_viewModel.SetLayoutCommand, e.Key == Key.D1 ? "1" : e.Key == Key.D2 ? "2" : "4");
+                e.Handled = true;
+                return;
+            }
+
             switch (e.Key)
             {
                 case Key.T:
@@ -174,15 +210,6 @@ public sealed partial class MainWindow : Window
                     break;
                 case Key.W:
                     Execute(_viewModel.CloseTabCommand);
-                    break;
-                case Key.D1:
-                    Execute(_viewModel.SetLayoutCommand, "1");
-                    break;
-                case Key.D2:
-                    Execute(_viewModel.SetLayoutCommand, "2");
-                    break;
-                case Key.D4:
-                    Execute(_viewModel.SetLayoutCommand, "4");
                     break;
                 case Key.C:
                     Execute(_viewModel.CopySelectionCommand);
@@ -207,9 +234,14 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (alt && e.Key is Key.Left or Key.Right)
+        if (alt && e.Key is Key.Left or Key.Right or Key.Up)
         {
-            Execute(e.Key == Key.Left ? _viewModel.BackCommand : _viewModel.ForwardCommand);
+            Execute(e.Key switch
+            {
+                Key.Left => _viewModel.BackCommand,
+                Key.Right => _viewModel.ForwardCommand,
+                _ => _viewModel.UpCommand
+            });
             e.Handled = true;
             return;
         }
@@ -221,6 +253,10 @@ public sealed partial class MainWindow : Window
                 break;
             case Key.F5:
                 Execute(_viewModel.RefreshCommand);
+                break;
+            case Key.F6:
+                _viewModel.CyclePane(shift ? -1 : 1);
+                FocusActiveFiles();
                 break;
             case Key.Delete:
                 Execute(shift ? _viewModel.PermanentDeleteCommand : _viewModel.DeleteCommand);
@@ -259,6 +295,7 @@ public sealed partial class MainWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _viewModel.FocusAddressRequested -= OnFocusAddressRequested;
+        _viewModel.FocusFilterRequested -= OnFocusFilterRequested;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         RemoveHandler(KeyDownEvent, OnWindowKeyDown);
         Closing -= OnWindowClosing;
@@ -267,13 +304,17 @@ public sealed partial class MainWindow : Window
 
     private void OnFocusAddressRequested(object? sender, EventArgs e) => FocusActiveAddress();
 
-    private void FocusActiveAddress()
-    {
-        var pane = this.GetVisualDescendants()
-            .OfType<FilePaneView>()
-            .FirstOrDefault(view => ReferenceEquals(view.DataContext, _viewModel.ActivePane));
-        pane?.FocusAddress();
-    }
+    private void OnFocusFilterRequested(object? sender, EventArgs e) => FocusActiveFilter();
+
+    private FilePaneView? FindActivePaneView() => this.GetVisualDescendants()
+        .OfType<FilePaneView>()
+        .FirstOrDefault(view => ReferenceEquals(view.DataContext, _viewModel.ActivePane));
+
+    private void FocusActiveAddress() => FindActivePaneView()?.FocusAddress();
+
+    private void FocusActiveFilter() => FindActivePaneView()?.FocusFilter();
+
+    private void FocusActiveFiles() => FindActivePaneView()?.FocusFiles();
 
     private static void Execute(ICommand command, object? parameter = null)
     {

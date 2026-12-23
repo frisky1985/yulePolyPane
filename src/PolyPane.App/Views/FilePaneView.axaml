@@ -100,7 +100,7 @@
         <Button Grid.Column="1" Classes="nav" Command="{Binding ForwardCommand}" ToolTip.Tip="Forward (Alt+Right)">
           <Path Width="16" Height="16" Data="M6,3 L12,8 L6,13 M12,8 L2,8" />
         </Button>
-        <Button Grid.Column="2" Classes="nav" Command="{Binding UpCommand}" ToolTip.Tip="Parent folder">
+        <Button Grid.Column="2" Classes="nav" Command="{Binding UpCommand}" ToolTip.Tip="Parent folder (Alt+Up)">
           <Path Width="16" Height="16" Data="M8,14 L8,3 M3,8 L8,3 L13,8" />
         </Button>
         <TextBox Grid.Column="3"
@@ -111,11 +111,13 @@
                  VerticalContentAlignment="Center"
                  ToolTip.Tip="Folder address (Ctrl+L); press Enter to navigate" />
         <Grid Grid.Column="4" Width="140" Margin="4,0,0,0">
-          <TextBox Padding="29,3,8,3"
+          <TextBox x:Name="FilterBox"
+                   Padding="29,3,8,3"
                    VerticalContentAlignment="Center"
                    Text="{Binding SelectedTab.FilterText}"
+                   KeyDown="OnFilterKeyDown"
                    Watermark="Filter"
-                   ToolTip.Tip="Filter names in this folder; clear to return to the full listing" />
+                   ToolTip.Tip="Filter names in this folder (Ctrl+F); press Esc to clear" />
           <Path Width="16" Height="16" Margin="7,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                 Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.4" Fill="Transparent" IsHitTestVisible="False"
                 Data="M6,1 C9,1 11,3 11,6 C11,9 9,11 6,11 C3,11 1,9 1,6 C1,3 3,1 6,1 M9,9 L15,15" />
@@ -196,6 +198,7 @@
           <ContextMenu x:DataType="vm:FilePaneViewModel">
             <MenuItem Header="Open" Command="{Binding OpenSelectedCommand}" />
             <MenuItem Header="Open Containing Folder" Command="{Binding OpenContainingFolderCommand}" />
+            <MenuItem Header="Copy Path (Ctrl+Shift+C)" Click="OnCopyPathsClick" />
             <MenuItem Header="Compare Selected Files" Command="{Binding CompareFilesCommand}" />
             <Separator />
             <MenuItem Header="New Folder" Command="{Binding NewFolderCommand}" />
