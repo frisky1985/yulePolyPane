@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using PolyPane.App.Models;
 using PolyPane.App.ViewModels;
 using PolyPane.App.Views;
@@ -14,6 +15,17 @@ public sealed class WindowDialogService : IWorkspaceDialogService
     {
         var dialog = new InputDialog(new InputDialogViewModel(title, prompt, initialValue));
         return await dialog.ShowDialog<string?>(RequireOwner());
+    }
+
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        var owner = RequireOwner();
+        var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false
+        });
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
     public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", string cancelText = "Cancel")

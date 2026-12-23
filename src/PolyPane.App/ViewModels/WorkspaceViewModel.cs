@@ -220,6 +220,7 @@ public partial class WorkspaceViewModel : ObservableObject
         Layout = settings.Layout;
         BuildDirectoryTree();
         ActivePane = Panes[0];
+        UpdateCurrentFavorite();
         _initialized = true;
         await Task.WhenAll(Panes.Select(pane => pane.InitializeAsync()));
         ApplyAdditionalSettings(settings);
@@ -296,6 +297,35 @@ public partial class WorkspaceViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ActiveSelectionSummary));
         OnPropertyChanged(nameof(CurrentLocation));
+        UpdateCurrentFavorite();
+    }
+
+    /// <summary>
+    /// Marks the favorite that matches the active folder, so switching folders
+    /// moves the highlight instead of leaving every favorite looking idle.
+    /// </summary>
+    private void UpdateCurrentFavorite()
+    {
+        var current = ActivePane.SelectedTab.CurrentPath;
+        foreach (var favorite in Favorites)
+        {
+            favorite.IsCurrent = IsSamePath(favorite.Path, current);
+        }
+    }
+
+    private static bool IsSamePath(string left, string right)
+    {
+        try
+        {
+            return string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)),
+                PathComparison);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return string.Equals(left, right, PathComparison);
+        }
     }
 
     public void ReportStatus(string message, bool isError = false)
@@ -666,6 +696,7 @@ public partial class WorkspaceViewModel : ObservableObject
         }
 
         Favorites.Add(new FavoriteItemViewModel(this, new FavoriteItem(name, path)));
+        UpdateCurrentFavorite();
         ReportStatus($"Added '{name}' to Favorites.");
     }
 

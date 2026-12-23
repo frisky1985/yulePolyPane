@@ -18,6 +18,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string> _getActivePath;
     private readonly Func<string, Task> _openSource;
     private readonly Action<string> _reportStatus;
+    private readonly Func<Task<string?>> _pickFolder;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
     private TraceAssuranceReport _assurance = TraceAssurance.Assess(TraceGraph.Empty);
@@ -140,15 +141,46 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public TraceExplorerViewModel(
         Func<string> getActivePath,
         Func<string, Task> openSource,
-        Action<string> reportStatus)
+        Action<string> reportStatus,
+        Func<Task<string?>>? pickFolder = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
         _reportStatus = reportStatus;
+        _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         VModel = new VModelViewModel(SelectProcess);
     }
 
     public VModelViewModel VModel { get; }
+
+    /// <summary>
+    /// A pinned project root keeps the Process view on one folder while Files
+    /// keeps navigating elsewhere. Empty means "follow the active folder".
+    /// </summary>
+    [ObservableProperty]
+    private string _pinnedPath = string.Empty;
+
+    public bool IsPinned => PinnedPath.Length > 0;
+
+    public string ProjectName
+    {
+        get
+        {
+            var root = PinnedPath.Length > 0 ? PinnedPath : _scannedRoot;
+            if (root.Length == 0)
+            {
+                return "No folder selected";
+            }
+
+            var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+            return name.Length > 0 ? name : root;
+        }
+    }
+
+    /// <summary>
+    /// The folder a manual scan or a switch to the Process view should use.
+    /// </summary>
+    public string ScanTarget => IsPinned ? PinnedPath : _getActivePath();
 
     /// <summary>
     /// The selected Process Assurance view. Grid keeps the original four-column
@@ -188,6 +220,33 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsLinkSelected => AssuranceView == AssuranceViewMode.Link;
 
     public bool IsGridSelected => AssuranceView == AssuranceViewMode.Grid;
+
+    partial void OnPinnedPathChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsPinned));
+        OnPropertyChanged(nameof(ScanTarget));
+        OnPropertyChanged(nameof(ProjectName));
+    }
+
+    [RelayCommand]
+    private async Task SelectProjectFolderAsync()
+    {
+        var picked = await _pickFolder();
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        PinnedPath = Path.GetFullPath(picked);
+        await ScanAsync(PinnedPath);
+    }
+
+    [RelayCommand]
+    private async Task FollowActiveFolderAsync()
+    {
+        PinnedPath = string.Empty;
+        await ScanAsync(_getActivePath());
+    }
 
     [RelayCommand]
     private void SetAssuranceView(string? mode)
@@ -240,6 +299,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             ProjectPath = rootPath;
+            OnPropertyChanged(nameof(ProjectName));
             var scan = await new MarkdownTraceScanner().ScanAsync(rootPath, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
 
@@ -250,6 +310,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             }
 
             _scannedRoot = scan.RootPath;
+            OnPropertyChanged(nameof(ProjectName));
             _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(scan.RootPath, cancellation.Token);
             ApplyGraph(graph);
             _lastScanRevision = scan.Revision;
@@ -285,7 +346,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task RescanAsync() => ScanAsync(_getActivePath());
+    private Task RescanAsync() => ScanAsync(ScanTarget);
 
     [RelayCommand]
     private async Task CreateDemoAsync()

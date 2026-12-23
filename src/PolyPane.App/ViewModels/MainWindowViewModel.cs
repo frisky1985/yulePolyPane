@@ -33,7 +33,8 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         TraceExplorer = new TraceExplorerViewModel(
             () => ActivePane.SelectedTab.CurrentPath,
             OpenTraceSourceAsync,
-            message => ReportStatus(message));
+            message => ReportStatus(message),
+            () => dialogs.PickFolderAsync("Select a project folder"));
     }
 
     public TraceExplorerViewModel TraceExplorer { get; }
@@ -51,7 +52,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
             OnPropertyChanged(nameof(IsFilesView));
             if (value)
             {
-                _ = TraceExplorer.ScanAsync(ActivePane.SelectedTab.CurrentPath);
+                _ = TraceExplorer.ScanAsync(TraceExplorer.ScanTarget);
             }
         }
     }
@@ -159,6 +160,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
 
     protected override void ApplyAdditionalSettings(AppSettings settings)
     {
+        TraceExplorer.PinnedPath = settings.ProcessRoot ?? string.Empty;
         IsProcessView = settings.ProcessView;
         TraceExplorer.AssuranceView = Enum.TryParse<AssuranceViewMode>(settings.AssuranceView, ignoreCase: true, out var view)
             ? view
@@ -172,6 +174,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
     {
         settings.ProcessView = IsProcessView;
         settings.AssuranceView = TraceExplorer.AssuranceView.ToString();
+        settings.ProcessRoot = TraceExplorer.PinnedPath;
         settings.TwoPaneColumnRatio = NormalizePaneRatio(TwoPaneColumnRatio);
         settings.FourPaneColumnRatio = NormalizePaneRatio(FourPaneColumnRatio);
         settings.FourPaneRowRatio = NormalizePaneRatio(FourPaneRowRatio);

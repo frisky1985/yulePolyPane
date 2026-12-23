@@ -1,10 +1,14 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PolyPane.Core.Models;
 
 namespace PolyPane.App.ViewModels;
 
-public sealed class FavoriteItemViewModel
+public sealed partial class FavoriteItemViewModel : ObservableObject
 {
+    [ObservableProperty]
+    private bool _isCurrent;
+
     public FavoriteItemViewModel(WorkspaceViewModel workspace, FavoriteItem favorite)
     {
         Favorite = favorite;

@@ -8,6 +8,7 @@ public sealed class AppSettings
     public bool ConfirmDelete { get; set; } = true;
     public bool ProcessView { get; set; }
     public string AssuranceView { get; set; } = "VModel";
+    public string ProcessRoot { get; set; } = string.Empty;
     public double TwoPaneColumnRatio { get; set; } = 0.5;
     public double FourPaneColumnRatio { get; set; } = 0.5;
     public double FourPaneRowRatio { get; set; } = 0.5;
