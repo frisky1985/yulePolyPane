@@ -66,6 +66,34 @@
     <Style Selector="Button.favorite.current /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
     </Style>
+    <Style Selector="Button.sidebar-icon">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="MinWidth" Value="24" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="Button.sidebar-icon:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+    </Style>
+    <Style Selector="Button.sidebar-icon:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ControlPressedBrush}" />
+    </Style>
+    <Style Selector="Button.sidebar-icon Path">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Stroke" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="Fill" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.sidebar-icon:pointerover Path">
+      <Setter Property="Stroke" Value="{DynamicResource TextBrush}" />
+    </Style>
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
@@ -278,14 +306,18 @@
                   </Border>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
-                  <Button Classes="quiet"
-                          Content="Folder…"
+                  <Button Classes="sidebar-icon"
                           Command="{Binding TraceExplorer.SelectProjectFolderCommand}"
-                          ToolTip.Tip="Pin a project folder for the Process view; Files can keep browsing elsewhere" />
-                  <Button Classes="quiet"
-                          Content="Scan"
+                          AutomationProperties.Name="Choose project folder"
+                          ToolTip.Tip="Pin a project folder for the Process view; Files can keep browsing elsewhere">
+                    <Path Data="M1,4 L7,4 L9,6 L15,6 L15,15 L1,15 Z" />
+                  </Button>
+                  <Button Classes="sidebar-icon"
                           Command="{Binding TraceExplorer.RescanCommand}"
-                          ToolTip.Tip="Scan the project folder for polypane trace blocks" />
+                          AutomationProperties.Name="Scan project"
+                          ToolTip.Tip="Scan the project folder for polypane trace blocks">
+                    <Path Data="M13,5 L13,1 L9,1 M13,5 C10,1 3,3 3,8 C3,14 11,16 14,11" />
+                  </Button>
                 </StackPanel>
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
@@ -295,14 +327,13 @@
                            ToolTip.Tip="{Binding TraceExplorer.ProjectPath}"
                            Foreground="{DynamicResource MutedTextBrush}" />
                 <Button Grid.Column="1"
-                        Classes="quiet"
-                        Content="Follow files"
-                        FontSize="9"
-                        MinHeight="18"
-                        Padding="5,0"
+                        Classes="sidebar-icon"
                         IsVisible="{Binding TraceExplorer.IsPinned}"
                         Command="{Binding TraceExplorer.FollowActiveFolderCommand}"
-                        ToolTip.Tip="Stop pinning and scan the active Files folder again" />
+                        AutomationProperties.Name="Follow files"
+                        ToolTip.Tip="Stop pinning and scan the active Files folder again">
+                  <Path Data="M1,4 L7,4 L9,6 L15,6 L15,15 L1,15 Z M6,10.5 L11,10.5 M9,8.5 L11,10.5 L9,12.5" />
+                </Button>
               </Grid>
             </StackPanel>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
