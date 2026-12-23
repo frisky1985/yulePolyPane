@@ -1,0 +1,660 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyPane.App.ViewModels"
+             x:Class="PolyPane.App.Views.VModelView"
+             x:DataType="vm:VModelViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.station">
+      <Setter Property="Width" Value="170" />
+      <Setter Property="Height" Value="58" />
+      <Setter Property="Padding" Value="7,4" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.station:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.station.hot">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.station.noevidence">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.station.dim">
+      <Setter Property="Opacity" Value="0.3" />
+    </Style>
+    <Style Selector="Border.station.covered">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.station.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="TextBlock.state">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.state.ready">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+    </Style>
+    <Style Selector="TextBlock.state.attention">
+      <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.state.blocked">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="TextBlock.state.none">
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Button.chip">
+      <Setter Property="Height" Value="18" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="FontSize" Value="9" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.chip.muted">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+    </Style>
+    <Style Selector="Button.chip.on">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.chip.warn">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="Path.spine">
+      <Setter Property="Stroke" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="StrokeThickness" Value="2" />
+    </Style>
+    <Style Selector="Path.pair">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="StrokeThickness" Value="1" />
+      <Setter Property="StrokeDashArray" Value="4,4" />
+      <Setter Property="Opacity" Value="0.22" />
+    </Style>
+    <Style Selector="Path.pairhot">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="StrokeDashArray" Value="4,4" />
+      <Setter Property="Opacity" Value="0.8" />
+    </Style>
+    <Style Selector="Path.edge">
+      <Setter Property="Stroke" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="StrokeThickness" Value="1.2" />
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Path.edgehot">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="StrokeThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.node">
+      <Setter Property="Width" Value="108" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderThickness" Value="1.2" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.node.ready">
+      <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
+    </Style>
+    <Style Selector="Border.node.attention">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="Border.node.blocked">
+      <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="Border.node.none">
+      <Setter Property="BorderBrush" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Border.node.hot">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.drill">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="Button.matrixcell">
+      <Setter Property="Width" Value="120" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.matrixrow">
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.matrixrow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto">
+    <!-- V toolbar: coverage selection, issue filter, legend -->
+    <StackPanel Grid.Row="0" Spacing="6" IsVisible="{Binding IsVModelMode}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="Evidence coverage"
+                   FontSize="11"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+        <ItemsControl ItemsSource="{Binding CoverageOptions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:VModelCoverageOptionViewModel">
+              <Button Classes="chip"
+                      Classes.muted="{Binding !IsActive}"
+                      Classes.on="{Binding IsActive}"
+                      Command="{Binding SelectCommand}"
+                      Content="{Binding Label}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <CheckBox Content="Issues only"
+                  FontSize="11"
+                  MinHeight="18"
+                  Margin="6,0,0,0"
+                  IsChecked="{Binding ShowOnlyIssues, Mode=TwoWay}" />
+      </StackPanel>
+      <TextBlock Text="{Binding CoverageHint}"
+                 IsVisible="{Binding HasCoverageHint}"
+                 FontSize="11"
+                 Foreground="{DynamicResource WarningBrush}" />
+      <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,2,0,2">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="Ready" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="Attention" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource ErrorBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="Blocked" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+          <TextBlock Text="No evidence" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+
+    <!-- V canvas, matrix, drill and link share the same row -->
+    <Grid Grid.Row="1">
+      <Border IsVisible="{Binding ShowVCanvas}"
+              Height="440"
+              Background="{DynamicResource SurfaceAltBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              ClipToBounds="True">
+        <Grid>
+          <Grid x:Name="VCanvas" SizeChanged="OnCanvasSizeChanged">
+            <Path Classes="pair" Data="{Binding PairsGeometry}" />
+            <Path Classes="spine" Data="{Binding SpineGeometry}" />
+            <Path Classes="spine" Data="{Binding StemGeometry}" />
+            <Path Classes="pairhot" Data="{Binding HotPairGeometry}" />
+            <ItemsControl ItemsSource="{Binding Stations}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:VModelStationViewModel">
+                  <Border Classes="station"
+                          Classes.noevidence="{Binding IsNoEvidence}"
+                          Classes.selected="{Binding IsSelected}"
+                          Classes.covered="{Binding IsCovered}"
+                          Classes.dim="{Binding IsDimmed}"
+                          Classes.hot="{Binding IsHot}"
+                          PointerPressed="OnStationPointerPressed"
+                          PointerEntered="OnStationPointerEntered"
+                          PointerExited="OnStationPointerExited"
+                          ToolTip.Tip="{Binding EvidenceTip}">
+                    <Border.RenderTransform>
+                      <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
+                    </Border.RenderTransform>
+                    <Grid RowDefinitions="Auto,Auto,Auto">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding Process}" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1"
+                                   Classes="state"
+                                   Classes.ready="{Binding IsReady}"
+                                   Classes.attention="{Binding IsAttention}"
+                                   Classes.blocked="{Binding IsBlocked}"
+                                   Classes.none="{Binding IsNoEvidence}"
+                                   Text="{Binding StatusText}" />
+                      </Grid>
+                      <TextBlock Grid.Row="1"
+                                 Text="{Binding Title}"
+                                 FontSize="10"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 TextTrimming="CharacterEllipsis" />
+                      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,5,0,0">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                          <Button Classes="chip"
+                                  Classes.muted="{Binding !HasEvidence}"
+                                  Command="{Binding SelectCommand}"
+                                  ToolTip.Tip="{Binding EvidenceTip}"
+                                  Content="{Binding EvidenceChip}" />
+                          <Border Classes="chip" IsVisible="{Binding HasShared}" ToolTip.Tip="This package also covers other processes">
+                            <TextBlock Text="{Binding SharedText}"
+                                       FontSize="9"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                          </Border>
+                          <Border Classes="chip warn" IsVisible="{Binding HasGaps}">
+                            <TextBlock Text="{Binding GapText}"
+                                       FontSize="9"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource WarningBrush}" />
+                          </Border>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding BaselineBadge}"
+                                   IsVisible="{Binding HasBaseline}"
+                                   FontSize="9"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </Grid>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+          <TextBlock Text="Scan a folder to place the eleven processes on the V."
+                     IsVisible="{Binding !HasStations}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </Grid>
+      </Border>
+
+      <Border IsVisible="{Binding ShowFallbackNotice}"
+              Padding="18"
+              Background="{DynamicResource SurfaceAltBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8">
+        <TextBlock Text="The panel is too narrow for the V canvas (900 px minimum). Switch to Matrix or Grid to inspect the processes."
+                   TextWrapping="Wrap"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+      </Border>
+
+      <!-- Evidence matrix -->
+      <Border IsVisible="{Binding IsMatrixMode}"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="0,0,0,4">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="10,8,10,6" Spacing="0">
+            <TextBlock Text="PROCESS" Width="200" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="STATUS" Width="80" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="ITEMS" Width="60" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+            <ItemsControl ItemsSource="{Binding MatrixColumns}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:VModelMatrixColumnViewModel">
+                  <Button Classes="matrixcell"
+                          Command="{Binding SelectCommand}"
+                          ToolTip.Tip="{Binding PackageId}">
+                    <TextBlock Text="{Binding Label}"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="BASELINE" Width="100" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="GAPS" Width="60" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding MatrixRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:VModelMatrixRowViewModel">
+                <Border Classes="matrixrow">
+                  <StackPanel Orientation="Horizontal" Margin="10,0">
+                    <Button Width="200"
+                            MinHeight="26"
+                            Padding="0"
+                            Margin="0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="0"
+                            HorizontalContentAlignment="Left"
+                            Command="{Binding SelectCommand}"
+                            ToolTip.Tip="Select this process in the tree">
+                      <TextBlock Text="{Binding ProcessText}"
+                                 FontSize="11"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource TextBrush}" />
+                    </Button>
+                    <TextBlock Width="80"
+                               Text="{Binding StatusText}"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Classes="state"
+                               Classes.ready="{Binding IsReady}"
+                               Classes.attention="{Binding IsAttention}"
+                               Classes.blocked="{Binding IsBlocked}"
+                               Classes.none="{Binding IsNoEvidence}" />
+                    <TextBlock Width="60" Text="{Binding NodeText}" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                    <ItemsControl ItemsSource="{Binding Cells}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:VModelMatrixCellViewModel">
+                          <Button Classes="matrixcell"
+                                  Command="{Binding SelectCommand}"
+                                  ToolTip.Tip="Show this evidence package on the V">
+                            <Grid>
+                              <TextBlock Text="✓"
+                                         FontSize="12"
+                                         FontWeight="SemiBold"
+                                         HorizontalAlignment="Center"
+                                         Foreground="{DynamicResource AccentBrush}"
+                                         IsVisible="{Binding IsCovered}" />
+                              <TextBlock Text="—"
+                                         FontSize="11"
+                                         HorizontalAlignment="Center"
+                                         Foreground="{DynamicResource MutedTextBrush}"
+                                         IsVisible="{Binding !IsCovered}" />
+                            </Grid>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Width="100" Text="{Binding BaselineText}" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Width="60"
+                               Text="{Binding GapText}"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningBrush}"
+                               IsVisible="{Binding HasGaps}" />
+                    <TextBlock Width="60"
+                               Text="{Binding GapText}"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               IsVisible="{Binding !HasGaps}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Drill down -->
+      <StackPanel IsVisible="{Binding IsDrillMode}" Spacing="6">
+        <Button Content="Expand all"
+                Command="{Binding ExpandAllCommand}"
+                HorizontalAlignment="Left"
+                ToolTip.Tip="Toggle every process row" />
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                ClipToBounds="True">
+          <ItemsControl ItemsSource="{Binding DrillRows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:VModelDrillRowViewModel">
+                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                  <StackPanel>
+                    <Button Classes="drill" Command="{Binding ToggleCommand}">
+                      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                        <TextBlock Text="▾" Width="12" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" IsVisible="{Binding IsOpen}" />
+                        <TextBlock Text="▸" Width="12" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" IsVisible="{Binding !IsOpen}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Process}" FontSize="12" FontWeight="SemiBold" Margin="4,0,8,0" />
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding ProcessText}"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+                          <TextBlock Text="{Binding ItemText}" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Classes="state"
+                                     Classes.ready="{Binding IsReady}"
+                                     Classes.attention="{Binding IsAttention}"
+                                     Classes.blocked="{Binding IsBlocked}"
+                                     Classes.none="{Binding IsNoEvidence}"
+                                     Text="{Binding StatusText}" />
+                        </StackPanel>
+                      </Grid>
+                    </Button>
+                    <StackPanel IsVisible="{Binding IsOpen}" Margin="30,2,12,10" Spacing="5">
+                      <ItemsControl ItemsSource="{Binding Nodes}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:VModelDrillNodeViewModel">
+                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,1">
+                              <TextBlock Text="{Binding Id}" FontSize="11" FontWeight="SemiBold" />
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding KindText}"
+                                         FontSize="10"
+                                         Margin="8,0,0,0"
+                                         Foreground="{DynamicResource MutedTextBrush}" />
+                              <TextBlock Grid.Column="2"
+                                         Text="{Binding RevisionText}"
+                                         FontSize="10"
+                                         FontFamily="Consolas, Menlo, monospace"
+                                         Foreground="{DynamicResource MutedTextBrush}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <ItemsControl ItemsSource="{Binding Evidence}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="6" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:VModelEvidenceViewModel">
+                            <Border Classes="chip">
+                              <TextBlock FontSize="9"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource AccentBrush}"
+                                         Text="{Binding PackageId}" />
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="No evidence package covers this process."
+                                 FontSize="10"
+                                 IsVisible="{Binding !HasEvidence}"
+                                 Foreground="{DynamicResource WarningBrush}" />
+                      <ItemsControl ItemsSource="{Binding Findings}" IsVisible="{Binding HasFindings}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:VModelFindingViewModel">
+                            <TextBlock Text="{Binding Text}" FontSize="10" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="{Binding Reason}"
+                                 FontSize="10"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 TextWrapping="Wrap" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+
+      <!-- Trace link graph -->
+      <Border IsVisible="{Binding IsLinkMode}"
+              Height="420"
+              Background="{DynamicResource SurfaceAltBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              ClipToBounds="True">
+        <Grid>
+          <Grid x:Name="LinkCanvas" SizeChanged="OnCanvasSizeChanged">
+            <Path Classes="edge" Data="{Binding LinkSolidGeometry}" />
+            <Path Classes="edge" Data="{Binding LinkDashedGeometry}" StrokeDashArray="5,4" />
+            <Path Classes="edge" Data="{Binding LinkDottedGeometry}" StrokeDashArray="1,3" />
+            <Path Classes="edgehot" Data="{Binding LinkHotGeometry}" />
+            <ItemsControl ItemsSource="{Binding LinkNodes}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:VModelLinkNodeViewModel">
+                  <Border Classes="node"
+                          Classes.ready="{Binding IsReady}"
+                          Classes.attention="{Binding IsAttention}"
+                          Classes.blocked="{Binding IsBlocked}"
+                          Classes.none="{Binding IsNoEvidence}"
+                          Classes.hot="{Binding IsHot}"
+                          PointerPressed="OnLinkNodePointerPressed"
+                          PointerEntered="OnLinkNodePointerEntered"
+                          PointerExited="OnLinkNodePointerExited"
+                          ToolTip.Tip="{Binding Id}">
+                    <Border.RenderTransform>
+                      <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
+                    </Border.RenderTransform>
+                    <StackPanel VerticalAlignment="Center" Spacing="0">
+                      <TextBlock Text="{Binding Id}"
+                                 FontSize="10"
+                                 FontWeight="SemiBold"
+                                 HorizontalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Process}"
+                                 FontSize="9"
+                                 HorizontalAlignment="Center"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+          <TextBlock Text="Scan a folder to map the trace links."
+                     IsVisible="{Binding !HasStations}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Selected process detail with the evidence drawer -->
+    <Border Grid.Row="2"
+            IsVisible="{Binding ShowDetail}"
+            Margin="0,10,0,0"
+            Background="{DynamicResource SurfaceAltBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="12,10">
+      <Grid ColumnDefinitions="1.1*,*">
+        <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,14,0">
+          <TextBlock Text="{Binding SelectedTitle}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SelectedSubtitle}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,6,0,0">
+            <TextBlock Text="Work products" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Grid.Column="1" Text="{Binding SelectedNodesText}" FontSize="11" TextWrapping="Wrap" Margin="10,0,0,0" />
+            <TextBlock Grid.Row="1" Text="Evidence" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedEvidenceText}" FontSize="11" TextWrapping="Wrap" Margin="10,3,0,0" />
+            <TextBlock Grid.Row="2" Text="Shared" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedSharedText}" FontSize="11" Margin="10,3,0,0" />
+            <TextBlock Grid.Row="3" Text="Findings" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" Margin="0,3,0,0" />
+            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedFindingsText}" FontSize="11" TextWrapping="Wrap" Margin="10,3,0,0" />
+          </Grid>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Spacing="5">
+          <TextBlock Text="No evidence package covers this process."
+                     FontSize="11"
+                     IsVisible="{Binding !HasSelectedEvidence}"
+                     Foreground="{DynamicResource WarningBrush}"
+                     TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding SelectedEvidence}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:VModelEvidenceViewModel">
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="8,6"
+                        Margin="0,0,0,5">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{Binding PackageId}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Subtitle}"
+                               FontSize="10"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding BaselineHashText}"
+                               FontSize="10"
+                               FontFamily="Consolas, Menlo, monospace"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="{Binding FileText}"
+                               FontSize="9"
+                               FontFamily="Consolas, Menlo, monospace"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

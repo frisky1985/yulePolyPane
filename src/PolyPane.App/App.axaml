@@ -24,6 +24,8 @@
       <Color x:Key="InactiveSelectionColor">#3B3B3B</Color>
       <Color x:Key="FolderColor">#D8A128</Color>
       <Color x:Key="ErrorColor">#FF99A4</Color>
+      <Color x:Key="SuccessColor">#6ED58A</Color>
+      <Color x:Key="WarningColor">#F0B45C</Color>
       <SolidColorBrush x:Key="WindowBackgroundBrush" Color="{StaticResource WindowBackgroundColor}" />
       <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
       <SolidColorBrush x:Key="SurfaceAltBrush" Color="{StaticResource SurfaceAltColor}" />
@@ -41,6 +43,8 @@
       <SolidColorBrush x:Key="InactiveSelectionBrush" Color="{StaticResource InactiveSelectionColor}" />
       <SolidColorBrush x:Key="FolderBrush" Color="{StaticResource FolderColor}" />
       <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource ErrorColor}" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+      <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <Color x:Key="WindowBackgroundColor">#F3F3F3</Color>
@@ -60,6 +64,8 @@
       <Color x:Key="InactiveSelectionColor">#ECECEC</Color>
       <Color x:Key="FolderColor">#C58A1A</Color>
       <Color x:Key="ErrorColor">#C42B1C</Color>
+      <Color x:Key="SuccessColor">#2E7D32</Color>
+      <Color x:Key="WarningColor">#B26A00</Color>
       <SolidColorBrush x:Key="WindowBackgroundBrush" Color="{StaticResource WindowBackgroundColor}" />
       <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
       <SolidColorBrush x:Key="SurfaceAltBrush" Color="{StaticResource SurfaceAltColor}" />
@@ -77,6 +83,8 @@
       <SolidColorBrush x:Key="InactiveSelectionBrush" Color="{StaticResource InactiveSelectionColor}" />
       <SolidColorBrush x:Key="FolderBrush" Color="{StaticResource FolderColor}" />
       <SolidColorBrush x:Key="ErrorBrush" Color="{StaticResource ErrorColor}" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+      <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

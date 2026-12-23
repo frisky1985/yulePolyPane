@@ -160,6 +160,9 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
     protected override void ApplyAdditionalSettings(AppSettings settings)
     {
         IsProcessView = settings.ProcessView;
+        TraceExplorer.AssuranceView = Enum.TryParse<AssuranceViewMode>(settings.AssuranceView, ignoreCase: true, out var view)
+            ? view
+            : AssuranceViewMode.VModel;
         TwoPaneColumnRatio = NormalizePaneRatio(settings.TwoPaneColumnRatio);
         FourPaneColumnRatio = NormalizePaneRatio(settings.FourPaneColumnRatio);
         FourPaneRowRatio = NormalizePaneRatio(settings.FourPaneRowRatio);
@@ -168,6 +171,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
     protected override void CaptureAdditionalSettings(AppSettings settings)
     {
         settings.ProcessView = IsProcessView;
+        settings.AssuranceView = TraceExplorer.AssuranceView.ToString();
         settings.TwoPaneColumnRatio = NormalizePaneRatio(TwoPaneColumnRatio);
         settings.FourPaneColumnRatio = NormalizePaneRatio(FourPaneColumnRatio);
         settings.FourPaneRowRatio = NormalizePaneRatio(FourPaneRowRatio);

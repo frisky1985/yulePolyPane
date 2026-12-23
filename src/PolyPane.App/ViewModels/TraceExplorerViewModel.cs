@@ -22,6 +22,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private TraceGraph _graph = TraceGraph.Empty;
     private TraceAssuranceReport _assurance = TraceAssurance.Assess(TraceGraph.Empty);
     private TraceBaseline? _baseline;
+    private IReadOnlyList<TraceEvidenceCatalogEntry> _evidenceEntries = [];
     private IReadOnlyList<SupDocument> _documents = [];
     private string _scannedRoot = string.Empty;
     private string _lastSavedRevision = string.Empty;
@@ -134,6 +135,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private string _evidenceStatusText = string.Empty;
 
+    private AssuranceViewMode _assuranceView = AssuranceViewMode.VModel;
+
     public TraceExplorerViewModel(
         Func<string> getActivePath,
         Func<string, Task> openSource,
@@ -142,6 +145,57 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _getActivePath = getActivePath;
         _openSource = openSource;
         _reportStatus = reportStatus;
+        VModel = new VModelViewModel(SelectProcess);
+    }
+
+    public VModelViewModel VModel { get; }
+
+    /// <summary>
+    /// The selected Process Assurance view. Grid keeps the original four-column
+    /// assessment grid; the other modes are rendered by <see cref="Views.VModelView"/>.
+    /// </summary>
+    public AssuranceViewMode AssuranceView
+    {
+        get => _assuranceView;
+        set
+        {
+            if (!SetProperty(ref _assuranceView, value))
+            {
+                return;
+            }
+
+            VModel.SetMode(value);
+            OnPropertyChanged(nameof(ShowAssessmentViews));
+            OnPropertyChanged(nameof(ShowAssessmentGrid));
+            OnPropertyChanged(nameof(IsVModelSelected));
+            OnPropertyChanged(nameof(IsMatrixSelected));
+            OnPropertyChanged(nameof(IsDrillSelected));
+            OnPropertyChanged(nameof(IsLinkSelected));
+            OnPropertyChanged(nameof(IsGridSelected));
+        }
+    }
+
+    public bool ShowAssessmentViews => AssuranceView != AssuranceViewMode.Grid;
+
+    public bool ShowAssessmentGrid => AssuranceView == AssuranceViewMode.Grid;
+
+    public bool IsVModelSelected => AssuranceView == AssuranceViewMode.VModel;
+
+    public bool IsMatrixSelected => AssuranceView == AssuranceViewMode.Matrix;
+
+    public bool IsDrillSelected => AssuranceView == AssuranceViewMode.Drill;
+
+    public bool IsLinkSelected => AssuranceView == AssuranceViewMode.Link;
+
+    public bool IsGridSelected => AssuranceView == AssuranceViewMode.Grid;
+
+    [RelayCommand]
+    private void SetAssuranceView(string? mode)
+    {
+        if (Enum.TryParse<AssuranceViewMode>(mode, ignoreCase: true, out var parsed))
+        {
+            AssuranceView = parsed;
+        }
     }
 
     public ObservableCollection<ProcessGroupViewModel> Groups { get; } = [];
@@ -196,6 +250,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             }
 
             _scannedRoot = scan.RootPath;
+            _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(scan.RootPath, cancellation.Token);
             ApplyGraph(graph);
             _lastScanRevision = scan.Revision;
             RevisionText = $"Revision {TraceNodeViewModel.ShortRevision(scan.Revision)}";
@@ -354,6 +409,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             _baseline = result.Baseline;
             UpdateBaselineSummary();
             UpdateConfigurationSummary();
+            RefreshAssurance(_graph);
             BaselineStatusText = $"Frozen {_baseline!.BaselineId}.";
             _reportStatus($"Baseline frozen. {BaselineStatusText}");
             ShowImpactCommand.NotifyCanExecuteChanged();
@@ -411,6 +467,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 _baseline,
                 DateTimeOffset.Now,
                 _documents);
+            _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(_scannedRoot);
+            RefreshAssurance(_graph);
             var verification = await TraceEvidenceStore.VerifyAsync(package.DirectoryPath);
             EvidenceTitle = package.Manifest.PackageId;
             EvidenceStatusText = verification.IsValid
@@ -548,6 +606,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasImpacts = false;
         ShowImpactCommand.NotifyCanExecuteChanged();
         UpdateConfigurationSummary();
+        RefreshAssurance(_graph);
     }
 
     private void UpdateBaselineSummary()
@@ -754,6 +813,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         HasAssessments = Assessments.Count > 0;
         AssuranceSummary = _assurance.Summary;
+        VModel.Update(_assurance, graph, _evidenceEntries, _baseline, _documents);
         FreezeBaselineCommand.NotifyCanExecuteChanged();
         ShowImpactCommand.NotifyCanExecuteChanged();
         BuildEvidencePackageCommand.NotifyCanExecuteChanged();
@@ -771,8 +831,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasDiagnostics = Diagnostics.Count > 0;
     }
 
-    private void SelectNode(TraceNodeViewModel? node)
+    private void SelectProcess(string process)
     {
+        var group = Groups.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, process, StringComparison.OrdinalIgnoreCase));
+        var node = group?.Nodes.FirstOrDefault();
+        if (node is not null)
+        {
+            SelectNode(node);
+        }
+    }
+
+    private void SelectNode(TraceNodeViewModel? node)    {
         if (node is null)
         {
             if (_selectedNode is not null)

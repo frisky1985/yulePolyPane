@@ -1,0 +1,1104 @@
+using System.Collections.ObjectModel;
+using Avalonia;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PolyPane.Core.Traceability;
+
+namespace PolyPane.App.ViewModels;
+
+public enum AssuranceViewMode
+{
+    VModel,
+    Matrix,
+    Drill,
+    Link,
+    Grid
+}
+
+public enum VModelStationState
+{
+    Ready,
+    Attention,
+    Blocked,
+    NoEvidence
+}
+
+/// <summary>
+/// Projects the assurance report, sealed evidence packages, baseline and trace
+/// graph onto the five Process Assurance views. Scanning stays in
+/// <see cref="TraceExplorerViewModel"/>; this type only maps data to view models.
+/// </summary>
+public sealed partial class VModelViewModel : ObservableObject
+{
+    public const double CanvasHeight = 440;
+    public const double LinkCanvasHeight = 420;
+
+    private readonly Action<string> _selectProcess;
+    private VModelLayoutResult _layout = VModelLayout.Build(1100, CanvasHeight);
+    private IReadOnlyList<VModelEvidenceSummary> _packages = [];
+    private IReadOnlyList<TraceEvidenceCatalogEntry> _catalog = [];
+    private TraceGraph _graph = TraceGraph.Empty;
+    private TraceAssuranceReport _report = TraceAssurance.Assess(TraceGraph.Empty);
+    private TraceBaseline? _baseline;
+    private AssuranceViewMode _mode = AssuranceViewMode.VModel;
+    private string? _selectedPackageId;
+    private double _viewportWidth;
+    private VModelStationViewModel? _selectedStation;
+    private string _summaryText = "No assessment yet.";
+    private string _documentsText = string.Empty;
+    private string _coverageHint = string.Empty;
+    private bool _useGridFallback;
+    private Geometry _spineGeometry = new StreamGeometry();
+    private Geometry _stemGeometry = new StreamGeometry();
+    private Geometry _pairsGeometry = new StreamGeometry();
+    private Geometry _hotPairGeometry = new StreamGeometry();
+    private Geometry _linkSolidGeometry = new StreamGeometry();
+    private Geometry _linkDashedGeometry = new StreamGeometry();
+    private Geometry _linkDottedGeometry = new StreamGeometry();
+    private Geometry _linkHotGeometry = new StreamGeometry();
+    private VModelLinkMap _linkMap = new([], [], 0, 0);
+
+    public VModelViewModel(Action<string> selectProcess)
+    {
+        _selectProcess = selectProcess;
+    }
+
+    public ObservableCollection<VModelStationViewModel> Stations { get; } = [];
+    public ObservableCollection<VModelCoverageOptionViewModel> CoverageOptions { get; } = [];
+    public ObservableCollection<VModelMatrixColumnViewModel> MatrixColumns { get; } = [];
+    public ObservableCollection<VModelMatrixRowViewModel> MatrixRows { get; } = [];
+    public ObservableCollection<VModelDrillRowViewModel> DrillRows { get; } = [];
+    public ObservableCollection<VModelLinkNodeViewModel> LinkNodes { get; } = [];
+
+    public string SummaryText
+    {
+        get => _summaryText;
+        private set => SetProperty(ref _summaryText, value);
+    }
+
+    public string DocumentsText
+    {
+        get => _documentsText;
+        private set => SetProperty(ref _documentsText, value);
+    }
+
+    public string CoverageHint
+    {
+        get => _coverageHint;
+        private set => SetProperty(ref _coverageHint, value);
+    }
+
+    public bool HasCoverageHint => CoverageHint.Length > 0;
+
+    public bool UseGridFallback
+    {
+        get => _useGridFallback;
+        private set
+        {
+            if (!SetProperty(ref _useGridFallback, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(ShowVCanvas));
+            OnPropertyChanged(nameof(ShowFallbackNotice));
+        }
+    }
+
+    public Geometry SpineGeometry
+    {
+        get => _spineGeometry;
+        private set => SetProperty(ref _spineGeometry, value);
+    }
+
+    public Geometry StemGeometry
+    {
+        get => _stemGeometry;
+        private set => SetProperty(ref _stemGeometry, value);
+    }
+
+    public Geometry PairsGeometry
+    {
+        get => _pairsGeometry;
+        private set => SetProperty(ref _pairsGeometry, value);
+    }
+
+    public Geometry HotPairGeometry
+    {
+        get => _hotPairGeometry;
+        private set => SetProperty(ref _hotPairGeometry, value);
+    }
+
+    public Geometry LinkSolidGeometry
+    {
+        get => _linkSolidGeometry;
+        private set => SetProperty(ref _linkSolidGeometry, value);
+    }
+
+    public Geometry LinkDashedGeometry
+    {
+        get => _linkDashedGeometry;
+        private set => SetProperty(ref _linkDashedGeometry, value);
+    }
+
+    public Geometry LinkDottedGeometry
+    {
+        get => _linkDottedGeometry;
+        private set => SetProperty(ref _linkDottedGeometry, value);
+    }
+
+    public Geometry LinkHotGeometry
+    {
+        get => _linkHotGeometry;
+        private set => SetProperty(ref _linkHotGeometry, value);
+    }
+
+    public VModelStationViewModel? SelectedStation
+    {
+        get => _selectedStation;
+        private set
+        {
+            if (!SetProperty(ref _selectedStation, value))
+            {
+                return;
+            }
+
+            RefreshSelectionDetail();
+            OnPropertyChanged(nameof(HasSelectedStation));
+        }
+    }
+
+    public bool HasSelectedStation => SelectedStation is not null;
+
+    public ObservableCollection<VModelEvidenceViewModel> SelectedEvidence { get; } = [];
+
+    public string SelectedTitle => SelectedStation is null
+        ? "No process selected"
+        : $"{SelectedStation.Process} · {SelectedStation.Title}";
+
+    public string SelectedSubtitle => SelectedStation?.DetailSubtitle ?? string.Empty;
+
+    public string SelectedNodesText => SelectedStation?.NodesText ?? "—";
+
+    public string SelectedEvidenceText => SelectedStation?.EvidenceText ?? "—";
+
+    public string SelectedSharedText => SelectedStation is { HasShared: true }
+        ? $"shared ×{SelectedStation.SharedCount}"
+        : "—";
+
+    public string SelectedFindingsText => SelectedStation?.FindingsText ?? "—";
+
+    public bool HasSelectedEvidence => SelectedEvidence.Count > 0;
+
+    private void RefreshSelectionDetail()
+    {
+        SelectedEvidence.Clear();
+        if (SelectedStation is not null)
+        {
+            foreach (var detail in SelectedStation.EvidenceDetails)
+            {
+                SelectedEvidence.Add(detail);
+            }
+        }
+
+        OnPropertyChanged(nameof(SelectedTitle));
+        OnPropertyChanged(nameof(SelectedSubtitle));
+        OnPropertyChanged(nameof(SelectedNodesText));
+        OnPropertyChanged(nameof(SelectedEvidenceText));
+        OnPropertyChanged(nameof(SelectedSharedText));
+        OnPropertyChanged(nameof(SelectedFindingsText));
+        OnPropertyChanged(nameof(HasSelectedEvidence));
+        OnPropertyChanged(nameof(ShowDetail));
+    }
+
+    public bool HasStations => Stations.Count > 0;
+
+    public bool HasPackages => _packages.Count > 0;
+
+    private bool _showOnlyIssues;
+
+    public bool ShowOnlyIssues
+    {
+        get => _showOnlyIssues;
+        set
+        {
+            if (SetProperty(ref _showOnlyIssues, value))
+            {
+                ApplyIssuesFilter();
+            }
+        }
+    }
+
+    public AssuranceViewMode Mode => _mode;
+
+    public bool IsVModelMode => Mode == AssuranceViewMode.VModel;
+
+    public bool IsMatrixMode => Mode == AssuranceViewMode.Matrix;
+
+    public bool IsDrillMode => Mode == AssuranceViewMode.Drill;
+
+    public bool IsLinkMode => Mode == AssuranceViewMode.Link;
+
+    public bool IsGridMode => Mode == AssuranceViewMode.Grid;
+
+    public bool ShowVCanvas => IsVModelMode && !UseGridFallback;
+
+    public bool ShowFallbackNotice => IsVModelMode && UseGridFallback;
+
+    public bool ShowDetail => HasSelectedStation && !IsGridMode;
+
+    public void SetMode(AssuranceViewMode mode)
+    {
+        if (_mode == mode)
+        {
+            return;
+        }
+
+        _mode = mode;
+        OnPropertyChanged(nameof(Mode));
+        OnPropertyChanged(nameof(IsVModelMode));
+        OnPropertyChanged(nameof(IsMatrixMode));
+        OnPropertyChanged(nameof(IsDrillMode));
+        OnPropertyChanged(nameof(IsLinkMode));
+        OnPropertyChanged(nameof(IsGridMode));
+        OnPropertyChanged(nameof(ShowVCanvas));
+        OnPropertyChanged(nameof(ShowFallbackNotice));
+        OnPropertyChanged(nameof(ShowDetail));
+    }
+
+    public void Update(
+        TraceAssuranceReport report,
+        TraceGraph graph,
+        IReadOnlyList<TraceEvidenceCatalogEntry> catalog,
+        TraceBaseline? baseline,
+        IReadOnlyList<SupDocument> documents)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(graph);
+
+        _report = report;
+        _graph = graph;
+        _baseline = baseline;
+        _catalog = catalog ?? [];
+        _packages = [.. _catalog.Select(VModelEvidenceSummary.FromCatalogEntry)];
+        var evidenceMap = VModelEvidenceMap.Build(_packages);
+        var assessments = report.Processes.ToDictionary(process => process.Process, StringComparer.Ordinal);
+
+        var previousSelection = SelectedStation?.Process;
+        Stations.Clear();
+        foreach (var station in VModelStations.All)
+        {
+            assessments.TryGetValue(station.Process, out var assessment);
+            var evidence = evidenceMap[station.Process];
+            var stationViewModel = new VModelStationViewModel(
+                station,
+                assessment,
+                evidence,
+                BuildEvidenceDetails(evidence),
+                BuildDrillNodes(station.Process),
+                SelectStation);
+            Stations.Add(stationViewModel);
+        }
+
+        BuildCoverageOptions();
+        BuildMatrix();
+        BuildDrill(assessments);
+        BuildLinkMap();
+        ApplyLayout(_viewportWidth <= 0 ? 1100 : _viewportWidth);
+        ApplyCoverage();
+        ApplyIssuesFilter();
+
+        var ready = Stations.Count(station => station.State == VModelStationState.Ready);
+        var noEvidence = Stations.Count(station => station.State == VModelStationState.NoEvidence);
+        var gaps = report.GapCount;
+        var baselineText = _baseline?.BaselineId ??
+                           _packages.Select(package => package.BaselineId)
+                               .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ??
+                           "no baseline";
+        SummaryText = $"{ready}/{Stations.Count} ready · {gaps} gaps · {noEvidence} no evidence · {baselineText}";
+        DocumentsText = documents.Count == 0
+            ? "documents 0/0 approved"
+            : $"documents {documents.Count(document => document.IsApproved)}/{documents.Count} approved";
+
+        OnPropertyChanged(nameof(HasStations));
+        OnPropertyChanged(nameof(HasPackages));
+
+        SelectedStation = Stations.FirstOrDefault(station => station.Process == previousSelection) ??
+                          Stations.FirstOrDefault(station => station.State != VModelStationState.Ready) ??
+                          Stations.FirstOrDefault();
+        if (SelectedStation is not null)
+        {
+            SelectedStation.IsSelected = true;
+        }
+
+        ApplyIssuesFilter();
+    }
+
+    /// <summary>
+    /// Called from the view whenever the canvas width changes. The V shape needs
+    /// roughly 900 px; narrower panels fall back to the matrix.
+    /// </summary>
+    public void SetViewport(double width)
+    {
+        if (double.IsNaN(width) || double.IsInfinity(width) || width <= 0)
+        {
+            return;
+        }
+
+        _viewportWidth = width;
+        ApplyLayout(width);
+
+        ApplyLinkLayout(VModelLinkLayout.Build(
+            _graph,
+            Math.Max(width, VModelLinkLayout.MinimumWidth),
+            LinkCanvasHeight));
+    }
+
+    public void HoverStation(string? process)
+    {
+        foreach (var station in Stations)
+        {
+            var counterpart = station.Process == process ? station.PairProcess : null;
+            station.IsHot = process is not null &&
+                            (station.Process == process || station.Process == counterpart);
+        }
+
+        var pair = VModelStations.Pairs.FirstOrDefault(candidate =>
+            process is not null &&
+            (candidate.Process == process || candidate.Counterpart == process));
+        HotPairGeometry = process is null ||
+                          pair.Process is null ||
+                          !_layout.Anchors.TryGetValue(pair.Process, out var from) ||
+                          !_layout.Anchors.TryGetValue(pair.Counterpart, out var to)
+            ? new StreamGeometry()
+            : CreateLines([(from, to)]);
+    }
+
+    public void HoverLinkNode(string? id)
+    {
+        if (id is null)
+        {
+            LinkHotGeometry = new StreamGeometry();
+        }
+        else
+        {
+            var byId = _linkMap.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+            var hot = _linkMap.Edges
+                .Where(edge => edge.From == id || edge.To == id)
+                .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
+                .Select(edge => (byId[edge.From], byId[edge.To]))
+                .ToList();
+            LinkHotGeometry = CreateEdges(hot);
+        }
+
+        foreach (var node in LinkNodes)
+        {
+            node.IsHot = node.Id == id;
+        }
+    }
+
+    [RelayCommand]
+    private void SelectStation(VModelStationViewModel station)
+    {
+        if (station is null || SelectedStation == station)
+        {
+            return;
+        }
+
+        if (SelectedStation is not null)
+        {
+            SelectedStation.IsSelected = false;
+        }
+
+        SelectedStation = station;
+        station.IsSelected = true;
+        OnPropertyChanged(nameof(ShowDetail));
+        _selectProcess(station.Process);
+    }
+
+    [RelayCommand]
+    private void SelectCoverage(VModelCoverageOptionViewModel option)
+    {
+        _selectedPackageId = option.PackageId;
+        foreach (var candidate in CoverageOptions)
+        {
+            candidate.IsActive = ReferenceEquals(candidate, option);
+        }
+
+        ApplyCoverage();
+        CoverageHint = _selectedPackageId is null
+            ? string.Empty
+            : Stations.Any(station => station.IsCovered)
+                ? string.Empty
+                : "This package does not cover any V process.";
+        OnPropertyChanged(nameof(HasCoverageHint));
+    }
+
+    [RelayCommand]
+    private void ExpandAll()
+    {
+        var expand = DrillRows.Any(row => !row.IsOpen);
+        foreach (var row in DrillRows)
+        {
+            row.IsOpen = expand;
+        }
+    }
+
+    public void ApplyIssuesFilter()
+    {
+        var onlyIssues = ShowOnlyIssues;
+        foreach (var station in Stations)
+        {
+            station.IsDimmed = station.IsDimmedByCoverage ||
+                               (onlyIssues && station.State == VModelStationState.Ready);
+        }
+    }
+
+    private void ApplyLayout(double width)
+    {
+        _layout = VModelLayout.Build(width, CanvasHeight);
+        UseGridFallback = _layout.UseGridFallback;
+        if (_layout.UseGridFallback)
+        {
+            SpineGeometry = new StreamGeometry();
+            StemGeometry = new StreamGeometry();
+            return;
+        }
+
+        foreach (var station in Stations)
+        {
+            if (_layout.Cards.TryGetValue(station.Process, out var card))
+            {
+                station.X = card.X;
+                station.Y = card.Y;
+            }
+        }
+
+        SpineGeometry = CreatePolyline(_layout.Spine);
+        StemGeometry = CreateLine(_layout.Stem.From, _layout.Stem.To);
+        PairsGeometry = CreateLines(_layout.PairWires
+            .Select(wire => (wire.From, wire.To)));
+        HotPairGeometry = new StreamGeometry();
+    }
+
+    private void BuildCoverageOptions()
+    {
+        CoverageOptions.Clear();
+        CoverageOptions.Add(new VModelCoverageOptionViewModel(null, "All evidence", SelectCoverage) { IsActive = true });
+        foreach (var package in _packages)
+        {
+            CoverageOptions.Add(new VModelCoverageOptionViewModel(
+                package.PackageId,
+                ShortPackageId(package.PackageId),
+                SelectCoverage));
+        }
+
+        _selectedPackageId = null;
+        CoverageHint = string.Empty;
+        OnPropertyChanged(nameof(HasCoverageHint));
+    }
+
+    private void ApplyCoverage()
+    {
+        foreach (var station in Stations)
+        {
+            station.IsCovered = _selectedPackageId is not null && station.PackageIds.Contains(_selectedPackageId, StringComparer.Ordinal);
+            station.IsDimmedByCoverage = _selectedPackageId is not null && !station.IsCovered;
+        }
+
+        ApplyIssuesFilter();
+    }
+
+    private void BuildMatrix()
+    {
+        MatrixColumns.Clear();
+        MatrixRows.Clear();
+        foreach (var package in _packages)
+        {
+            MatrixColumns.Add(new VModelMatrixColumnViewModel(
+                package.PackageId,
+                ShortPackageId(package.PackageId),
+                SelectCoverageByPackage));
+        }
+
+        foreach (var row in VModelMatrix.Build(_report.Processes, _packages))
+        {
+            MatrixRows.Add(new VModelMatrixRowViewModel(
+                row,
+                SelectStationByProcess,
+                SelectCoverageByPackage));
+        }
+    }
+
+    private void BuildDrill(IReadOnlyDictionary<string, TraceProcessAssessment> assessments)
+    {
+        DrillRows.Clear();
+        foreach (var station in Stations)
+        {
+            assessments.TryGetValue(station.Process, out var assessment);
+            var row = new VModelDrillRowViewModel(station, assessment);
+            row.IsOpen = row.State != VModelStationState.Ready;
+            DrillRows.Add(row);
+        }
+    }
+
+    private void BuildLinkMap()
+    {
+        LinkNodes.Clear();
+        ApplyLinkLayout(VModelLinkLayout.Build(
+            _graph,
+            Math.Max(_viewportWidth <= 0 ? 900 : _viewportWidth, VModelLinkLayout.MinimumWidth),
+            LinkCanvasHeight));
+    }
+
+    private void ApplyLinkLayout(VModelLinkMap map)
+    {
+        _linkMap = map;
+        var stateByProcess = Stations.ToDictionary(station => station.Process, station => station.State, StringComparer.Ordinal);
+        LinkNodes.Clear();
+        foreach (var node in map.Nodes)
+        {
+            var state = stateByProcess.TryGetValue(node.Process, out var value)
+                ? value
+                : VModelStationState.NoEvidence;
+            LinkNodes.Add(new VModelLinkNodeViewModel(node, state, SelectStationByProcess));
+        }
+
+        var byId = map.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+        LinkSolidGeometry = CreateEdges(map.Edges
+            .Where(edge => edge.Kind is not (TraceRelationKind.VerifiedBy or TraceRelationKind.Refines))
+            .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
+            .Select(edge => (byId[edge.From], byId[edge.To])));
+        LinkDashedGeometry = CreateEdges(map.Edges
+            .Where(edge => edge.Kind == TraceRelationKind.VerifiedBy)
+            .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
+            .Select(edge => (byId[edge.From], byId[edge.To])));
+        LinkDottedGeometry = CreateEdges(map.Edges
+            .Where(edge => edge.Kind == TraceRelationKind.Refines)
+            .Where(edge => byId.ContainsKey(edge.From) && byId.ContainsKey(edge.To))
+            .Select(edge => (byId[edge.From], byId[edge.To])));
+        LinkHotGeometry = new StreamGeometry();
+    }
+
+    private IReadOnlyList<VModelEvidenceViewModel> BuildEvidenceDetails(VModelStationEvidence evidence)
+    {
+        var details = new List<VModelEvidenceViewModel>();
+        foreach (var packageId in evidence.PackageIds)
+        {
+            var entry = _catalog.FirstOrDefault(candidate =>
+                string.Equals(candidate.Package.Manifest.PackageId, packageId, StringComparison.Ordinal));
+            if (entry is null)
+            {
+                continue;
+            }
+
+            var summary = _packages.First(package =>
+                string.Equals(package.PackageId, packageId, StringComparison.Ordinal));
+            details.Add(new VModelEvidenceViewModel(summary, entry.Processes.Count));
+        }
+
+        return details;
+    }
+
+    private IReadOnlyList<VModelDrillNodeViewModel> BuildDrillNodes(string process) =>
+        [.. _graph.Nodes
+            .Where(node => TraceProcessRules.EffectiveProcesses(node)
+                .Contains(process, StringComparer.Ordinal))
+            .OrderBy(node => node.Kind)
+            .ThenBy(node => node.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(node => new VModelDrillNodeViewModel(node))];
+
+    private void SelectStationByProcess(string process)
+    {
+        var station = Stations.FirstOrDefault(candidate => candidate.Process == process);
+        if (station is not null)
+        {
+            SelectStation(station);
+        }
+        else
+        {
+            _selectProcess(process);
+        }
+    }
+
+    private void SelectCoverageByPackage(string packageId)
+    {
+        var option = CoverageOptions.FirstOrDefault(candidate =>
+            string.Equals(candidate.PackageId, packageId, StringComparison.Ordinal));
+        if (option is not null)
+        {
+            SelectCoverage(option);
+        }
+    }
+
+    private static Geometry CreatePolyline(IReadOnlyList<VModelPoint> points)
+    {
+        var geometry = new StreamGeometry();
+        if (points.Count == 0)
+        {
+            return geometry;
+        }
+
+        using var context = geometry.Open();
+        context.BeginFigure(new Point(points[0].X, points[0].Y), isFilled: false);
+        foreach (var point in points.Skip(1))
+        {
+            context.LineTo(new Point(point.X, point.Y));
+        }
+
+        context.EndFigure(isClosed: false);
+        return geometry;
+    }
+
+    internal static Geometry CreateLine(VModelPoint from, VModelPoint to) =>
+        CreatePolyline([from, to]);
+
+    private static Geometry CreateLines(IEnumerable<(VModelPoint From, VModelPoint To)> lines)
+    {
+        var geometry = new StreamGeometry();
+        using var context = geometry.Open();
+        foreach (var (from, to) in lines)
+        {
+            context.BeginFigure(new Point(from.X, from.Y), isFilled: false);
+            context.LineTo(new Point(to.X, to.Y));
+            context.EndFigure(isClosed: false);
+        }
+
+        return geometry;
+    }
+
+    private static Geometry CreateEdges(IEnumerable<(VModelLinkNode From, VModelLinkNode To)> edges)
+    {
+        var geometry = new StreamGeometry();
+        using var context = geometry.Open();
+        foreach (var (from, to) in edges)
+        {
+            var distance = Math.Max(30, Math.Abs(to.X - from.X) * 0.45);
+            context.BeginFigure(new Point(from.X, from.Y), isFilled: false);
+            context.CubicBezierTo(
+                new Point(from.X + distance, from.Y),
+                new Point(to.X - distance, to.Y),
+                new Point(to.X, to.Y));
+            context.EndFigure(isClosed: false);
+        }
+
+        return geometry;
+    }
+
+    private static string ShortPackageId(string packageId)
+    {
+        var value = packageId.StartsWith("EP-", StringComparison.Ordinal) ? packageId[3..] : packageId;
+        return value.Length <= 16 ? value : value[..16] + "…";
+    }
+}
+
+public sealed partial class VModelStationViewModel : ObservableObject
+{
+    private bool _isSelected;
+    private bool _isHot;
+    private bool _isCovered;
+    private bool _isDimmed;
+    private bool _isDimmedByCoverage;
+    private double _x;
+    private double _y;
+
+    public VModelStationViewModel(
+        VModelStation station,
+        TraceProcessAssessment? assessment,
+        VModelStationEvidence evidence,
+        IReadOnlyList<VModelEvidenceViewModel> evidenceDetails,
+        IReadOnlyList<VModelDrillNodeViewModel> nodes,
+        Action<VModelStationViewModel> select)
+    {
+        Process = station.Process;
+        Title = station.Title;
+        Arm = station.Arm;
+        PairProcess = station.CounterpartProcess;
+        PairText = PairProcess is null ? "no counterpart" : $"verified by {PairProcess}";
+        NodeCount = assessment?.NodeCount ?? 0;
+        GapCount = assessment?.GapCount ?? 0;
+        SuspectCount = assessment?.SuspectCount ?? 0;
+        ErrorCount = assessment?.ErrorCount ?? 0;
+        HasEvidence = evidence.HasEvidence;
+        PackageIds = evidence.PackageIds;
+        SharedCount = evidence.SharedCount;
+        BaselineBadge = ShortBaseline(evidence.BaselineId);
+        EvidenceDetails = evidenceDetails;
+        Nodes = nodes;
+        Findings = assessment?.Findings ?? [];
+        State = !evidence.HasEvidence
+            ? VModelStationState.NoEvidence
+            : assessment?.Status switch
+            {
+                TraceAssessmentStatus.Blocked => VModelStationState.Blocked,
+                TraceAssessmentStatus.InProgress => VModelStationState.Attention,
+                TraceAssessmentStatus.Ready => VModelStationState.Ready,
+                _ => VModelStationState.NoEvidence
+            };
+        SelectCommand = new RelayCommand(() => select(this));
+    }
+
+    public string Process { get; }
+    public string Title { get; }
+    public VModelArm Arm { get; }
+    public string? PairProcess { get; }
+    public string PairText { get; }
+    public int NodeCount { get; }
+    public int GapCount { get; }
+    public int SuspectCount { get; }
+    public int ErrorCount { get; }
+    public bool HasEvidence { get; }
+    public IReadOnlyList<string> PackageIds { get; }
+    public int SharedCount { get; }
+    public string BaselineBadge { get; }
+    public bool HasBaseline => BaselineBadge.Length > 0;
+    public IReadOnlyList<VModelEvidenceViewModel> EvidenceDetails { get; }
+    public IReadOnlyList<VModelDrillNodeViewModel> Nodes { get; }
+    public IReadOnlyList<TraceDiagnostic> Findings { get; }
+    public VModelStationState State { get; }
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsReady => State == VModelStationState.Ready;
+    public bool IsAttention => State == VModelStationState.Attention;
+    public bool IsBlocked => State == VModelStationState.Blocked;
+    public bool IsNoEvidence => State == VModelStationState.NoEvidence;
+    public string StatusText => State switch
+    {
+        VModelStationState.Ready => "Ready",
+        VModelStationState.Attention => "Attention",
+        VModelStationState.Blocked => "Blocked",
+        _ => "No evidence"
+    };
+
+    public string ItemText => $"{NodeCount} item(s)";
+    public bool HasGaps => GapCount > 0;
+    public string GapText => GapCount > 0 ? $"gap {GapCount}" : string.Empty;
+    public bool HasShared => SharedCount > 0;
+    public string SharedText => SharedCount > 0 ? $"shared ×{SharedCount}" : string.Empty;
+    public string EvidenceChip => HasEvidence
+        ? $"{ShortId(PackageIds[0])}{(PackageIds.Count > 1 ? $" +{PackageIds.Count - 1}" : string.Empty)} · {EvidenceDetails.FirstOrDefault()?.FileCountText ?? "0 file(s)"}"
+        : "no evidence";
+    public string EvidenceTip => HasEvidence
+        ? string.Join(
+            Environment.NewLine,
+            EvidenceDetails.Select(detail => $"{detail.PackageId} · {detail.BaselineText} · {detail.StatusText}"))
+        : "No assessment evidence package covers this process.";
+    public string SummaryLine => $"{Process} · {Title} · {ItemText}";
+    public string DetailSubtitle =>
+        $"{ItemText}{GapTextSuffix} · pair {PairProcess ?? "—"} · {StatusText}";
+    public string NodesText => Nodes.Count == 0
+        ? "—"
+        : string.Join(" / ", Nodes.Select(node => $"{node.Id} · {node.KindText}"));
+    public string EvidenceText => PackageIds.Count == 0 ? "—" : string.Join(", ", PackageIds);
+    public string FindingsText => Findings.Count == 0
+        ? "None"
+        : string.Join(" / ", Findings.Select(finding => $"{finding.Code} · {finding.NodeId}"));
+
+    public double X
+    {
+        get => _x;
+        set => SetProperty(ref _x, value);
+    }
+
+    public double Y
+    {
+        get => _y;
+        set => SetProperty(ref _y, value);
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+
+    public bool IsHot
+    {
+        get => _isHot;
+        set => SetProperty(ref _isHot, value);
+    }
+
+    public bool IsCovered
+    {
+        get => _isCovered;
+        set => SetProperty(ref _isCovered, value);
+    }
+
+    public bool IsDimmed
+    {
+        get => _isDimmed;
+        set => SetProperty(ref _isDimmed, value);
+    }
+
+    public bool IsDimmedByCoverage
+    {
+        get => _isDimmedByCoverage;
+        set => SetProperty(ref _isDimmedByCoverage, value);
+    }
+
+    private string GapTextSuffix => GapCount > 0 ? $" · {GapCount} gap(s)" : string.Empty;
+
+    private static string ShortBaseline(string? baselineId) =>
+        string.IsNullOrWhiteSpace(baselineId)
+            ? string.Empty
+            : baselineId.Length <= 16
+                ? baselineId
+                : $"BL-…{baselineId[^8..]}";
+
+    internal static string ShortId(string value)
+    {
+        var text = value.StartsWith("EP-", StringComparison.Ordinal) ? value[3..] : value;
+        return text.Length <= 16 ? text : text[..16] + "…";
+    }
+}
+
+public sealed partial class VModelCoverageOptionViewModel : ObservableObject
+{
+    private bool _isActive;
+
+    public VModelCoverageOptionViewModel(
+        string? packageId,
+        string label,
+        Action<VModelCoverageOptionViewModel> select)
+    {
+        PackageId = packageId;
+        Label = label;
+        SelectCommand = new RelayCommand(() => select(this));
+    }
+
+    public string? PackageId { get; }
+    public string Label { get; }
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsActive
+    {
+        get => _isActive;
+        set => SetProperty(ref _isActive, value);
+    }
+}
+
+public sealed class VModelMatrixColumnViewModel
+{
+    public VModelMatrixColumnViewModel(string packageId, string label, Action<string> select)
+    {
+        PackageId = packageId;
+        Label = label;
+        SelectCommand = new RelayCommand(() => select(packageId));
+    }
+
+    public string PackageId { get; }
+    public string Label { get; }
+    public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class VModelMatrixCellViewModel
+{
+    public VModelMatrixCellViewModel(VModelMatrixCell cell, Action<string> select)
+    {
+        IsCovered = cell.IsCovered;
+        Text = cell.IsCovered ? "✓" : "—";
+        SelectCommand = new RelayCommand(() => select(cell.PackageId));
+    }
+
+    public bool IsCovered { get; }
+    public string Text { get; }
+    public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class VModelMatrixRowViewModel
+{
+    public VModelMatrixRowViewModel(
+        VModelMatrixRow row,
+        Action<string> selectProcess,
+        Action<string> selectPackage)
+    {
+        Process = row.Process;
+        ProcessText = $"{row.Process} · {row.Title}";
+        var covered = row.Cells.Any(cell => cell.IsCovered);
+        Status = !covered
+            ? VModelStationState.NoEvidence
+            : row.Status switch
+            {
+                TraceAssessmentStatus.Ready => VModelStationState.Ready,
+                TraceAssessmentStatus.InProgress => VModelStationState.Attention,
+                TraceAssessmentStatus.Blocked => VModelStationState.Blocked,
+                _ => VModelStationState.NoEvidence
+            };
+        StatusText = Status switch
+        {
+            VModelStationState.Ready => "Ready",
+            VModelStationState.Attention => "Attention",
+            VModelStationState.Blocked => "Blocked",
+            _ => "No evidence"
+        };
+        NodeCount = row.NodeCount;
+        BaselineText = string.IsNullOrWhiteSpace(row.BaselineId)
+            ? "—"
+            : row.BaselineId.Length <= 16
+                ? row.BaselineId
+                : $"BL-…{row.BaselineId[^8..]}";
+        GapText = row.GapCount > 0 ? row.GapCount.ToString() : "—";
+        HasGaps = row.GapCount > 0;
+        Cells = [.. row.Cells.Select(cell => new VModelMatrixCellViewModel(cell, selectPackage))];
+        SelectCommand = new RelayCommand(() => selectProcess(row.Process));
+    }
+
+    public string Process { get; }
+    public string ProcessText { get; }
+    public VModelStationState Status { get; }
+    public string StatusText { get; }
+    public int NodeCount { get; }
+    public string NodeText => NodeCount.ToString();
+    public string BaselineText { get; }
+    public string GapText { get; }
+    public bool HasGaps { get; }
+    public bool IsReady => Status == VModelStationState.Ready;
+    public bool IsAttention => Status == VModelStationState.Attention;
+    public bool IsBlocked => Status == VModelStationState.Blocked;
+    public bool IsNoEvidence => Status == VModelStationState.NoEvidence;
+    public IReadOnlyList<VModelMatrixCellViewModel> Cells { get; }
+    public IRelayCommand SelectCommand { get; }
+}
+
+public sealed partial class VModelDrillRowViewModel : ObservableObject
+{
+    private bool _isOpen;
+
+    public VModelDrillRowViewModel(VModelStationViewModel station, TraceProcessAssessment? assessment)
+    {
+        Process = station.Process;
+        ProcessText = $"{station.Process} · {station.Title}";
+        ItemText = station.ItemText;
+        State = station.State;
+        StatusText = station.StatusText;
+        EvidenceText = station.EvidenceText;
+        HasEvidence = station.HasEvidence;
+        Nodes = station.Nodes;
+        Evidence = station.EvidenceDetails;
+        Findings = [.. station.Findings.Select(finding => new VModelFindingViewModel(
+            $"{finding.Code} · {finding.NodeId ?? "unassigned"} · {finding.Message}"))];
+        Reason = assessment?.Reason ?? "No assessment for this process.";
+        ToggleCommand = new RelayCommand(() => IsOpen = !IsOpen);
+    }
+
+    public string Process { get; }
+    public string ProcessText { get; }
+    public string ItemText { get; }
+    public VModelStationState State { get; }
+    public string StatusText { get; }
+    public string EvidenceText { get; }
+    public bool HasEvidence { get; }
+    public IReadOnlyList<VModelDrillNodeViewModel> Nodes { get; }
+    public IReadOnlyList<VModelEvidenceViewModel> Evidence { get; }
+    public IReadOnlyList<VModelFindingViewModel> Findings { get; }
+    public bool HasFindings => Findings.Count > 0;
+    public string Reason { get; }
+    public IRelayCommand ToggleCommand { get; }
+    public bool IsReady => State == VModelStationState.Ready;
+    public bool IsAttention => State == VModelStationState.Attention;
+    public bool IsBlocked => State == VModelStationState.Blocked;
+    public bool IsNoEvidence => State == VModelStationState.NoEvidence;
+
+    public bool IsOpen
+    {
+        get => _isOpen;
+        set => SetProperty(ref _isOpen, value);
+    }
+}
+
+public sealed class VModelDrillNodeViewModel
+{
+    public VModelDrillNodeViewModel(TraceNode node)
+    {
+        Id = node.Id;
+        KindText = TraceNodeViewModel.FormatKind(node.Kind);
+        Title = node.DisplayTitle;
+        RevisionText = $"rev {TraceNodeViewModel.ShortRevision(node.Revision)}";
+    }
+
+    public string Id { get; }
+    public string KindText { get; }
+    public string Title { get; }
+    public string RevisionText { get; }
+}
+
+public sealed class VModelFindingViewModel
+{
+    public VModelFindingViewModel(string text)
+    {
+        Text = text;
+    }
+
+    public string Text { get; }
+}
+
+public sealed class VModelEvidenceViewModel
+{
+    public VModelEvidenceViewModel(VModelEvidenceSummary summary, int processCount)
+    {
+        PackageId = summary.PackageId;
+        CreatedText = summary.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        RevisionText = $"rev {TraceNodeViewModel.ShortRevision(summary.SourceRevision)}";
+        BaselineText = summary.BaselineId ?? "no baseline";
+        BaselineHashText = string.IsNullOrWhiteSpace(summary.BaselineHash)
+            ? string.Empty
+            : $"hash {summary.BaselineHash[..Math.Min(8, summary.BaselineHash.Length)]}";
+        StatusText = summary.Status.ToString();
+        ProcessCountText = $"{processCount} process(es)";
+        FileText = summary.Files.Count == 0
+            ? $"{summary.FileCount} file(s)"
+            : string.Join(" · ", summary.Files.Select(file =>
+                $"{file.Name} {file.Sha256[..Math.Min(12, file.Sha256.Length)]}"));
+        FileCountText = $"{summary.FileCount} file(s)";
+        Subtitle = $"{CreatedText} · {RevisionText} · {BaselineText} · {StatusText}";
+    }
+
+    public string PackageId { get; }
+    public string CreatedText { get; }
+    public string RevisionText { get; }
+    public string BaselineText { get; }
+    public string BaselineHashText { get; }
+    public string StatusText { get; }
+    public string ProcessCountText { get; }
+    public string FileText { get; }
+    public string FileCountText { get; }
+    public string Subtitle { get; }
+}
+
+public sealed partial class VModelLinkNodeViewModel : ObservableObject
+{
+    private bool _isHot;
+
+    public VModelLinkNodeViewModel(
+        VModelLinkNode node,
+        VModelStationState state,
+        Action<string> selectProcess)
+    {
+        Id = node.Id;
+        KindText = TraceNodeViewModel.FormatKind(node.Kind);
+        Process = node.Process;
+        X = node.X - VModelLinkLayout.NodeWidth / 2;
+        Y = node.Y - VModelLinkLayout.NodeHeight / 2;
+        State = state;
+        SelectCommand = new RelayCommand(() => selectProcess(node.Process));
+    }
+
+    public string Id { get; }
+    public string KindText { get; }
+    public string Process { get; }
+    public double X { get; }
+    public double Y { get; }
+    public VModelStationState State { get; }
+    public bool IsReady => State == VModelStationState.Ready;
+    public bool IsAttention => State == VModelStationState.Attention;
+    public bool IsBlocked => State == VModelStationState.Blocked;
+    public bool IsNoEvidence => State == VModelStationState.NoEvidence;
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsHot
+    {
+        get => _isHot;
+        set => SetProperty(ref _isHot, value);
+    }
+}

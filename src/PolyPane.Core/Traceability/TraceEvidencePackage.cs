@@ -86,7 +86,7 @@ public sealed record TraceAssessmentDocument(
 /// </summary>
 public sealed class TraceEvidenceStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
+    internal static readonly JsonSerializerOptions SerializerOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
