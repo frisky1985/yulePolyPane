@@ -69,6 +69,16 @@
     <Style Selector="Button.doc-link:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
     </Style>
+    <Style Selector="Button.link-action">
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+    </Style>
     <Style Selector="Border.docline.focus">
       <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
     </Style>
@@ -202,22 +212,58 @@
 
             <StackPanel Spacing="3">
               <TextBlock Text="{Binding ReferencesHeader}" FontWeight="SemiBold" />
-              <ItemsControl ItemsSource="{Binding References}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TraceReferenceViewModel">
-                    <Button Classes="trace-link"
-                            Command="{Binding SelectCommand}"
-                            IsEnabled="{Binding IsNavigable}"
-                            ToolTip.Tip="{Binding SourceText}">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Direction}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
-                        <TextBlock Text="{Binding CounterpartId}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding Label}"
-                                   FontSize="12"
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasLinkTargets}" Margin="0,2,0,2">
+                <ComboBox Grid.Column="0"
+                          ItemsSource="{Binding LinkTargets}"
+                          SelectedItem="{Binding SelectedLinkTarget}"
+                          PlaceholderText="Link to item"
+                          FontSize="11"
+                          MinHeight="26"
+                          HorizontalAlignment="Stretch">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceNodeViewModel">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Id}" FontWeight="SemiBold" FontSize="11" />
+                        <TextBlock Text="{Binding Title}"
+                                   FontSize="11"
                                    Foreground="{DynamicResource MutedTextBrush}"
                                    TextTrimming="CharacterEllipsis" />
                       </StackPanel>
-                    </Button>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Grid.Column="1"
+                        Classes="link-action"
+                        Content="Add link"
+                        Margin="6,0,0,0"
+                        Command="{Binding AddLinkCommand}"
+                        ToolTip.Tip="Write a Related: [[ID]] line after this item's polypane block" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding References}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceReferenceViewModel">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <Button Grid.Column="0"
+                              Classes="trace-link"
+                              Command="{Binding SelectCommand}"
+                              IsEnabled="{Binding IsNavigable}"
+                              ToolTip.Tip="{Binding SourceText}">
+                        <StackPanel Spacing="1">
+                          <TextBlock Text="{Binding Direction}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Text="{Binding CounterpartId}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Label}"
+                                     FontSize="12"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </Button>
+                      <Button Grid.Column="1"
+                              Classes="link-action"
+                              Content="remove"
+                              Margin="4,0,0,0"
+                              Command="{Binding RemoveCommand}"
+                              ToolTip.Tip="Delete this [[ID]] reference from the Markdown" />
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -321,13 +367,28 @@
               <ItemsControl ItemsSource="{Binding Upstream}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:TraceLinkViewModel">
-                    <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding LinkText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
-                        <TextBlock Text="{Binding TargetId}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding TargetTitle}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                    <Grid ColumnDefinitions="*,Auto">
+                      <Button Grid.Column="0" Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
+                        <StackPanel Spacing="1">
+                          <TextBlock Text="{Binding LinkText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Text="{Binding TargetId}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding TargetTitle}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding StatusText}"
+                                     FontSize="10"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource ErrorBrush}"
+                                     IsVisible="{Binding NeedsDecision}" />
+                        </StackPanel>
+                      </Button>
+                      <StackPanel Grid.Column="1"
+                                  Spacing="2"
+                                  VerticalAlignment="Center"
+                                  Margin="4,0,0,0"
+                                  IsVisible="{Binding NeedsDecision}">
+                        <Button Classes="link-action" Content="accept" Command="{Binding AcceptCommand}" ToolTip.Tip="Confirm this link against the current upstream revision" />
+                        <Button Classes="link-action" Content="retract" Command="{Binding RetractCommand}" ToolTip.Tip="Mark the link retracted without touching the Markdown" />
                       </StackPanel>
-                    </Button>
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -339,13 +400,28 @@
               <ItemsControl ItemsSource="{Binding Downstream}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:TraceLinkViewModel">
-                    <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding LinkText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
-                        <TextBlock Text="{Binding TargetId}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding TargetTitle}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                    <Grid ColumnDefinitions="*,Auto">
+                      <Button Grid.Column="0" Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding PathText}">
+                        <StackPanel Spacing="1">
+                          <TextBlock Text="{Binding LinkText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Text="{Binding TargetId}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding TargetTitle}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding StatusText}"
+                                     FontSize="10"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource ErrorBrush}"
+                                     IsVisible="{Binding NeedsDecision}" />
+                        </StackPanel>
+                      </Button>
+                      <StackPanel Grid.Column="1"
+                                  Spacing="2"
+                                  VerticalAlignment="Center"
+                                  Margin="4,0,0,0"
+                                  IsVisible="{Binding NeedsDecision}">
+                        <Button Classes="link-action" Content="accept" Command="{Binding AcceptCommand}" ToolTip.Tip="Confirm this link against the current upstream revision" />
+                        <Button Classes="link-action" Content="retract" Command="{Binding RetractCommand}" ToolTip.Tip="Mark the link retracted without touching the Markdown" />
                       </StackPanel>
-                    </Button>
+                    </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

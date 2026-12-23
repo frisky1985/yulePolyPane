@@ -9,8 +9,13 @@ namespace PolyPane.App.ViewModels;
 /// </summary>
 public sealed class TraceReferenceViewModel
 {
-    public TraceReferenceViewModel(TraceInlineReference reference, bool incoming, Action<string>? select)
+    public TraceReferenceViewModel(
+        TraceInlineReference reference,
+        bool incoming,
+        Action<string>? select,
+        Action<TraceReferenceViewModel>? remove = null)
     {
+        Reference = reference;
         Direction = incoming ? "referenced by" : "refers to";
         var counterpart = incoming ? reference.OwnerId : reference.TargetId;
         CounterpartId = counterpart ?? "document";
@@ -21,14 +26,21 @@ public sealed class TraceReferenceViewModel
         {
             SelectCommand = new RelayCommand(() => select(counterpart));
         }
+
+        if (remove is not null)
+        {
+            RemoveCommand = new RelayCommand(() => remove(this));
+        }
     }
 
+    public TraceInlineReference Reference { get; }
     public string Direction { get; }
     public string CounterpartId { get; }
     public string Label { get; }
     public string SourceText { get; }
     public bool IsNavigable { get; }
     public IRelayCommand? SelectCommand { get; }
+    public IRelayCommand? RemoveCommand { get; }
 }
 
 /// <summary>A run of plain text or a clickable reference inside one document line.</summary>

@@ -30,6 +30,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _lastScanRevision = string.Empty;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _documentCancellation;
+    private IReadOnlyList<TraceLinkDecision> _decisions = [];
+    private TraceLinkDecisionStore? _decisionStore;
     private TraceNodeViewModel? _selectedNode;
 
     [ObservableProperty]
@@ -276,6 +278,127 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         await ScanAsync(_getActivePath());
     }
 
+    /// <summary>
+    /// Records a reviewer decision for one link. Accepting pins the reviewed upstream
+    /// revision, so a later edit to that item makes the link suspect again.
+    /// </summary>
+    private async Task DecideLinkAsync(TraceLinkViewModel? link, TraceLinkDecisionKind kind)
+    {
+        if (link is null || _decisionStore is null)
+        {
+            return;
+        }
+
+        var relation = link.Path.Relations[^1];
+        var confirmed = kind == TraceLinkDecisionKind.Accepted &&
+                        _graph.TryGetNode(relation.From, out var upstream)
+            ? upstream.Revision
+            : string.Empty;
+        var decision = new TraceLinkDecision
+        {
+            From = relation.From,
+            To = relation.To,
+            Kind = relation.Kind,
+            Decision = kind,
+            ConfirmedRevision = confirmed,
+            DecidedAt = DateTimeOffset.UtcNow
+        };
+
+        var key = TraceLinkDecision.CreateKey(decision.From, decision.To, decision.Kind);
+        var decisions = _decisions
+            .Where(existing => !string.Equals(
+                TraceLinkDecision.CreateKey(existing.From, existing.To, existing.Kind), key, StringComparison.Ordinal))
+            .Append(decision)
+            .ToList();
+
+        try
+        {
+            await _decisionStore.SaveAsync(decisions);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Link decision could not be saved: {exception.Message}";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        _decisions = decisions;
+        ApplyGraph(TraceLinkDecisions.Apply(_graph, _decisions));
+        StatusText = kind == TraceLinkDecisionKind.Accepted
+            ? $"Accepted {relation.Describe()} at revision {TraceNodeViewModel.ShortRevision(confirmed)}."
+            : $"Retracted {relation.Describe()}.";
+        _reportStatus(StatusText);
+    }
+
+    private void DecideLink(TraceLinkViewModel link, TraceLinkDecisionKind kind) =>
+        _ = DecideLinkAsync(link, kind);
+
+    /// <summary>Appends a <c>Related:</c> line for the selected item into its own document.</summary>
+    [RelayCommand]
+    private async Task AddLinkAsync()
+    {
+        if (_selectedNode is null || SelectedLinkTarget is null)
+        {
+            return;
+        }
+
+        var owner = _selectedNode;
+        var target = SelectedLinkTarget;
+        await EditDocumentAsync(
+            owner.Node.Source.FilePath,
+            text => TraceInlineReferenceEditor.Add(text, owner.Node.Source.Line, target.Id),
+            $"Linked {owner.Id} to {target.Id}.");
+    }
+
+    private void RemoveReference(TraceReferenceViewModel reference) =>
+        _ = RemoveReferenceAsync(reference);
+
+    private async Task RemoveReferenceAsync(TraceReferenceViewModel reference)
+    {
+        var inline = reference.Reference;
+        await EditDocumentAsync(
+            inline.Source.FilePath,
+            text => TraceInlineReferenceEditor.Remove(text, inline),
+            $"Removed [[{inline.TargetId}]] from {Path.GetFileName(inline.Source.FilePath)}.");
+    }
+
+    /// <summary>
+    /// Rewrites one Markdown document and rescans, so the graph, the rendered view and
+    /// the line numbers all agree afterwards.
+    /// </summary>
+    private async Task EditDocumentAsync(string path, Func<string, string> transform, string message)
+    {
+        try
+        {
+            var original = await ReadTextAsync(path);
+            var updated = transform(original.Text);
+            if (string.Equals(updated, original.Text, StringComparison.Ordinal))
+            {
+                StatusText = "That link is already recorded in the document.";
+                return;
+            }
+
+            await File.WriteAllTextAsync(path, updated, new System.Text.UTF8Encoding(original.HasBom));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Document could not be written: {exception.Message}";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        await ScanAsync(_scannedRoot);
+        _reportStatus(message);
+    }
+
+    private static async Task<(string Text, bool HasBom)> ReadTextAsync(string path)
+    {
+        var bytes = await File.ReadAllBytesAsync(path);
+        var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        var offset = hasBom ? 3 : 0;
+        return (new System.Text.UTF8Encoding(false).GetString(bytes, offset, bytes.Length - offset), hasBom);
+    }
+
     [RelayCommand]
     private void SetAssuranceView(string? mode)
     {
@@ -295,6 +418,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<SupDocumentViewModel> Documents { get; } = [];
     public ObservableCollection<TraceReferenceViewModel> References { get; } = [];
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
+    public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
+
+    [ObservableProperty]
+    private TraceNodeViewModel? _selectedLinkTarget;
+
+    [ObservableProperty]
+    private bool _hasLinkTargets;
 
     public bool HasNodes => !IsEmpty;
 
@@ -338,6 +468,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             {
                 graph = TraceReconciler.Reconcile(_graph, graph);
             }
+
+            _decisionStore = new TraceLinkDecisionStore(scan.RootPath);
+            _decisions = await _decisionStore.LoadAsync(cancellation.Token);
+            graph = TraceLinkDecisions.Apply(graph, _decisions);
 
             _scannedRoot = scan.RootPath;
             OnPropertyChanged(nameof(ProjectName));
@@ -959,6 +1093,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             References.Clear();
             ReferencesHeader = "References (0)";
             HasReferences = false;
+            LinkTargets.Clear();
+            SelectedLinkTarget = null;
+            HasLinkTargets = false;
             ClearDocument();
             OnPropertyChanged(nameof(SelectedNode));
             OpenSourceCommand.NotifyCanExecuteChanged();
@@ -1009,6 +1146,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         GapsHeader = $"Gaps ({SelectionGaps.Count})";
         HasGaps = SelectionGaps.Count > 0;
         UpdateReferences(node);
+        UpdateLinkTargets(node);
         _ = LoadDocumentAsync(node);
         OnPropertyChanged(nameof(SelectedNode));
         OpenSourceCommand.NotifyCanExecuteChanged();
@@ -1027,16 +1165,31 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         foreach (var reference in _graph.GetIncomingReferences(node.Id))
         {
-            References.Add(new TraceReferenceViewModel(reference, incoming: true, SelectTarget));
+            References.Add(new TraceReferenceViewModel(reference, incoming: true, SelectTarget, RemoveReference));
         }
 
         foreach (var reference in _graph.GetOutgoingReferences(node.Id))
         {
-            References.Add(new TraceReferenceViewModel(reference, incoming: false, SelectTarget));
+            References.Add(new TraceReferenceViewModel(reference, incoming: false, SelectTarget, RemoveReference));
         }
 
         ReferencesHeader = $"References ({References.Count})";
         HasReferences = References.Count > 0;
+    }
+
+    /// <summary>Every other item becomes a candidate for a new body reference.</summary>
+    private void UpdateLinkTargets(TraceNodeViewModel node)
+    {
+        LinkTargets.Clear();
+        foreach (var candidate in _nodesById.Values
+                     .Where(candidate => !TraceIdentity.IsSameId(candidate.Id, node.Id))
+                     .OrderBy(candidate => candidate.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            LinkTargets.Add(candidate);
+        }
+
+        SelectedLinkTarget = LinkTargets.FirstOrDefault();
+        HasLinkTargets = LinkTargets.Count > 0;
     }
 
     private void ClearDocument()
@@ -1149,7 +1302,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             var node = upstream ? path.Start : path.End;
             if (_nodesById.TryGetValue(TraceIdentity.CreateKey(node.Id), out var viewModel))
             {
-                target.Add(new TraceLinkViewModel(path, viewModel, SelectNode));
+                target.Add(new TraceLinkViewModel(path, viewModel, SelectNode, DecideLink));
             }
         }
     }
@@ -1258,7 +1411,11 @@ public sealed partial class TraceNodeViewModel : ObservableObject
 
 public sealed class TraceLinkViewModel
 {
-    public TraceLinkViewModel(TracePath path, TraceNodeViewModel target, Action<TraceNodeViewModel> select)
+    public TraceLinkViewModel(
+        TracePath path,
+        TraceNodeViewModel target,
+        Action<TraceNodeViewModel> select,
+        Action<TraceLinkViewModel, TraceLinkDecisionKind>? decide = null)
     {
         Path = path;
         Target = target;
@@ -1272,7 +1429,13 @@ public sealed class TraceLinkViewModel
             _ => string.Empty
         };
         IsSuspect = relation.Status == TraceLinkStatus.Suspect;
+        IsRetracted = relation.Status == TraceLinkStatus.Retracted;
         PathText = path.Describe();
+        if (decide is not null)
+        {
+            AcceptCommand = new RelayCommand(() => decide(this, TraceLinkDecisionKind.Accepted));
+            RetractCommand = new RelayCommand(() => decide(this, TraceLinkDecisionKind.Retracted));
+        }
     }
 
     public TracePath Path { get; }
@@ -1282,8 +1445,12 @@ public sealed class TraceLinkViewModel
     public string TargetTitle => Target.Title;
     public string StatusText { get; }
     public bool IsSuspect { get; }
+    public bool IsRetracted { get; }
+    public bool NeedsDecision => IsSuspect || IsRetracted;
     public string PathText { get; }
     public IRelayCommand SelectCommand { get; }
+    public IRelayCommand? AcceptCommand { get; }
+    public IRelayCommand? RetractCommand { get; }
 }
 
 public sealed class TraceDiagnosticViewModel
