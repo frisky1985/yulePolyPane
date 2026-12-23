@@ -2,6 +2,7 @@ bin/
 obj/
 artifacts/
 .superpowers/
+.trae/
 Data/
 *.user
 *.suo
