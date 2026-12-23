@@ -142,6 +142,9 @@
           <Button Content="+ Doc"
                   Command="{Binding ShowDocumentTemplateCommand}"
                   ToolTip.Tip="Create a managed polypane-doc Markdown document" />
+          <Button Content="Import"
+                  Command="{Binding ImportCommand}"
+                  ToolTip.Tip="Convert a .docx or .xlsx into Markdown and polypane declarations, then review the import checklist before writing" />
           <Button Content="Create demo"
                   Command="{Binding CreateDemoCommand}"
                   ToolTip.Tip="Create a polypane-demo folder with a complete SYS.1-SWE.6 example chain and scan it" />
@@ -162,6 +165,120 @@
             <TextBlock Text="{Binding StatusText}"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+        </Border>
+
+        <Border IsVisible="{Binding IsImporting}"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource AccentBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Classes="eyebrow" Text="{Binding ImportTitle}" />
+                <TextBlock Text="{Binding ImportSourceName}"
+                           FontWeight="SemiBold"
+                           FontSize="13"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Content="×"
+                      Padding="6,0"
+                      Command="{Binding CancelImportCommand}"
+                      ToolTip.Tip="Discard this import without writing anything" />
+            </Grid>
+            <TextBlock Text="Review the mapping, then confirm. The source file is read in memory and never modified."
+                       FontSize="10"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="Auto,*" Margin="0,2,0,0">
+              <TextBlock Classes="eyebrow" Text="TARGET MARKDOWN" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <TextBox Grid.Column="1"
+                       Text="{Binding ImportTargetPath}"
+                       FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                       FontSize="10"
+                       Watermark="imports/document.md" />
+            </Grid>
+            <TextBlock Text="{Binding ImportSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Classes="eyebrow" Text="{Binding ImportItemsHeader}" />
+                <TextBlock Text="No identifiers were found; the document is imported as prose."
+                           IsVisible="{Binding !HasImportItems}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasImportItems}">
+                  <ItemsControl ItemsSource="{Binding ImportItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceImportItemViewModel">
+                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,1">
+                          <TextBlock Text="{Binding Id}" FontWeight="SemiBold" FontSize="11" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding Title}"
+                                     Margin="8,0"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="2"
+                                     Text="{Binding KindText}"
+                                     FontSize="10"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Classes="eyebrow" Text="{Binding ImportChecklistHeader}" />
+                <TextBlock Text="Nothing to check; every paragraph mapped."
+                           IsVisible="{Binding !HasImportChecklist}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasImportChecklist}">
+                  <ItemsControl ItemsSource="{Binding ImportChecklist}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceImportChecklistEntryViewModel">
+                        <StackPanel Spacing="1" Margin="0,2">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding CodeText}"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ErrorBrush}" />
+                            <TextBlock Text="{Binding Location}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding Message}" FontSize="11" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </Grid>
+            <TextBlock Classes="eyebrow" Text="MARKDOWN PREVIEW" />
+            <TextBox Text="{Binding ImportPreview}"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     TextWrapping="NoWrap"
+                     Height="130"
+                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                     FontSize="10"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+            <TextBlock Text="{Binding ImportStatusText}"
+                       FontSize="11"
+                       Foreground="{DynamicResource ErrorBrush}"
+                       TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="primary" Content="Write import" Command="{Binding WriteImportCommand}" />
+              <Button Content="Cancel" Command="{Binding CancelImportCommand}" />
+            </StackPanel>
           </StackPanel>
         </Border>
 

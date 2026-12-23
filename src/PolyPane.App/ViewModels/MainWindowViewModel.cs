@@ -34,7 +34,8 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
             () => ActivePane.SelectedTab.CurrentPath,
             OpenTraceSourceAsync,
             message => ReportStatus(message),
-            () => dialogs.PickFolderAsync("Select a project folder"));
+            () => dialogs.PickFolderAsync("Select a project folder"),
+            startFolder => dialogs.PickFileAsync("Select a Word or Excel file to import", startFolder, ".docx", ".xlsx"));
     }
 
     public TraceExplorerViewModel TraceExplorer { get; }

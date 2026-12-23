@@ -28,6 +28,27 @@ public sealed class WindowDialogService : IWorkspaceDialogService
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
+    public async Task<string?> PickFileAsync(string title, string? startFolder, params string[] extensions)
+    {
+        var owner = RequireOwner();
+        var start = string.IsNullOrWhiteSpace(startFolder)
+            ? null
+            : await owner.StorageProvider.TryGetFolderFromPathAsync(startFolder);
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            SuggestedStartLocation = start,
+            FileTypeFilter = extensions
+                .Select(extension => new FilePickerFileType($"{extension.TrimStart('.').ToUpperInvariant()} file")
+                {
+                    Patterns = [$"*{extension}"]
+                })
+                .ToList()
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
     public async Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", string cancelText = "Cancel")
     {
         var dialog = new MessageDialog

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DocumentFormat.OpenXml.Packaging;
 using PolyPane.Core.Traceability;
 
 namespace PolyPane.App.ViewModels;
@@ -13,6 +14,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task> _openSource;
     private readonly Action<string> _reportStatus;
     private readonly Func<Task<string?>> _pickFolder;
+    private readonly Func<string, Task<string?>> _pickImportFile;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
     private IReadOnlyList<TraceTableRow> _tableSource = [];
@@ -28,6 +30,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private IReadOnlyList<TraceLinkDecision> _decisions = [];
     private TraceLinkDecisionStore? _decisionStore;
     private TraceNodeViewModel? _selectedNode;
+    private TraceImportResult? _importResult;
+    private string _importRoot = string.Empty;
 
     [ObservableProperty]
     private string _projectPath = "No folder selected";
@@ -191,12 +195,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<string> getActivePath,
         Func<string, Task> openSource,
         Action<string> reportStatus,
-        Func<Task<string?>>? pickFolder = null)
+        Func<Task<string?>>? pickFolder = null,
+        Func<string, Task<string?>>? pickImportFile = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
         _reportStatus = reportStatus;
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
+        _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
 
         TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
@@ -699,6 +705,139 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task ImportAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            ImportStatusText = "Open a folder before importing a document.";
+            _reportStatus(ImportStatusText);
+            return;
+        }
+
+        var picked = await _pickImportFile(root);
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        try
+        {
+            var extension = Path.GetExtension(picked);
+            TraceImportResult result;
+            if (string.Equals(extension, ".docx", StringComparison.OrdinalIgnoreCase))
+            {
+                ImportTitle = "IMPORT WORD";
+                result = TraceWordImporter.ConvertFile(picked);
+            }
+            else if (string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase))
+            {
+                ImportTitle = "IMPORT EXCEL";
+                result = TraceExcelImporter.ConvertFile(picked);
+            }
+            else
+            {
+                ImportStatusText = $"'{extension}' files cannot be imported; select a .docx or .xlsx file.";
+                _reportStatus(ImportStatusText);
+                return;
+            }
+
+            _importResult = result;
+            _importRoot = root;
+            ImportSourceName = Path.GetFileName(picked);
+            ImportTargetPath = TraceImportPaths.SuggestedPath(picked);
+            ImportSummary = $"{Count(result.ItemCount, "item")} · {Count(result.Checklist.Count, "review note")} · the source file is only read";
+            ImportPreview = result.Markdown;
+            ImportStatusText = string.Empty;
+            ImportItems.Clear();
+            foreach (var item in result.Items)
+            {
+                ImportItems.Add(new TraceImportItemViewModel(item));
+            }
+
+            ImportChecklist.Clear();
+            foreach (var entry in result.Checklist)
+            {
+                ImportChecklist.Add(new TraceImportChecklistEntryViewModel(entry));
+            }
+
+            HasImportItems = ImportItems.Count > 0;
+            HasImportChecklist = ImportChecklist.Count > 0;
+            ImportItemsHeader = $"ITEMS ({ImportItems.Count})";
+            ImportChecklistHeader = $"REVIEW NOTES ({ImportChecklist.Count})";
+            IsImporting = true;
+            _reportStatus($"Loaded {ImportSourceName} for review. Nothing has been written yet.");
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                             or IOException or UnauthorizedAccessException or NotSupportedException
+                                             or OpenXmlPackageException or FileFormatException)
+        {
+            ImportStatusText = $"Import failed: {exception.Message}";
+            _reportStatus(ImportStatusText);
+        }
+    }
+
+    [RelayCommand]
+    private void CancelImport()
+    {
+        IsImporting = false;
+        _importResult = null;
+        _importRoot = string.Empty;
+        ImportItems.Clear();
+        ImportChecklist.Clear();
+        ImportPreview = string.Empty;
+        ImportStatusText = string.Empty;
+        HasImportItems = false;
+        HasImportChecklist = false;
+        ImportItemsHeader = "ITEMS (0)";
+        ImportChecklistHeader = "REVIEW NOTES (0)";
+        ImportTitle = "IMPORT WORD";
+    }
+
+    [RelayCommand]
+    private async Task WriteImportAsync()
+    {
+        if (_importResult is null)
+        {
+            return;
+        }
+
+        var root = _importRoot.Length > 0 ? _importRoot : _scannedRoot;
+        if (root.Length == 0)
+        {
+            ImportStatusText = "Open a folder before writing the import.";
+            return;
+        }
+
+        try
+        {
+            var writer = new TraceTemplateWriter(root);
+            var written = await writer.AppendImportAsync(ImportTargetPath, _importResult);
+            var relative = Path.GetRelativePath(root, written.Path);
+            var checklist = Path.GetRelativePath(root, written.ChecklistPath);
+            var items = Count(written.ItemCount, "item");
+            var firstId = _importResult.Items.Count > 0 ? _importResult.Items[0].Id : null;
+            CancelImport();
+            await ScanAsync(root);
+            if (firstId is not null)
+            {
+                SelectNodeById(firstId);
+            }
+
+            StatusText = $"Imported {items} into {relative} and rescanned the project; review notes saved to {checklist}.";
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                             or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            ImportStatusText = exception.Message;
+            _reportStatus($"Import failed: {exception.Message}");
+        }
+    }
+
+    private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    [RelayCommand]
     private async Task SaveAttributesAsync()
     {
         if (_selectedNode is null)
@@ -778,6 +917,42 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _templateStatusText = string.Empty;
+
+    public ObservableCollection<TraceImportItemViewModel> ImportItems { get; } = [];
+    public ObservableCollection<TraceImportChecklistEntryViewModel> ImportChecklist { get; } = [];
+
+    [ObservableProperty]
+    private bool _isImporting;
+
+    [ObservableProperty]
+    private string _importTitle = "IMPORT WORD";
+
+    [ObservableProperty]
+    private string _importSourceName = string.Empty;
+
+    [ObservableProperty]
+    private string _importTargetPath = string.Empty;
+
+    [ObservableProperty]
+    private string _importSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _importItemsHeader = "ITEMS (0)";
+
+    [ObservableProperty]
+    private string _importChecklistHeader = "REVIEW NOTES (0)";
+
+    [ObservableProperty]
+    private string _importPreview = string.Empty;
+
+    [ObservableProperty]
+    private string _importStatusText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasImportItems;
+
+    [ObservableProperty]
+    private bool _hasImportChecklist;
 
     public bool IsAuthoring => AuthoringMode.Length > 0;
 

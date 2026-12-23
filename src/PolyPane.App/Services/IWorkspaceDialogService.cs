@@ -7,6 +7,7 @@ public interface IWorkspaceDialogService
 {
     Task<string?> ShowInputAsync(string title, string prompt, string initialValue = "");
     Task<string?> PickFolderAsync(string title);
+    Task<string?> PickFileAsync(string title, string? startFolder, params string[] extensions);
     Task<bool> ConfirmAsync(string title, string message, string confirmText = "OK", string cancelText = "Cancel");
     Task<ConflictDecision> ShowConflictAsync(FileConflict conflict);
     Task<PaneTarget?> SelectTargetAsync(IReadOnlyList<PaneTarget> targets);

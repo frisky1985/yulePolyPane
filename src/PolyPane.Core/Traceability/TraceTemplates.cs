@@ -33,7 +33,7 @@ public sealed record TraceTemplateWriteResult(string Id, string Path, bool Appen
 /// <summary>Builds editable Markdown with the fenced declarations used by the scanners.</summary>
 public static class TraceMarkdownTemplates
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -224,6 +224,82 @@ public sealed class TraceTemplateWriter
             cancellationToken);
     }
 
+    /// <summary>
+    /// Writes an import result next to the project sources. Existing prose is only
+    /// appended to; identifiers that already exist anywhere in the project are rejected.
+    /// </summary>
+    public async Task<TraceImportWriteResult> AppendImportAsync(
+        string relativePath,
+        TraceImportResult result,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var path = ResolvePath(relativePath);
+        await EnsureUniqueIdsAsync(
+            result.Items.Select(item => item.Id).ToArray(),
+            cancellationToken).ConfigureAwait(false);
+        var directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory);
+        var markdown = result.Markdown.EndsWith('\n') ? result.Markdown : result.Markdown + "\n";
+        var appended = File.Exists(path) && new FileInfo(path).Length > 0;
+        if (!appended)
+        {
+            await File.WriteAllTextAsync(path, markdown, Utf8, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            var existing = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            var separator = existing.EndsWith("\n\n", StringComparison.Ordinal)
+                ? string.Empty
+                : existing.EndsWith('\n') ? "\n" : "\n\n";
+            await File.AppendAllTextAsync(path, separator + markdown, Utf8, cancellationToken).ConfigureAwait(false);
+        }
+
+        var checklistPath = Path.Combine(
+            directory,
+            Path.GetFileNameWithoutExtension(path) + ".checklist.md");
+        await File.WriteAllTextAsync(
+            checklistPath,
+            RenderImportChecklist(result, Path.GetRelativePath(_projectRoot, path)),
+            Utf8,
+            cancellationToken).ConfigureAwait(false);
+        return new TraceImportWriteResult(path, result.ItemCount, appended, checklistPath);
+    }
+
+    private static string RenderImportChecklist(TraceImportResult result, string relativeTarget)
+    {
+        var builder = new StringBuilder();
+        builder.Append("# Import checklist · ").Append(result.SourceFileName).Append('\n');
+        builder.Append('\n');
+        builder.Append("- Target: `").Append(relativeTarget).Append("`\n");
+        builder.Append("- Items: ").Append(result.ItemCount).Append('\n');
+        builder.Append("- Review notes: ").Append(result.Checklist.Count).Append('\n');
+        builder.Append('\n');
+        if (result.Checklist.Count == 0)
+        {
+            builder.Append("No review notes; every source block mapped.\n");
+            return builder.ToString();
+        }
+
+        builder.Append("| Code | Location | Identifier | Note |\n");
+        builder.Append("| --- | --- | --- | --- |\n");
+        foreach (var entry in result.Checklist)
+        {
+            builder.Append("| ").Append(entry.Code)
+                .Append(" | ").Append(EscapeCell(entry.Location))
+                .Append(" | ").Append(EscapeCell(entry.Identifier ?? string.Empty))
+                .Append(" | ").Append(EscapeCell(entry.Message))
+                .Append(" |\n");
+        }
+
+        return builder.ToString();
+    }
+
+    private static string EscapeCell(string value) =>
+        value.Replace('\r', ' ')
+            .Replace('\n', ' ')
+            .Replace("|", "\\|", StringComparison.Ordinal);
+
     private async Task<TraceTemplateWriteResult> WriteAsync(
         string id,
         string requestedPath,
@@ -248,18 +324,32 @@ public sealed class TraceTemplateWriter
         return new TraceTemplateWriteResult(id, path, true);
     }
 
-    private async Task EnsureUniqueIdAsync(string id, CancellationToken cancellationToken)
+    private Task EnsureUniqueIdAsync(string id, CancellationToken cancellationToken) =>
+        EnsureUniqueIdsAsync([id], cancellationToken);
+
+    private async Task EnsureUniqueIdsAsync(
+        IReadOnlyList<string> ids,
+        CancellationToken cancellationToken)
     {
-        var items = await new MarkdownTraceScanner().ScanAsync(_projectRoot, cancellationToken).ConfigureAwait(false);
-        if (items.Declarations.Any(item => TraceIdentity.IsSameId(item.Id, id)))
+        if (ids.Count == 0)
         {
-            throw new InvalidOperationException($"Item ID '{id}' already exists.");
+            return;
         }
 
+        var items = await new MarkdownTraceScanner().ScanAsync(_projectRoot, cancellationToken).ConfigureAwait(false);
         var documents = await new SupDocumentScanner().ScanAsync(_projectRoot, cancellationToken).ConfigureAwait(false);
-        if (documents.Documents.Any(document => TraceIdentity.IsSameId(document.Id, id)))
+        foreach (var id in ids)
         {
-            throw new InvalidOperationException($"Document ID '{id}' already exists.");
+            var normalized = TraceIdentity.Normalize(id);
+            if (items.Declarations.Any(item => TraceIdentity.IsSameId(item.Id, normalized)))
+            {
+                throw new InvalidOperationException($"Item ID '{normalized}' already exists.");
+            }
+
+            if (documents.Documents.Any(document => TraceIdentity.IsSameId(document.Id, normalized)))
+            {
+                throw new InvalidOperationException($"Document ID '{normalized}' already exists.");
+            }
         }
     }
 

@@ -63,6 +63,48 @@ public sealed class DocumentSegmentViewModel
     public IRelayCommand? SelectCommand { get; }
 }
 
+public sealed class TraceImportItemViewModel
+{
+    public TraceImportItemViewModel(TraceImportItem item)
+    {
+        Id = item.Id;
+        Title = item.Title.Length > 0 ? item.Title : item.Id;
+        KindText = TraceNodeViewModel.FormatKind(item.Kind);
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public string KindText { get; }
+}
+
+/// <summary>One review note from a Word import, labelled for the checklist panel.</summary>
+public sealed class TraceImportChecklistEntryViewModel
+{
+    public TraceImportChecklistEntryViewModel(TraceImportChecklistEntry entry)
+    {
+        CodeText = entry.Code switch
+        {
+            TraceImportChecklistCode.UnmappedParagraph => "UNMAPPED",
+            TraceImportChecklistCode.LostNumbering => "NUMBERING",
+            TraceImportChecklistCode.DuplicateIdentifier => "DUPLICATE ID",
+            TraceImportChecklistCode.MissingIdentifier => "MISSING ID",
+            TraceImportChecklistCode.UnknownKind => "KIND",
+            TraceImportChecklistCode.UnknownStatus => "STATUS",
+            TraceImportChecklistCode.SkippedImage => "IMAGE",
+            TraceImportChecklistCode.SkippedEmptyParagraph => "EMPTY",
+            TraceImportChecklistCode.SkippedEmptyRow => "EMPTY ROW",
+            TraceImportChecklistCode.UnsupportedTable => "TABLE",
+            _ => "NOTE"
+        };
+        Message = entry.Message;
+        Location = entry.Location;
+    }
+
+    public string CodeText { get; }
+    public string Message { get; }
+    public string Location { get; }
+}
+
 public sealed class DocumentLineViewModel
 {
     private DocumentLineViewModel(int number, IReadOnlyList<DocumentSegmentViewModel> segments, bool isFocus)
