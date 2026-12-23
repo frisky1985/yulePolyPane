@@ -90,6 +90,7 @@ internal static class TraceReviewOpenXml
         AddSheet(workbookPart, sheets, "Documents", DocumentHeaders, TraceReviewContent.DocumentRows(package));
         AddSheet(workbookPart, sheets, "Items", ItemHeaders, TraceReviewContent.ItemRows(package));
         AddSheet(workbookPart, sheets, "Links", LinkHeaders, TraceReviewContent.LinkRows(package));
+        AddSheet(workbookPart, sheets, "Matrix", TraceReviewContent.MatrixHeaders(), TraceReviewContent.MatrixRows(package));
 
         var sources = new List<IReadOnlyList<string>>();
         foreach (var source in package.SourceDocuments)

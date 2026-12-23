@@ -253,6 +253,70 @@ internal static class TraceReviewContent
                 relation.Provenance
             ])];
 
+    internal static IReadOnlyList<string> MatrixHeaders() =>
+    [
+        "ID", "Kind", "Title", .. TraceProcessValues.All, "Gaps", "Suspect"
+    ];
+
+    internal static IReadOnlyList<IReadOnlyList<string>> MatrixRows(TraceReviewPackage package)
+    {
+        var matrix = TraceMatrix.FromBaseline(package.Baseline);
+        return
+        [
+            .. matrix.Rows.Select(row => (IReadOnlyList<string>)
+            [
+                row.Node.Id,
+                row.Node.Kind.ToString(),
+                row.Node.DisplayTitle,
+                .. TraceProcessValues.All.Select(process => DescribeCell(row[process])),
+                string.Join("; ", row.Cells.SelectMany(cell => cell.Gaps).Distinct()),
+                row.HasSuspect ? "yes" : string.Empty
+            ])
+        ];
+    }
+
+    private static string DescribeCell(TraceMatrixCell cell)
+    {
+        if (cell.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>(3);
+        if (cell.IsSelf)
+        {
+            parts.Add("self");
+        }
+
+        if (cell.IsCoverage)
+        {
+            parts.Add("covers");
+        }
+
+        if (cell.IsSource)
+        {
+            parts.Add("source");
+        }
+
+        var text = string.Join(" + ", parts);
+        if (cell.RelationKinds.Count > 0)
+        {
+            text += " (" + string.Join(", ", cell.RelationKinds.Select(kind => kind.ToDeclarationName())) + ")";
+        }
+
+        if (cell.HasGap)
+        {
+            text += " · gap " + string.Join(", ", cell.Gaps);
+        }
+
+        if (cell.IsSuspect)
+        {
+            text += " · suspect";
+        }
+
+        return text;
+    }
+
     internal static IReadOnlyList<IReadOnlyList<string>> DocumentRows(TraceReviewPackage package) =>
         [.. package.Baseline.Documents
             .OrderBy(document => document.Id, StringComparer.Ordinal)
@@ -341,6 +405,8 @@ internal static class TraceReviewHtml
             dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 16px}
             th{text-align:left;background:#eaf0f6;color:#26384a}th,td{border:1px solid var(--line);padding:6px;vertical-align:top;overflow-wrap:anywhere}
             tr:nth-child(even) td{background:#fafcfd}.source{padding:14px;border:1px solid var(--line);border-radius:6px;margin:12px 0}
+            table.matrix{font-size:10px}table.matrix th,table.matrix td{padding:4px 3px}
+            table.matrix td:nth-child(n+4):nth-child(-n+14){text-align:center}
             .source pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 Consolas,monospace;margin:10px 0 0}
             .notice{border-left:3px solid var(--accent);padding:6px 12px;color:var(--muted)}
             @page{size:A4 landscape;margin:14mm}@media print{body{max-width:none;padding:0;font-size:11px}table{font-size:9px}.source{break-inside:avoid}h2{break-after:avoid}}
@@ -359,6 +425,7 @@ internal static class TraceReviewHtml
         AppendTable(html, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package));
         AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
         AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
+        AppendMatrix(html, package);
 
         if (package.SourceDocuments.Count > 0)
         {
@@ -391,6 +458,39 @@ internal static class TraceReviewHtml
         }
 
         html.AppendLine("<table><thead><tr>");
+        foreach (var header in headers)
+        {
+            html.AppendLine($"<th>{Encode(header)}</th>");
+        }
+
+        html.AppendLine("</tr></thead><tbody>");
+        foreach (var row in rows)
+        {
+            html.AppendLine("<tr>");
+            foreach (var value in row)
+            {
+                html.AppendLine($"<td>{Encode(value)}</td>");
+            }
+
+            html.AppendLine("</tr>");
+        }
+
+        html.AppendLine("</tbody></table>");
+    }
+
+    private static void AppendMatrix(StringBuilder html, TraceReviewPackage package)
+    {
+        var headers = TraceReviewContent.MatrixHeaders();
+        var rows = TraceReviewContent.MatrixRows(package);
+        html.AppendLine("<h2>Traceability matrix</h2>");
+        html.AppendLine("<p class=\"muted\">Rows are items, columns are the eleven processes. A cell records self, coverage, source, the relation kinds, any gap and any suspect link. No score is computed.</p>");
+        if (rows.Count == 0)
+        {
+            html.AppendLine("<p class=\"muted\">No entries.</p>");
+            return;
+        }
+
+        html.AppendLine("<table class=\"matrix\"><thead><tr>");
         foreach (var header in headers)
         {
             html.AppendLine($"<th>{Encode(header)}</th>");

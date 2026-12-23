@@ -105,6 +105,28 @@ public partial class VModelView : UserControl
         e.Pointer.Capture(null);
     }
 
+    /// <summary>
+    /// Keeps the frozen item column and the process header aligned with the body,
+    /// so horizontal scrolling only moves the process cells.
+    /// </summary>
+    private void OnMatrixBodyScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not ScrollViewer body)
+        {
+            return;
+        }
+
+        MatrixHeaderScroll.Offset = new Vector(body.Offset.X, 0);
+        MatrixItemScroll.Offset = new Vector(0, body.Offset.Y);
+    }
+
+    private void OnMatrixItemWheel(object? sender, PointerWheelEventArgs e)
+    {
+        var body = MatrixBodyScroll;
+        body.Offset = new Vector(body.Offset.X, Math.Max(0, body.Offset.Y - (e.Delta.Y * 40)));
+        e.Handled = true;
+    }
+
     private bool _panning;
     private Point _panOrigin;
 }

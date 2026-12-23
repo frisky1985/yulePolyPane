@@ -290,30 +290,33 @@
                   BorderThickness="1"
                   CornerRadius="6"
                   Padding="12">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Classes="eyebrow" Text="PROCESS ASSURANCE" VerticalAlignment="Center" />
-                  <Button Classes="mode" Classes.on="{Binding IsVModelSelected}" Content="V model" Command="{Binding SetAssuranceViewCommand}" CommandParameter="VModel" ToolTip.Tip="Eleven processes on the V with evidence chips" />
-                  <Button Classes="mode" Classes.on="{Binding IsMatrixSelected}" Content="Matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Matrix" ToolTip.Tip="Process by evidence package matrix" />
-                  <Button Classes="mode" Classes.on="{Binding IsDrillSelected}" Content="Drill" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Drill" ToolTip.Tip="Expand a process into nodes, evidence and findings" />
-                  <Button Classes="mode" Classes.on="{Binding IsLinkSelected}" Content="Links" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Link" ToolTip.Tip="Trace link graph layered by process" />
-                  <Button Classes="mode" Classes.on="{Binding IsGridSelected}" Content="Grid" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Grid" ToolTip.Tip="The original four-column assessment grid" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                  <TextBlock Text="{Binding VModel.DocumentsText}"
-                             FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource MutedTextBrush}" />
-                  <TextBlock Text="{Binding VModel.SummaryText}"
-                             FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource MutedTextBrush}" />
-                </StackPanel>
-              </Grid>
+            <StackPanel Spacing="6">
+              <WrapPanel>
+                <TextBlock Classes="eyebrow"
+                           Text="PROCESS ASSURANCE"
+                           Margin="0,0,10,6"
+                           VerticalAlignment="Center" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsVModelSelected}" Content="V model" Command="{Binding SetAssuranceViewCommand}" CommandParameter="VModel" ToolTip.Tip="Eleven processes on the V with evidence chips" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsMatrixSelected}" Content="Matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Matrix" ToolTip.Tip="Process by evidence package matrix" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsTraceMatrixSelected}" Content="Trace matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="TraceMatrix" ToolTip.Tip="Items by process: self, coverage, source, gaps and suspect links" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsDrillSelected}" Content="Drill" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Drill" ToolTip.Tip="Expand a process into nodes, evidence and findings" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsLinkSelected}" Content="Links" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Link" ToolTip.Tip="Trace link graph layered by process" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsGridSelected}" Content="Grid" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Grid" ToolTip.Tip="The original four-column assessment grid" />
+              </WrapPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding VModel.DocumentsText}"
+                           FontSize="11"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding VModel.SummaryText}"
+                           FontSize="11"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+
               <Border IsVisible="{Binding ShowAssessmentViews}">
-                <views:VModelView DataContext="{Binding VModel}" />
-              </Border>
+              <views:VModelView DataContext="{Binding VModel}" />
+            </Border>
               <ItemsControl ItemsSource="{Binding Assessments}" IsVisible="{Binding ShowAssessmentGrid}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>

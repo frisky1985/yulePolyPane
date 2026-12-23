@@ -2,6 +2,7 @@ using System.Text.Json;
 using DocumentFormat.OpenXml.Packaging;
 using PolyPane.Core.Traceability;
 using Xunit;
+using S = DocumentFormat.OpenXml.Spreadsheet;
 
 namespace PolyPane.Core.Tests;
 
@@ -69,6 +70,56 @@ public sealed class TraceReviewExportTests
                 await File.ReadAllBytesAsync(Path.Combine(result.DirectoryPath, name)));
             Assert.Equal(expectedHash, actualHash);
         }
+    }
+
+    [Fact]
+    public async Task Export_matrix_matches_the_frozen_baseline_and_cross_checks_links()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html, TraceExportFormat.Xlsx, TraceExportFormat.Pdf],
+            new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero));
+
+        var matrix = TraceMatrix.FromBaseline(baseline);
+        Assert.Equal(baseline.Nodes.Count, matrix.Rows.Count);
+        Assert.True(matrix.FindRow("STKH-001")!["SYS.2"].IsCoverage);
+        Assert.True(matrix.FindRow("SYSIT-001")!["SYS.3"].IsSource);
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        Assert.Contains("Traceability matrix", html, StringComparison.Ordinal);
+        Assert.Contains("covers (refines)", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", SliceMatrixSection(html), StringComparison.Ordinal);
+
+        using var sheet = SpreadsheetDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.xlsx"), false);
+        var workbook = sheet.WorkbookPart!.Workbook;
+        Assert.Contains("Matrix", workbook.Descendants<S.Sheet>().Select(item => item.Name?.Value));
+        var sheetTexts = sheet.WorkbookPart.WorksheetParts
+            .Select(part => part.Worksheet.InnerText)
+            .ToList();
+        Assert.Contains(
+            sheetTexts,
+            text => text.Contains("SYS.1", StringComparison.Ordinal) &&
+                    text.Contains("covers (refines)", StringComparison.Ordinal));
+
+        var pdf = await File.ReadAllBytesAsync(Path.Combine(result.DirectoryPath, "trace-review.pdf"));
+        Assert.True(pdf.Length > 1000);
+        Assert.Equal("%PDF-"u8.ToArray(), pdf[..5]);
+    }
+
+    private static string SliceMatrixSection(string html)
+    {
+        const string marker = "Traceability matrix";
+        var start = html.IndexOf(marker, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return string.Empty;
+        }
+
+        var end = html.IndexOf("<h2>Source documents</h2>", start, StringComparison.Ordinal);
+        return end < 0 ? html[start..] : html[start..end];
     }
 
     [Fact]

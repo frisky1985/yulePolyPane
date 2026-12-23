@@ -284,6 +284,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OnPropertyChanged(nameof(IsDrillSelected));
             OnPropertyChanged(nameof(IsLinkSelected));
             OnPropertyChanged(nameof(IsGridSelected));
+            OnPropertyChanged(nameof(IsTraceMatrixSelected));
         }
     }
 
@@ -300,6 +301,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsLinkSelected => AssuranceView == AssuranceViewMode.Link;
 
     public bool IsGridSelected => AssuranceView == AssuranceViewMode.Grid;
+
+    public bool IsTraceMatrixSelected => AssuranceView == AssuranceViewMode.TraceMatrix;
 
     partial void OnPinnedPathChanged(string value)
     {

@@ -185,6 +185,70 @@
     <Style Selector="Border.matrixrow:pointerover">
       <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
     </Style>
+    <Style Selector="Border.traceheader">
+      <Setter Property="Width" Value="64" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,1,1" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="TextBlock.tracehead">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Button.tracerow">
+      <Setter Property="Width" Value="260" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Border.tracecellline">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Button.tracecell">
+      <Setter Property="Width" Value="64" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.tracetext">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tracetext.empty">
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="TextBlock.tracetext.self">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.tracetext.gap">
+      <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tracetext.suspect">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto">
@@ -459,6 +523,148 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
+      </Border>
+
+      <!-- Items by process matrix -->
+      <Border IsVisible="{Binding IsTraceMatrixMode}"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="0,0,0,6"
+              ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*"
+              DataContext="{Binding TraceMatrix}"
+              x:DataType="vm:TraceMatrixViewModel">
+          <StackPanel Grid.Row="0" Margin="10,8,10,4" Spacing="3">
+            <StackPanel Orientation="Horizontal" Spacing="14">
+              <TextBlock Text="MATRIX"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <CheckBox Content="All 11 processes"
+                        FontSize="11"
+                        MinHeight="18"
+                        IsChecked="{Binding ShowAllProcesses, Mode=TwoWay}"
+                        ToolTip.Tip="Show every process column, including those without content" />
+              <CheckBox Content="Only rows with gaps or suspect links"
+                        FontSize="11"
+                        MinHeight="18"
+                        IsChecked="{Binding ShowOnlyIssues, Mode=TwoWay}" />
+            </StackPanel>
+            <TextBlock Text="{Binding SummaryText}"
+                       FontSize="10"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="• self    → covers    ← source    ↔ covers and source    ! gap    ? suspect"
+                       FontSize="10"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+          <Grid Grid.Row="1"
+                Margin="10,2,10,0"
+                Height="430"
+                RowDefinitions="26,*"
+                ColumnDefinitions="260,*">
+            <!-- Frozen item header -->
+            <Border Grid.Row="0" Grid.Column="0" Classes="traceheader" Width="260" Padding="6,0">
+              <TextBlock Text="ITEM" Classes="tracehead" HorizontalAlignment="Left" />
+            </Border>
+            <!-- Process headers follow the body's horizontal offset -->
+            <ScrollViewer Grid.Row="0"
+                          Grid.Column="1"
+                          x:Name="MatrixHeaderScroll"
+                          HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding Columns}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceMatrixColumnViewModel">
+                    <Border Classes="traceheader" ToolTip.Tip="{Binding Title}">
+                      <TextBlock Text="{Binding Process}" Classes="tracehead" />
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <!-- Frozen item column, kept in step with the body's vertical offset -->
+            <ScrollViewer Grid.Row="1"
+                          Grid.Column="0"
+                          x:Name="MatrixItemScroll"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Hidden"
+                          PointerWheelChanged="OnMatrixItemWheel">
+              <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceMatrixRowViewModel">
+                    <Button Classes="tracerow"
+                            Command="{Binding SelectCommand}"
+                            ToolTip.Tip="{Binding ToolTip}">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <TextBlock Text="{Binding Id}"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding Title}"
+                                   FontSize="10"
+                                   Margin="6,0,0,0"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <!-- Process cells: the only pane that scrolls in both directions -->
+            <ScrollViewer Grid.Row="1"
+                          Grid.Column="1"
+                          x:Name="MatrixBodyScroll"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          ScrollChanged="OnMatrixBodyScrollChanged">
+              <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TraceMatrixRowViewModel">
+                    <Border Classes="tracecellline">
+                      <ItemsControl ItemsSource="{Binding Cells}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TraceMatrixCellViewModel">
+                            <Button Classes="tracecell" ToolTip.Tip="{Binding ToolTip}">
+                              <TextBlock Classes="tracetext"
+                                         Classes.empty="{Binding IsEmpty}"
+                                         Classes.self="{Binding IsSelf}"
+                                         Classes.gap="{Binding HasGap}"
+                                         Classes.suspect="{Binding IsSuspect}"
+                                         Text="{Binding Text}" />
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+          <TextBlock Grid.Row="1"
+                     Text="Scan a folder to build the trace matrix."
+                     IsVisible="{Binding !HasRows}"
+                     IsHitTestVisible="False"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </Grid>
       </Border>
 
       <!-- Drill down -->

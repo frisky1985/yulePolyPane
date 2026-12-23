@@ -13,7 +13,8 @@ public enum AssuranceViewMode
     Matrix,
     Drill,
     Link,
-    Grid
+    Grid,
+    TraceMatrix
 }
 
 public enum VModelStationState
@@ -76,6 +77,7 @@ public sealed partial class VModelViewModel : ObservableObject
         _selectProcess = selectProcess;
         _selectItem = selectItem;
         _getSelectedItemId = getSelectedItemId;
+        TraceMatrix = new TraceMatrixViewModel(selectItem ?? (_ => { }));
 
         foreach (var kind in Enum.GetValues<TraceRelationKind>())
         {
@@ -104,6 +106,9 @@ public sealed partial class VModelViewModel : ObservableObject
     public ObservableCollection<VModelMatrixRowViewModel> MatrixRows { get; } = [];
     public ObservableCollection<VModelDrillRowViewModel> DrillRows { get; } = [];
     public ObservableCollection<VModelLinkNodeViewModel> LinkNodes { get; } = [];
+
+    /// <summary>Items by process matrix, distinct from the process by evidence package matrix.</summary>
+    public TraceMatrixViewModel TraceMatrix { get; }
 
     public string SummaryText
     {
@@ -428,11 +433,13 @@ public sealed partial class VModelViewModel : ObservableObject
 
     public bool IsGridMode => Mode == AssuranceViewMode.Grid;
 
+    public bool IsTraceMatrixMode => Mode == AssuranceViewMode.TraceMatrix;
+
     public bool ShowVCanvas => IsVModelMode && !UseGridFallback;
 
     public bool ShowFallbackNotice => IsVModelMode && UseGridFallback;
 
-    public bool ShowDetail => HasSelectedStation && !IsGridMode;
+    public bool ShowDetail => HasSelectedStation && !IsGridMode && !IsTraceMatrixMode;
 
     public void SetMode(AssuranceViewMode mode)
     {
@@ -448,6 +455,7 @@ public sealed partial class VModelViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDrillMode));
         OnPropertyChanged(nameof(IsLinkMode));
         OnPropertyChanged(nameof(IsGridMode));
+        OnPropertyChanged(nameof(IsTraceMatrixMode));
         OnPropertyChanged(nameof(ShowVCanvas));
         OnPropertyChanged(nameof(ShowFallbackNotice));
         OnPropertyChanged(nameof(ShowDetail));
@@ -491,6 +499,7 @@ public sealed partial class VModelViewModel : ObservableObject
         BuildMatrix();
         BuildDrill(assessments);
         BuildLinkMap();
+        TraceMatrix.Update(graph);
         ApplyLayout(_viewportWidth <= 0 ? 1100 : _viewportWidth);
         ApplyCoverage();
         ApplyIssuesFilter();

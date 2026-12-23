@@ -42,6 +42,13 @@ internal static class TraceReviewPdf
                     AddTable(column, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package), [2, 3, 3, 2, 2, 2, 2, 2, 4]);
                     AddTable(column, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package), [3, 2, 3, 2, 2]);
 
+                    column.Item().PageBreak();
+                    column.Item().Text("Traceability matrix").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
+                    column.Item().Text("Rows are items, columns are the eleven processes. A cell records self, coverage, source, gaps and suspect links; no score is computed.")
+                        .FontSize(8)
+                        .FontColor(Colors.Grey.Darken1);
+                    AddMatrixTable(column, TraceReviewContent.MatrixHeaders(), TraceReviewContent.MatrixRows(package));
+
                     if (package.SourceDocuments.Count > 0)
                     {
                         column.Item().PageBreak();
@@ -71,6 +78,52 @@ internal static class TraceReviewPdf
                 });
             });
         }).GeneratePdf(path);
+    }
+
+    private static void AddMatrixTable(
+        ColumnDescriptor column,
+        IReadOnlyList<string> headers,
+        IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        if (rows.Count == 0)
+        {
+            column.Item().Text("No entries.").FontColor(Colors.Grey.Darken1);
+            return;
+        }
+
+        var weights = new List<float> { 2, 2, 3 };
+        for (var index = 0; index < TraceProcessValues.All.Count; index++)
+        {
+            weights.Add(1);
+        }
+
+        weights.Add(2);
+        weights.Add(1);
+
+        column.Item().PaddingTop(6).Table(table =>
+        {
+            table.ColumnsDefinition(columns =>
+            {
+                foreach (var weight in weights)
+                {
+                    columns.RelativeColumn(weight);
+                }
+            });
+            table.Header(header =>
+            {
+                foreach (var value in headers)
+                {
+                    header.Cell().Background(Colors.Blue.Lighten4).Padding(2).Text(value).FontSize(6).SemiBold();
+                }
+            });
+            foreach (var row in rows)
+            {
+                foreach (var value in row)
+                {
+                    table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(2).Text(value).FontSize(6);
+                }
+            }
+        });
     }
 
     private static void AddTable(
