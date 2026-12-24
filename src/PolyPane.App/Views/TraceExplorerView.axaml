@@ -111,6 +111,21 @@
     <Style Selector="Button.table-row.selected /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
     </Style>
+    <Style Selector="Button.palette">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="8,5" />
+    </Style>
+    <Style Selector="Button.palette.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="Button.palette.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
     <Style Selector="TextBlock.table-cell">
       <Setter Property="Margin" Value="4,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -381,6 +396,37 @@
                           ItemsSource="{Binding TableProcesses}"
                           SelectedItem="{Binding SelectedTableProcess}" />
               </Grid>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2,0,0">
+                <ComboBox Grid.Column="0"
+                          Margin="0,0,8,0"
+                          MinHeight="26"
+                          FontSize="11"
+                          ItemsSource="{Binding SavedViews}"
+                          SelectedItem="{Binding SelectedSavedView}"
+                          ToolTip.Tip="Apply a saved filter view" />
+                <TextBox Grid.Column="1"
+                         Margin="0,0,8,0"
+                         Width="110"
+                         MinHeight="26"
+                         FontSize="11"
+                         Text="{Binding NewViewName}"
+                         Watermark="View name" />
+                <Button Grid.Column="2"
+                        Margin="0,0,6,0"
+                        Content="Save view"
+                        Command="{Binding SaveCurrentViewCommand}"
+                        FontSize="11"
+                        ToolTip.Tip="Save the current filters as a named view" />
+                <Button Grid.Column="3"
+                        Content="Delete"
+                        Command="{Binding DeleteSavedViewCommand}"
+                        FontSize="11"
+                        ToolTip.Tip="Delete the selected saved view" />
+              </Grid>
+              <TextBlock Text="{Binding SavedViewStatusText}"
+                         FontSize="10"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         TextWrapping="Wrap" />
               <Grid ColumnDefinitions="92,104,*,88,78,70,88">
                 <Button Grid.Column="0" Classes="table-head" Content="{Binding TableIdHeader}" Command="{Binding SortTableCommand}" CommandParameter="Id" />
                 <Button Grid.Column="1" Classes="table-head" Content="{Binding TableKindHeader}" Command="{Binding SortTableCommand}" CommandParameter="Kind" />
@@ -1014,6 +1060,135 @@
                     CornerRadius="6"
                     Padding="12">
               <StackPanel Spacing="6">
+                <TextBlock Classes="eyebrow" Text="{Binding ReviewsHeader}" />
+                <TextBlock Text="Review sessions anchored to a frozen baseline. Comments and conclusions are records, not signatures."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding ReviewRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceReviewRowViewModel">
+                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,1">
+                          <TextBlock Grid.Column="0"
+                                     Text="{Binding StatusText}"
+                                     FontSize="10"
+                                     Width="46"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                          <StackPanel Grid.Column="1" Spacing="0">
+                            <TextBlock Text="{Binding Title}"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding Detail}" />
+                            <TextBlock Text="{Binding Meta}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <Button Grid.Column="2"
+                                  Content="Open"
+                                  Command="{Binding OpenCommand}"
+                                  FontSize="11"
+                                  Padding="6,2" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <TextBox Watermark="New review title" Text="{Binding NewReviewTitle}" />
+                <ComboBox ItemsSource="{Binding ReviewBaselineOptions}"
+                          SelectedItem="{Binding SelectedReviewBaseline}"
+                          HorizontalAlignment="Stretch"
+                          ToolTip.Tip="Baseline this review is anchored to" />
+                <TextBox Watermark="Scope: comma-separated item ids (empty = whole baseline)"
+                         Text="{Binding NewReviewScope}" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="Create review" Command="{Binding CreateReviewCommand}" />
+                  <Button Content="Locate folder" Command="{Binding OpenReviewsFolderCommand}" />
+                </StackPanel>
+                <TextBlock Text="{Binding ReviewStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+
+                <StackPanel IsVisible="{Binding HasActiveReview}" Spacing="6">
+                  <Separator Margin="0,4" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding ActiveReviewTitle}"
+                               FontWeight="SemiBold"
+                               FontSize="13"
+                               TextWrapping="Wrap" />
+                    <Button Grid.Column="1"
+                            Content="Close detail"
+                            Command="{Binding CloseReviewDetailCommand}"
+                            FontSize="11" />
+                  </Grid>
+                  <TextBlock Text="{Binding ActiveReviewMeta}"
+                             FontSize="11"
+                             Foreground="{DynamicResource MutedTextBrush}"
+                             TextWrapping="Wrap" />
+                  <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding ReviewComments}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TraceReviewCommentRowViewModel">
+                          <StackPanel Margin="0,3" Spacing="2">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <TextBlock Text="{Binding Meta}"
+                                         FontSize="10"
+                                         Foreground="{DynamicResource MutedTextBrush}"
+                                         TextWrapping="Wrap" />
+                              <Button Grid.Column="1"
+                                      Content="Locate"
+                                      Command="{Binding LocateCommand}"
+                                      IsVisible="{Binding HasItem}"
+                                      FontSize="10"
+                                      Padding="6,1" />
+                            </Grid>
+                            <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                  <StackPanel IsVisible="{Binding IsActiveReviewOpen}" Spacing="6">
+                    <TextBox Watermark="Comment item id (empty = general)"
+                             Text="{Binding NewCommentItemId}" />
+                    <ComboBox ItemsSource="{Binding CommentKindOptions}"
+                              SelectedItem="{Binding SelectedCommentKind}"
+                              HorizontalAlignment="Stretch" />
+                    <TextBox Watermark="Comment text"
+                             Text="{Binding NewCommentText}"
+                             AcceptsReturn="True"
+                             MinHeight="48"
+                             TextWrapping="Wrap" />
+                    <Button Content="Add comment"
+                            HorizontalAlignment="Left"
+                            Command="{Binding AddReviewCommentCommand}" />
+                    <Separator Margin="0,2" />
+                    <ComboBox ItemsSource="{Binding ReviewOutcomeOptions}"
+                              SelectedItem="{Binding SelectedOutcome}"
+                              HorizontalAlignment="Stretch"
+                              ToolTip.Tip="Outcome recorded when the review is closed" />
+                    <TextBox Watermark="Conclusion notes" Text="{Binding ConclusionNotes}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Button Content="Close review" Command="{Binding CloseReviewCommand}" />
+                      <Button Content="Delete"
+                              Command="{Binding DeleteReviewCommand}"
+                              ToolTip.Tip="Only open reviews can be deleted" />
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBlock Classes="eyebrow" Text="{Binding DocumentsHeader}" />
                   <TextBlock Grid.Column="1"
@@ -1298,5 +1473,49 @@
 
       </StackPanel>
     </ScrollViewer>
+
+    <Border Grid.RowSpan="3"
+            IsVisible="{Binding IsCommandPaletteOpen}"
+            Background="#66000000"
+            ZIndex="100">
+      <Border Width="560"
+              MaxHeight="420"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Margin="0,60,0,0"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="12">
+        <StackPanel Spacing="8">
+          <TextBox x:Name="CommandPaletteInput"
+                   Text="{Binding CommandPaletteText}"
+                   Watermark="Command, item id, 'view &lt;name&gt;' or 'search &lt;text&gt;'..." />
+          <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="CommandPaletteList" ItemsSource="{Binding CommandPaletteItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceCommandPaletteItem">
+                  <Button Classes="palette"
+                          Classes.selected="{Binding IsSelected}"
+                          Command="{Binding RunCommand}">
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12" />
+                      <TextBlock Text="{Binding Detail}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <TextBlock Text="Enter to run · Up/Down to choose · Esc to close · Ctrl+K to toggle"
+                     FontSize="10"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>
 </UserControl>

@@ -34,7 +34,13 @@ public sealed partial class MarkdownTraceScanner
         _readGitHead = readGitHead;
     }
 
-    public async Task<TraceScanResult> ScanAsync(string rootPath, CancellationToken cancellationToken = default)
+    public Task<TraceScanResult> ScanAsync(string rootPath, CancellationToken cancellationToken = default) =>
+        ScanAsync(rootPath, cache: null, cancellationToken);
+
+    public async Task<TraceScanResult> ScanAsync(
+        string rootPath,
+        TraceScanCacheStore? cache,
+        CancellationToken cancellationToken = default)
     {
         var root = Path.GetFullPath(rootPath);
         if (!Directory.Exists(root))
@@ -47,6 +53,8 @@ public sealed partial class MarkdownTraceScanner
         var diagnostics = new List<TraceDiagnostic>();
         var versionParts = new List<string>();
         var gitHead = _readGitHead(root);
+        var cached = cache is null ? null : await cache.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var refreshed = new Dictionary<string, TraceScanCacheEntry>(StringComparer.Ordinal);
 
         foreach (var file in EnumerateMarkdownFiles(root))
         {
@@ -68,6 +76,24 @@ public sealed partial class MarkdownTraceScanner
                 continue;
             }
 
+            var relativePath = Path.GetRelativePath(root, file);
+            var fingerprint = HashText(string.Join('\n', lines));
+            if (cached is not null &&
+                cached.TryGetValue(relativePath, out var hit) &&
+                string.Equals(hit.ContentHash, fingerprint, StringComparison.Ordinal))
+            {
+                declarations.AddRange(hit.Declarations);
+                references.AddRange(hit.References);
+                diagnostics.AddRange(hit.Diagnostics);
+                versionParts.AddRange(hit.VersionParts);
+                refreshed[relativePath] = hit;
+                continue;
+            }
+
+            var declarationStart = declarations.Count;
+            var referenceStart = references.Count;
+            var diagnosticStart = diagnostics.Count;
+            var versionStart = versionParts.Count;
             var headings = FindHeadings(lines);
             var blocks = ParseBlocks(lines, file, headings, root, gitHead, diagnostics);
             foreach (var block in blocks)
@@ -77,6 +103,30 @@ public sealed partial class MarkdownTraceScanner
             }
 
             CollectInlineReferences(lines, file, blocks, references);
+
+            if (cache is not null)
+            {
+                refreshed[relativePath] = new TraceScanCacheEntry
+                {
+                    ContentHash = fingerprint,
+                    Declarations = [.. declarations.Skip(declarationStart)],
+                    References = [.. references.Skip(referenceStart)],
+                    Diagnostics = [.. diagnostics.Skip(diagnosticStart)],
+                    VersionParts = [.. versionParts.Skip(versionStart)]
+                };
+            }
+        }
+
+        if (cache is not null)
+        {
+            try
+            {
+                await cache.SaveAsync(refreshed, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A cache that cannot be written must never fail the scan itself.
+            }
         }
 
         var revision = gitHead ?? $"sha256:{HashText(string.Join('\n', versionParts))}";

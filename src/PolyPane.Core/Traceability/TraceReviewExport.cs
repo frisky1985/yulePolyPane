@@ -19,6 +19,8 @@ public sealed record TraceExportFile(
     string Sha256,
     long Length);
 
+public sealed record TraceReviewExportReview(string Id, string Sha256);
+
 public sealed record TraceReviewExportManifest
 {
     public required string BaselineId { get; init; }
@@ -27,6 +29,7 @@ public sealed record TraceReviewExportManifest
     public required DateTimeOffset ExportedAt { get; init; }
     public required string ApprovalSummary { get; init; }
     public required IReadOnlyList<TraceExportFile> Files { get; init; }
+    public IReadOnlyList<TraceReviewExportReview> Reviews { get; init; } = [];
 }
 
 public sealed record TraceReviewExportResult(
@@ -49,6 +52,9 @@ public sealed record TraceReviewPackage
     public required DateTimeOffset ExportedAt { get; init; }
     public required string ApprovalSummary { get; init; }
     public required IReadOnlyList<TraceReviewSourceDocument> SourceDocuments { get; init; }
+
+    /// <summary>Closed review sessions anchored to this baseline.</summary>
+    public IReadOnlyList<TraceReviewSession> Reviews { get; init; } = [];
 }
 
 /// <summary>
@@ -97,7 +103,13 @@ public sealed class TraceReviewExporter
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var package = TraceReviewContent.Load(_projectRoot, baseline, exportedAt);
+        var reviewStore = new TraceReviewStore(_projectRoot);
+        var reviewCatalog = await reviewStore.ListAsync(cancellationToken).ConfigureAwait(false);
+        var reviews = reviewCatalog.Sessions
+            .Where(session => !session.IsOpen &&
+                              string.Equals(session.BaselineContentHash, baseline.ContentHash, StringComparison.Ordinal))
+            .ToList();
+        var package = TraceReviewContent.Load(_projectRoot, baseline, exportedAt) with { Reviews = reviews };
         Directory.CreateDirectory(ExportsRoot);
         var packageName = CreatePackageName(baseline.BaselineId, exportedAt);
         var destination = Path.Combine(ExportsRoot, packageName);
@@ -146,6 +158,21 @@ public sealed class TraceReviewExporter
                     bytes.LongLength));
             }
 
+            var reviewRefs = new List<TraceReviewExportReview>(reviews.Count);
+            foreach (var review in reviews)
+            {
+                var reviewPath = reviewStore.GetPath(review.Id);
+                if (!File.Exists(reviewPath))
+                {
+                    continue;
+                }
+
+                var reviewBytes = await File.ReadAllBytesAsync(reviewPath, cancellationToken).ConfigureAwait(false);
+                reviewRefs.Add(new TraceReviewExportReview(
+                    review.Id,
+                    TraceBaselineHasher.ComputeSha256(reviewBytes)));
+            }
+
             var manifest = new TraceReviewExportManifest
             {
                 BaselineId = baseline.BaselineId,
@@ -153,7 +180,8 @@ public sealed class TraceReviewExporter
                 FrozenAt = baseline.FrozenAt,
                 ExportedAt = exportedAt,
                 ApprovalSummary = package.ApprovalSummary,
-                Files = files
+                Files = files,
+                Reviews = reviewRefs
             };
             var manifestPath = Path.Combine(temporary, "manifest.json");
             await File.WriteAllTextAsync(
@@ -344,8 +372,33 @@ internal static class TraceReviewContent
                 process.ErrorCount.ToString()
             ])];
 
-    internal static IReadOnlyList<(string Label, string Value)> Metadata(TraceReviewPackage package) =>
+    internal static IReadOnlyList<IReadOnlyList<string>> ReviewCommentRows(TraceReviewSession review) =>
+        [.. review.Comments.Select(comment => (IReadOnlyList<string>)
+        [
+            comment.At.ToString("yyyy-MM-dd HH:mm"),
+            comment.Author,
+            comment.ItemId.Length == 0 ? "(general)" : comment.ItemId,
+            comment.Kind.ToString(),
+            comment.Text
+        ])];
+
+    internal static IReadOnlyList<(string Label, string Value)> ReviewMetadata(TraceReviewSession review) =>
     [
+        ("Review", $"{review.Id} · {review.Title}"),
+        ("Baseline", $"{review.BaselineId} · {review.BaselineContentHash}"),
+        ("Scope", review.CoversWholeBaseline
+            ? "Whole baseline"
+            : $"{review.ItemIds.Count} item(s): {string.Join(", ", review.ItemIds)}"),
+        ("Created", $"{review.CreatedAt:yyyy-MM-dd HH:mm} by {review.CreatedBy}"),
+        ("Closed", review.ClosedAt is { } closedAt
+            ? $"{closedAt:yyyy-MM-dd HH:mm} by {review.ClosedBy}"
+            : "Open"),
+        ("Outcome", review.Conclusion is { } conclusion
+            ? $"{conclusion.Outcome}{(conclusion.Notes.Length > 0 ? $" · {conclusion.Notes}" : string.Empty)}"
+            : "—")
+    ];
+
+    internal static IReadOnlyList<(string Label, string Value)> Metadata(TraceReviewPackage package) =>    [
         ("Project", package.ProjectName),
         ("Baseline", package.Baseline.BaselineId),
         ("Source revision", package.Baseline.SourceRevision),
@@ -426,6 +479,7 @@ internal static class TraceReviewHtml
         AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
         AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
         AppendMatrix(html, package);
+        AppendReviews(html, package);
 
         if (package.SourceDocuments.Count > 0)
         {
@@ -509,6 +563,35 @@ internal static class TraceReviewHtml
         }
 
         html.AppendLine("</tbody></table>");
+    }
+
+    private static void AppendReviews(StringBuilder html, TraceReviewPackage package)
+    {
+        if (package.Reviews.Count == 0)
+        {
+            return;
+        }
+
+        html.AppendLine("<h2>Reviews</h2>");
+        html.AppendLine("<p class=\"muted\">Closed review sessions anchored to this baseline. They record discussion and conclusions, not signatures.</p>");
+        foreach (var review in package.Reviews)
+        {
+            html.AppendLine("<section class=\"source\">");
+            html.AppendLine($"<h3>{Encode(review.Title)}</h3>");
+            html.AppendLine("<dl>");
+            foreach (var (label, value) in TraceReviewContent.ReviewMetadata(review))
+            {
+                html.AppendLine($"<dt>{Encode(label)}</dt><dd>{Encode(value)}</dd>");
+            }
+
+            html.AppendLine("</dl>");
+            AppendTable(
+                html,
+                "Comments",
+                ["Time", "Author", "Item", "Kind", "Text"],
+                TraceReviewContent.ReviewCommentRows(review));
+            html.AppendLine("</section>");
+        }
     }
 
     private static string Encode(string value) => WebUtility.HtmlEncode(value);

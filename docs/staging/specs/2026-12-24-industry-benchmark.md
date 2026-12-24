@@ -160,3 +160,25 @@ Enterprise Architect 并非原生 ASPICE 工具，其价值在通用需求/追�
 - 不迁移：UML/SysML/AUTOSAR 建模与 XMI、共享仓库与权限（v2.x 另行评估）、Baseline Revert 与 LemonTree 三方自动合并（与不可变基线、Markdown 事实源冲突，最多提供基线文本查看）。
 
 设计稿：`docs/staging/specs/2026-12-24-v1.9-review-and-saved-views.md`，含评审会话与保存视图的数据模型、存储与完整性、审计动作、界面、评审包附页、测试与里程碑。
+
+## 10. v1.9 交付内容
+
+### 10.1 评审会话与评审包
+
+- `TraceReview*` 提供基线锚定的评审会话、范围校验、评论与结论；关闭时写入 `ClosedContentHash`，加载时重算校验，关闭后只读。打开、评论和关闭分别写入 `review.session.open`、`review.session.comment`、`review.session.close` 审计动作。
+- REVIEWS 卡片支持创建、定位条目、追加评论、选择结论和关闭会话；操作者沿用操作系统用户名，不构成认证、签署或合规判定。
+- HTML/PDF 评审包新增 Reviews 附页，仅纳入当前基线上已关闭的会话；manifest 记录评审源文件 SHA-256。Xvfb 验收已核对评论、结论、关闭只读状态、附页内容及 manifest 哈希一致性。
+
+### 10.2 保存视图、全局搜索与命令面板
+
+- `TraceSavedView` 将名称与现有 `Search / Kind / Process / Column / Descending` 表格查询保存到 `.polypane/trace/views.json`；重名、未知字段、非法枚举和非法过程拒绝加载，保存采用原子写。
+- `Ctrl+K` 在主窗口统一打开命令面板，支持现有命令、保存视图、条目定位与 `search <text>`；Enter 执行、Up/Down 选择（选中项高亮并自动滚入可视区）、Esc 关闭。条目定位与表格搜索沿用既有过滤和选择管线，属性值搜索通过同一条表格查询完成。
+- 评审评论引用的条目若已不在当前图中，保留原 ID 并标注 `missing in baseline`，不再提供定位按钮，也不阻断会话查看。
+- Xvfb 验收已覆盖 `SYSR` 过滤、方向键与 Enter 定位 `SYSR-001`、Esc 关闭，以及保存视图的保存、过滤恢复和删除。
+
+### 10.3 增量扫描与验证
+
+- `.polypane/trace/scan-cache.json` 按相对路径与规范化文本 SHA-256 复用 Markdown 解析产物；变更文件重新解析，删除文件移出缓存。缓存损坏自动全量重建，写失败不阻断扫描，缓存不进入基线哈希。
+- 缓存一致性基准覆盖 100 个文件、共 1 万条目；演示项目二次扫描后 12 个条目的 revision 保持一致，缓存仅包含 4 个 Markdown 源文件。
+- 全量 `dotnet test PolyPane.slnx -c Release` 241 项全绿，`dotnet build PolyPane.slnx -c Release` 0 警告、0 错误；应用版本更新为 1.9.0。
+- Xvfb 截图见 `artifacts/v1.9/`：`command-palette.png`、`review-closed.png`、`saved-view.png`、`trace-explorer.png`。

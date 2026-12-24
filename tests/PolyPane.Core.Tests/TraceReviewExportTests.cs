@@ -189,6 +189,56 @@ public sealed class TraceReviewExportTests
             DateTimeOffset.UtcNow));
     }
 
+    [Fact]
+    public async Task Export_includes_closed_reviews_for_the_same_baseline_only()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+        var now = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+        var store = new TraceReviewStore(temp.Root);
+
+        var matching = TraceReview.Create("ASPICE review", baseline, null, "alice", now);
+        matching = TraceReview.AddComment(
+            matching,
+            baseline,
+            baseline.Nodes[0].Id,
+            TraceReviewCommentKind.Concern,
+            "Owner missing.",
+            "bob",
+            now);
+        matching = TraceReview.Close(matching, TraceReviewOutcome.AcceptedWithFollowUp, "Follow up.", "bob", now);
+        await store.SaveAsync(matching);
+
+        await store.SaveAsync(TraceReview.Create("Open review", baseline, null, "alice", now));
+        var other = TraceReview.Create("Other baseline review", baseline, null, "alice", now) with
+        {
+            BaselineId = "BL-OTHER",
+            BaselineContentHash = "sha256:other"
+        };
+        await store.SaveAsync(TraceReview.Close(other, TraceReviewOutcome.Accepted, null, "bob", now));
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html, TraceExportFormat.Pdf],
+            now);
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        Assert.Contains("Reviews", html, StringComparison.Ordinal);
+        Assert.Contains("ASPICE review", html, StringComparison.Ordinal);
+        Assert.Contains("Owner missing.", html, StringComparison.Ordinal);
+        Assert.Contains("AcceptedWithFollowUp", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open review", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Other baseline review", html, StringComparison.Ordinal);
+
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.ManifestPath));
+        var reviews = manifest.RootElement.GetProperty("reviews").EnumerateArray().ToList();
+        var entry = Assert.Single(reviews);
+        Assert.Equal(matching.Id, entry.GetProperty("id").GetString());
+        var expectedHash = TraceBaselineHasher.ComputeSha256(
+            await File.ReadAllBytesAsync(store.GetPath(matching.Id)));
+        Assert.Equal(expectedHash, entry.GetProperty("sha256").GetString());
+    }
+
     private static async Task<(TraceBaseline Baseline, string Revision)> CreateBaselineAsync(string root)
     {
         foreach (var file in DemoTraceProject.CreateFiles())

@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using PolyPane.App.ViewModels;
@@ -14,6 +16,57 @@ public sealed partial class TraceExplorerView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    public void FocusCommandPalette() => Dispatcher.UIThread.Post(
+        () => this.FindControl<TextBox>("CommandPaletteInput")?.Focus(),
+        DispatcherPriority.Input);
+
+    /// <summary>Keeps the keyboard-selected palette entry inside the visible list.</summary>
+    private void ScrollCommandPaletteSelection()
+    {
+        if (_viewModel?.SelectedCommandPaletteItem is not { } item)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (this.FindControl<ItemsControl>("CommandPaletteList")?.ContainerFromItem(item) is Control container)
+            {
+                container.BringIntoView();
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Enter/Up/Down/Esc work while the command palette is open.</summary>
+    private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_viewModel is null || !_viewModel.IsCommandPaletteOpen)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Escape:
+                _viewModel.CloseCommandPalette();
+                e.Handled = true;
+                break;
+            case Key.Enter:
+                _viewModel.ExecuteCommandPaletteItemCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                _viewModel.MoveCommandPaletteSelection(1);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                _viewModel.MoveCommandPaletteSelection(-1);
+                e.Handled = true;
+                break;
+        }
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
@@ -45,6 +98,9 @@ public sealed partial class TraceExplorerView : UserControl
                 // The rendered tree is reused for another node in the same file,
                 // so the focus band has to be redrawn even without a new markdown.
                 RenderMarkdown();
+                break;
+            case nameof(TraceExplorerViewModel.SelectedCommandPaletteItem):
+                ScrollCommandPaletteSelection();
                 break;
         }
     }

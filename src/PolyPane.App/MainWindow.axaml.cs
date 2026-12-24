@@ -44,6 +44,7 @@ public sealed partial class MainWindow : Window
         _viewModel.FocusFilterRequested += OnFocusFilterRequested;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Bubble, true);
+        AddHandler(KeyDownEvent, OnCommandPaletteKeyDown, RoutingStrategies.Tunnel);
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
     }
@@ -160,6 +161,26 @@ public sealed partial class MainWindow : Window
         {
             _viewModel.FourPaneRowRatio = rows[0].ActualHeight / rowSpace;
         }
+    }
+
+    private void OnCommandPaletteKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!_viewModel.IsProcessView || e.Key != Key.K || e.KeyModifiers != KeyModifiers.Control)
+        {
+            return;
+        }
+
+        if (_viewModel.TraceExplorer.IsCommandPaletteOpen)
+        {
+            _viewModel.TraceExplorer.CloseCommandPalette();
+        }
+        else
+        {
+            _viewModel.TraceExplorer.OpenCommandPalette();
+            this.GetVisualDescendants().OfType<TraceExplorerView>().FirstOrDefault()?.FocusCommandPalette();
+        }
+
+        e.Handled = true;
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -298,6 +319,7 @@ public sealed partial class MainWindow : Window
         _viewModel.FocusFilterRequested -= OnFocusFilterRequested;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         RemoveHandler(KeyDownEvent, OnWindowKeyDown);
+        RemoveHandler(KeyDownEvent, OnCommandPaletteKeyDown);
         Closing -= OnWindowClosing;
         Closed -= OnWindowClosed;
     }

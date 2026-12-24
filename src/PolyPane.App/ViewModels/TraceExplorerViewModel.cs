@@ -320,6 +320,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         SelectedTemplateKind = TemplateKinds.First(option => option.Kind == TraceNodeKind.SystemRequirement);
         RebuildRuleRows();
+        SelectedCommentKind = CommentKindOptions[0];
+        SelectedOutcome = ReviewOutcomeOptions[0];
     }
 
     public VModelViewModel VModel { get; }
@@ -1130,7 +1132,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         {
             ProjectPath = rootPath;
             OnPropertyChanged(nameof(ProjectName));
-            var scan = await new MarkdownTraceScanner().ScanAsync(rootPath, cancellation.Token);
+            var scan = await new MarkdownTraceScanner().ScanAsync(
+                rootPath,
+                new TraceScanCacheStore(rootPath),
+                cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
 
             var graph = TraceGraphBuilder.Build(scan);
@@ -1149,6 +1154,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             _ruleSourceGraph = graph;
             _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(scan.RootPath, cancellation.Token);
             ApplyGraph(TraceRuleTailoring.Apply(graph, _ruleConfiguration));
+            await RefreshReviewsAsync(cancellation.Token);
+            await RefreshSavedViewsAsync(cancellation.Token);
             _lastScanRevision = scan.Revision;
             RevisionText = $"Revision {TraceNodeViewModel.ShortRevision(scan.Revision)}";
             await RefreshDocumentsAsync(scan.RootPath, cancellation.Token);
@@ -1318,6 +1325,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 _baseline.BaselineId,
                 $"{_baseline.NodeCount} item(s) · {_baseline.RelationCount} link(s)");
             await RefreshAuditAsync();
+            await RefreshReviewsAsync();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or InvalidDataException)
@@ -1553,6 +1561,633 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         RuleSummary = _ruleConfiguration.HasOverrides
             ? $"{_ruleConfiguration.EnabledCount}/{total} active · {_ruleConfiguration.Settings.Count} override(s)"
             : $"{total}/{total} active · defaults";
+    }
+
+    private TraceReviewSession? _activeReview;
+    private IReadOnlyList<TraceBaseline> _reviewBaselines = [];
+
+    [ObservableProperty]
+    private string _reviewsHeader = "REVIEWS (0)";
+
+    [ObservableProperty]
+    private string _reviewStatusText = "No review sessions yet.";
+
+    [ObservableProperty]
+    private string _newReviewTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _newReviewScope = string.Empty;
+
+    [ObservableProperty]
+    private TraceBaselineOptionViewModel? _selectedReviewBaseline;
+
+    [ObservableProperty]
+    private bool _hasActiveReview;
+
+    [ObservableProperty]
+    private bool _isActiveReviewOpen;
+
+    [ObservableProperty]
+    private string _activeReviewTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _activeReviewMeta = string.Empty;
+
+    [ObservableProperty]
+    private string _newCommentItemId = string.Empty;
+
+    [ObservableProperty]
+    private string _newCommentText = string.Empty;
+
+    [ObservableProperty]
+    private TraceCommentKindOption? _selectedCommentKind;
+
+    [ObservableProperty]
+    private TraceOutcomeOption? _selectedOutcome;
+
+    [ObservableProperty]
+    private string _conclusionNotes = string.Empty;
+
+    public ObservableCollection<TraceReviewRowViewModel> ReviewRows { get; } = [];
+    public ObservableCollection<TraceBaselineOptionViewModel> ReviewBaselineOptions { get; } = [];
+    public ObservableCollection<TraceReviewCommentRowViewModel> ReviewComments { get; } = [];
+
+    public IReadOnlyList<TraceCommentKindOption> CommentKindOptions { get; } =
+    [
+        new(TraceReviewCommentKind.Comment, "Comment"),
+        new(TraceReviewCommentKind.Concern, "Concern"),
+        new(TraceReviewCommentKind.Decision, "Decision")
+    ];
+
+    public IReadOnlyList<TraceOutcomeOption> ReviewOutcomeOptions { get; } =
+    [
+        new(TraceReviewOutcome.Accepted, "Accepted"),
+        new(TraceReviewOutcome.AcceptedWithFollowUp, "Accepted with follow-up"),
+        new(TraceReviewOutcome.ReworkRequired, "Rework required"),
+        new(TraceReviewOutcome.NoConclusion, "No conclusion")
+    ];
+
+    private async Task RefreshReviewsAsync(CancellationToken cancellationToken = default)
+    {
+        ReviewRows.Clear();
+        ReviewBaselineOptions.Clear();
+        if (_scannedRoot.Length == 0)
+        {
+            ReviewsHeader = "REVIEWS (0)";
+            ReviewStatusText = "Scan a project to start reviews.";
+            _activeReview = null;
+            HasActiveReview = false;
+            return;
+        }
+
+        try
+        {
+            _reviewBaselines = (await new TraceBaselineStore(_scannedRoot).LoadAllAsync(cancellationToken))
+                .OrderByDescending(baseline => baseline.FrozenAt)
+                .ToList();
+            var previousBaseline = SelectedReviewBaseline?.Id;
+            foreach (var baseline in _reviewBaselines)
+            {
+                ReviewBaselineOptions.Add(new TraceBaselineOptionViewModel(baseline));
+            }
+
+            SelectedReviewBaseline = ReviewBaselineOptions.FirstOrDefault(option => option.Id == previousBaseline)
+                                     ?? ReviewBaselineOptions.FirstOrDefault();
+
+            var catalog = await new TraceReviewStore(_scannedRoot).ListAsync(cancellationToken);
+            foreach (var session in catalog.Sessions)
+            {
+                ReviewRows.Add(new TraceReviewRowViewModel(session, OpenReview));
+            }
+
+            ReviewsHeader = $"REVIEWS ({catalog.Sessions.Count})";
+            ReviewStatusText = catalog.Problems.Count > 0
+                ? string.Join(" · ", catalog.Problems)
+                : catalog.Sessions.Count == 0
+                    ? "No review sessions yet. Reviews are anchored to a frozen baseline."
+                    : $"{catalog.Sessions.Count(session => session.IsOpen)} open · {catalog.Sessions.Count(session => !session.IsOpen)} closed";
+
+            if (_activeReview is not null)
+            {
+                var refreshed = catalog.Sessions.FirstOrDefault(session => session.Id == _activeReview.Id);
+                if (refreshed is null)
+                {
+                    _activeReview = null;
+                    HasActiveReview = false;
+                }
+                else
+                {
+                    _activeReview = refreshed;
+                    MapActiveReview();
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidDataException or InvalidOperationException)
+        {
+            ReviewsHeader = "REVIEWS";
+            ReviewStatusText = $"Reviews could not be loaded: {exception.Message}";
+        }
+    }
+
+    private void OpenReview(TraceReviewRowViewModel row)
+    {
+        _activeReview = row.Session;
+        MapActiveReview();
+    }
+
+    private void MapActiveReview()
+    {
+        ReviewComments.Clear();
+        if (_activeReview is not { } review)
+        {
+            HasActiveReview = false;
+            IsActiveReviewOpen = false;
+            return;
+        }
+
+        HasActiveReview = true;
+        IsActiveReviewOpen = review.IsOpen;
+        ActiveReviewTitle = review.Title;
+        var scope = review.CoversWholeBaseline ? "whole baseline" : string.Join(", ", review.ItemIds);
+        var outcome = review.Conclusion is { } recorded
+            ? ReviewOutcomeOptions.FirstOrDefault(option => option.Outcome == recorded.Outcome)?.Label ??
+              recorded.Outcome.ToString()
+            : string.Empty;
+        var closed = review.ClosedAt is { } closedAt
+            ? $"closed {closedAt:yyyy-MM-dd HH:mm} by {review.ClosedBy} · {outcome}"
+            : "open";
+        var shortHash = review.BaselineContentHash.Length > 8
+            ? review.BaselineContentHash[..8]
+            : review.BaselineContentHash;
+        ActiveReviewMeta = $"{review.Id} · {closed}\nBaseline {review.BaselineId} · {shortHash}\nScope: {scope}";
+        foreach (var comment in review.Comments)
+        {
+            ReviewComments.Add(new TraceReviewCommentRowViewModel(comment, CreateSelection(comment.ItemId)));
+        }
+
+        if (review.Conclusion is { } conclusion)
+        {
+            SelectedOutcome = ReviewOutcomeOptions.FirstOrDefault(option => option.Outcome == conclusion.Outcome);
+            ConclusionNotes = conclusion.Notes;
+        }
+    }
+
+    [RelayCommand]
+    private void CloseReviewDetail()
+    {
+        _activeReview = null;
+        HasActiveReview = false;
+        NewCommentItemId = string.Empty;
+        NewCommentText = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task CreateReviewAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            ReviewStatusText = "Scan a project before starting a review.";
+            return;
+        }
+
+        try
+        {
+            var selected = SelectedReviewBaseline;
+            var baseline = selected is null
+                ? _baseline
+                : _reviewBaselines.FirstOrDefault(item => item.BaselineId == selected.Id);
+            if (baseline is null)
+            {
+                ReviewStatusText = "Freeze a baseline before starting a review.";
+                return;
+            }
+
+            var scope = NewReviewScope.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var review = TraceReview.Create(NewReviewTitle, baseline, scope, Environment.UserName, DateTimeOffset.Now);
+            await new TraceReviewStore(_scannedRoot).SaveAsync(review);
+            await TryAuditAsync(
+                TraceAuditActions.ReviewSessionOpen,
+                review.Id,
+                $"{review.Title} · {review.BaselineId} · {(review.CoversWholeBaseline ? "whole baseline" : $"{review.ItemIds.Count} item(s)")}");
+            NewReviewTitle = string.Empty;
+            NewReviewScope = string.Empty;
+            _activeReview = review;
+            MapActiveReview();
+            await RefreshReviewsAsync();
+            await RefreshAuditAsync();
+            ReviewStatusText = $"Review {review.Id} created.";
+            _reportStatus(ReviewStatusText);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException
+                                             or IOException or InvalidOperationException)
+        {
+            ReviewStatusText = exception.Message;
+            _reportStatus($"Review could not be created: {exception.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task AddReviewCommentAsync()
+    {
+        if (_activeReview is not { IsOpen: true } review)
+        {
+            return;
+        }
+
+        try
+        {
+            var baseline = _reviewBaselines.FirstOrDefault(item =>
+                               string.Equals(item.ContentHash, review.BaselineContentHash, StringComparison.Ordinal))
+                           ?? _baseline;
+            if (baseline is null)
+            {
+                ReviewStatusText = "The anchored baseline is not available.";
+                return;
+            }
+
+            var kind = SelectedCommentKind?.Kind ?? TraceReviewCommentKind.Comment;
+            _activeReview = TraceReview.AddComment(
+                review,
+                baseline,
+                NewCommentItemId,
+                kind,
+                NewCommentText,
+                Environment.UserName,
+                DateTimeOffset.Now);
+            await new TraceReviewStore(_scannedRoot).SaveAsync(_activeReview);
+            await TryAuditAsync(
+                TraceAuditActions.ReviewSessionComment,
+                review.Id,
+                $"{(string.IsNullOrWhiteSpace(NewCommentItemId) ? "general" : NewCommentItemId.Trim())} · {kind}");
+            NewCommentText = string.Empty;
+            MapActiveReview();
+            await RefreshReviewsAsync();
+            await RefreshAuditAsync();
+            ReviewStatusText = "Comment added.";
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException
+                                             or IOException or InvalidOperationException)
+        {
+            ReviewStatusText = exception.Message;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CloseReviewAsync()
+    {
+        if (_activeReview is not { IsOpen: true } review)
+        {
+            return;
+        }
+
+        try
+        {
+            var outcome = SelectedOutcome?.Outcome ?? TraceReviewOutcome.NoConclusion;
+            _activeReview = TraceReview.Close(
+                review,
+                outcome,
+                ConclusionNotes,
+                Environment.UserName,
+                DateTimeOffset.Now);
+            await new TraceReviewStore(_scannedRoot).SaveAsync(_activeReview);
+            await TryAuditAsync(
+                TraceAuditActions.ReviewSessionClose,
+                review.Id,
+                $"{outcome} · {review.Comments.Count} comment(s)");
+            MapActiveReview();
+            await RefreshReviewsAsync();
+            await RefreshAuditAsync();
+            ReviewStatusText = $"Review {review.Id} closed ({outcome}).";
+            _reportStatus(ReviewStatusText);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException
+                                             or IOException or InvalidOperationException)
+        {
+            ReviewStatusText = exception.Message;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteReviewAsync()
+    {
+        if (_activeReview is not { IsOpen: true } review)
+        {
+            return;
+        }
+
+        try
+        {
+            await new TraceReviewStore(_scannedRoot).DeleteAsync(review.Id);
+            _activeReview = null;
+            HasActiveReview = false;
+            await RefreshReviewsAsync();
+            ReviewStatusText = $"Review {review.Id} deleted.";
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException
+                                             or InvalidOperationException)
+        {
+            ReviewStatusText = exception.Message;
+        }
+    }
+
+    private IReadOnlyList<TraceSavedView> _savedViews = [];
+
+    [ObservableProperty]
+    private TraceSavedView? _selectedSavedView;
+
+    [ObservableProperty]
+    private string _newViewName = string.Empty;
+
+    [ObservableProperty]
+    private string _savedViewStatusText = "No saved views.";
+
+    public ObservableCollection<TraceSavedView> SavedViews { get; } = [];
+
+    partial void OnSelectedSavedViewChanged(TraceSavedView? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        TableSearch = value.Search;
+        SelectedTableKind = TableKinds.FirstOrDefault(option => option.Kind == value.Kind) ?? TableKinds[0];
+        SelectedTableProcess = value.Process ?? AllProcesses;
+        TableColumn = value.Column;
+        TableDescending = value.Descending;
+        SavedViewStatusText = $"View '{value.Name}' applied.";
+    }
+
+    [RelayCommand]
+    private async Task SaveCurrentViewAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            SavedViewStatusText = "Scan a project before saving views.";
+            return;
+        }
+
+        var name = NewViewName.Trim();
+        if (name.Length == 0)
+        {
+            name = SelectedSavedView?.Name ?? $"View {_savedViews.Count + 1}";
+        }
+
+        try
+        {
+            var view = new TraceSavedView
+            {
+                Name = name,
+                Search = TableSearch,
+                Kind = SelectedTableKind?.Kind,
+                Process = SelectedTableProcess == AllProcesses ? null : SelectedTableProcess,
+                Column = TableColumn,
+                Descending = TableDescending
+            };
+            _savedViews =
+            [
+                .. _savedViews.Where(item => !string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)),
+                view
+            ];
+            await new TraceSavedViewStore(_scannedRoot).SaveAsync(_savedViews);
+            NewViewName = string.Empty;
+            RefreshSavedViewList(name);
+            SavedViewStatusText = $"View '{name}' saved.";
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
+        {
+            SavedViewStatusText = exception.Message;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteSavedViewAsync()
+    {
+        if (SelectedSavedView is not { } view || _scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _savedViews = [.. _savedViews.Where(item => item.Name != view.Name)];
+            await new TraceSavedViewStore(_scannedRoot).SaveAsync(_savedViews);
+            RefreshSavedViewList(null);
+            SavedViewStatusText = $"View '{view.Name}' deleted.";
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
+        {
+            SavedViewStatusText = exception.Message;
+        }
+    }
+
+    private async Task RefreshSavedViewsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            _savedViews = [];
+            SavedViews.Clear();
+            return;
+        }
+
+        try
+        {
+            _savedViews = await new TraceSavedViewStore(_scannedRoot).LoadAsync(cancellationToken);
+            SavedViewStatusText = _savedViews.Count == 0
+                ? "No saved views."
+                : $"{_savedViews.Count} saved view(s) in .polypane/trace/views.json";
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
+        {
+            _savedViews = [];
+            SavedViewStatusText = $"Saved views ignored: {exception.Message}";
+        }
+
+        RefreshSavedViewList(null);
+    }
+
+    private void RefreshSavedViewList(string? selectName)
+    {
+        SavedViews.Clear();
+        foreach (var view in _savedViews)
+        {
+            SavedViews.Add(view);
+        }
+
+        SelectedSavedView = SavedViews.FirstOrDefault(view => view.Name == selectName);
+    }
+
+    [ObservableProperty]
+    private bool _isCommandPaletteOpen;
+
+    [ObservableProperty]
+    private string _commandPaletteText = string.Empty;
+
+    [ObservableProperty]
+    private TraceCommandPaletteItem? _selectedCommandPaletteItem;
+
+    public ObservableCollection<TraceCommandPaletteItem> CommandPaletteItems { get; } = [];
+
+    public void OpenCommandPalette()
+    {
+        CommandPaletteText = string.Empty;
+        RebuildCommandPalette();
+        IsCommandPaletteOpen = true;
+    }
+
+    public void CloseCommandPalette() => IsCommandPaletteOpen = false;
+
+    private async Task RescanFromPaletteAsync()
+    {
+        if (_scannedRoot.Length > 0)
+        {
+            await ScanAsync(_scannedRoot);
+            return;
+        }
+
+        var path = await _pickFolder();
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            await ScanAsync(path);
+        }
+    }
+
+    partial void OnCommandPaletteTextChanged(string value) => RebuildCommandPalette();
+
+    [RelayCommand]
+    private void ExecuteCommandPaletteItem(TraceCommandPaletteItem? item)
+    {
+        (item ?? SelectedCommandPaletteItem)?.RunCommand.Execute(null);
+    }
+
+    public void MoveCommandPaletteSelection(int delta)
+    {
+        if (CommandPaletteItems.Count == 0)
+        {
+            return;
+        }
+
+        var index = SelectedCommandPaletteItem is null
+            ? -1
+            : CommandPaletteItems.IndexOf(SelectedCommandPaletteItem);
+        index = Math.Clamp(index + delta, 0, CommandPaletteItems.Count - 1);
+        SetSelectedCommandPaletteItem(CommandPaletteItems[index]);
+    }
+
+    private void SetSelectedCommandPaletteItem(TraceCommandPaletteItem? item)
+    {
+        if (ReferenceEquals(SelectedCommandPaletteItem, item))
+        {
+            return;
+        }
+
+        foreach (var candidate in CommandPaletteItems)
+        {
+            candidate.IsSelected = ReferenceEquals(candidate, item);
+        }
+
+        SelectedCommandPaletteItem = item;
+    }
+
+    /// <summary>
+    /// Commands, saved views and item lookup share one palette. Item search reuses
+    /// the table filter pipeline instead of a second search implementation.
+    /// </summary>
+    private void RebuildCommandPalette()
+    {
+        CommandPaletteItems.Clear();
+        var text = CommandPaletteText.Trim();
+
+        void Add(string label, string detail, Action run) =>
+            CommandPaletteItems.Add(new TraceCommandPaletteItem(label, detail, () =>
+            {
+                IsCommandPaletteOpen = false;
+                CommandPaletteText = string.Empty;
+                run();
+            }));
+
+        if (text.StartsWith("search ", StringComparison.OrdinalIgnoreCase))
+        {
+            var query = text[7..].Trim();
+            if (query.Length > 0)
+            {
+                Add($"Search items for '{query}'", "Filter the trace table", () => TableSearch = query);
+            }
+        }
+        else if (text.StartsWith("view ", StringComparison.OrdinalIgnoreCase))
+        {
+            var query = text[5..].Trim();
+            foreach (var view in _savedViews.Where(view => view.Name.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            {
+                Add($"View: {view.Name}", "Apply saved view", () => SelectedSavedView = view);
+            }
+        }
+        else
+        {
+            (string Label, string Detail, Action Run)[] commands =
+            [
+                ("Rescan project", "Rebuild the trace graph", () => _ = RescanFromPaletteAsync()),
+                ("Freeze baseline", "Freeze the current graph", () => FreezeBaselineCommand.Execute(null)),
+                ("Export review package", "HTML/PDF/DOCX/XLSX from the frozen baseline", () => ExportReviewCommand.Execute(null)),
+                ("Export ReqIF", "ReqIF 1.2 exchange package", () => ExportReqifCommand.Execute(null)),
+                ("Compare baselines", "Baseline-to-baseline diff", () => CompareBaselinesCommand.Execute(null)),
+                ("Reset rules", "Restore the built-in rule set", () => ResetRulesCommand.Execute(null)),
+                ("Open audit log", "Show .polypane/trace/audit.jsonl", () => OpenAuditLogCommand.Execute(null)),
+                ("Open reviews folder", "Show review session files", () => OpenReviewsFolderCommand.Execute(null))
+            ];
+            foreach (var command in commands.Where(command => command.Label.Contains(text, StringComparison.OrdinalIgnoreCase)))
+            {
+                Add(command.Label, command.Detail, command.Run);
+            }
+
+            foreach (var view in _savedViews.Where(view => view.Name.Contains(text, StringComparison.OrdinalIgnoreCase)))
+            {
+                Add($"View: {view.Name}", "Apply saved view", () => SelectedSavedView = view);
+            }
+
+            if (text.Length > 0)
+            {
+                foreach (var node in _graph.Nodes
+                             .Where(node => node.Id.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                                            node.DisplayTitle.Contains(text, StringComparison.OrdinalIgnoreCase))
+                             .Take(20))
+                {
+                    Add(node.Id, node.DisplayTitle, () => SelectNodeById(node.Id));
+                }
+
+                Add(
+                    $"Search items for '{text}'",
+                    "Filter the trace table by id, title and attributes",
+                    () => TableSearch = text);
+            }
+        }
+
+        while (CommandPaletteItems.Count > 50)
+        {
+            CommandPaletteItems.RemoveAt(CommandPaletteItems.Count - 1);
+        }
+
+        SetSelectedCommandPaletteItem(CommandPaletteItems.FirstOrDefault());
+    }
+
+    [RelayCommand]
+    private async Task OpenReviewsFolderAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        var path = new TraceReviewStore(_scannedRoot).ReviewsRoot;
+        if (Directory.Exists(path))
+        {
+            await _openSource(path);
+        }
+        else
+        {
+            ReviewStatusText = "No review files yet.";
+        }
     }
 
 
@@ -3107,7 +3742,79 @@ public sealed record TraceRuleSeverityOption(TraceDiagnosticSeverity? Severity, 
     public override string ToString() => Label;
 }
 
-/// <summary>One tailorable rule. Toggles and severity changes flow back to the view model.</summary>
+/// <summary>One palette entry. Selection is driven by the keyboard, not by hover.</summary>
+public sealed partial class TraceCommandPaletteItem : ObservableObject
+{
+    public TraceCommandPaletteItem(string label, string detail, Action run)
+    {
+        Label = label;
+        Detail = detail;
+        RunCommand = new RelayCommand(run);
+    }
+
+    public string Label { get; }
+    public string Detail { get; }
+    public IRelayCommand RunCommand { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+public sealed record TraceCommentKindOption(TraceReviewCommentKind Kind, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record TraceOutcomeOption(TraceReviewOutcome Outcome, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed class TraceReviewRowViewModel
+{
+    public TraceReviewRowViewModel(TraceReviewSession session, Action<TraceReviewRowViewModel> open)
+    {
+        Session = session;
+        StatusText = session.IsOpen ? "open" : "closed";
+        Title = session.Title;
+        var stamp = session.ClosedAt ?? session.CreatedAt;
+        var scope = session.CoversWholeBaseline ? "whole baseline" : $"{session.ItemIds.Count} item(s)";
+        Meta = $"{scope} · {stamp:MM-dd HH:mm}";
+        Detail = $"{session.BaselineId} · {scope} · {session.Comments.Count} comment(s) · {stamp:MM-dd HH:mm}";
+        OpenCommand = new RelayCommand(() => open(this));
+    }
+
+    public TraceReviewSession Session { get; }
+    public string StatusText { get; }
+    public string Title { get; }
+    public string Meta { get; }
+    public string Detail { get; }
+    public IRelayCommand OpenCommand { get; }
+}
+
+public sealed class TraceReviewCommentRowViewModel
+{
+    public TraceReviewCommentRowViewModel(TraceReviewComment comment, Action? select)
+    {
+        // A comment keeps the item id it was written against. When that id is no
+        // longer in the current graph the comment stays readable and is marked,
+        // instead of failing to load or offering a dead link.
+        IsMissingInBaseline = comment.ItemId.Length > 0 && select is null;
+        var target = comment.ItemId.Length > 0 ? comment.ItemId : "general";
+        Meta = $"{comment.At:MM-dd HH:mm} · {comment.Author} · {comment.Kind} · {target}" +
+               (IsMissingInBaseline ? " · missing in baseline" : string.Empty);
+        Text = comment.Text;
+        HasItem = comment.ItemId.Length > 0 && select is not null;
+        LocateCommand = new RelayCommand(() => select?.Invoke());
+    }
+
+    public string Meta { get; }
+    public string Text { get; }
+    public bool HasItem { get; }
+    public bool IsMissingInBaseline { get; }
+    public IRelayCommand LocateCommand { get; }
+}
+
 public sealed class TraceRuleRowViewModel : ObservableObject
 {
     public static IReadOnlyList<TraceRuleSeverityOption> SeverityOptions { get; } =

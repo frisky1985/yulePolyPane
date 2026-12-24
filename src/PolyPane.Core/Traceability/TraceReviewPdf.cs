@@ -49,6 +49,32 @@ internal static class TraceReviewPdf
                         .FontColor(Colors.Grey.Darken1);
                     AddMatrixTable(column, TraceReviewContent.MatrixHeaders(), TraceReviewContent.MatrixRows(package));
 
+                    if (package.Reviews.Count > 0)
+                    {
+                        column.Item().PageBreak();
+                        column.Item().Text("Reviews").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
+                        column.Item().Text("Closed review sessions anchored to this baseline; conclusions are records, not signatures.")
+                            .FontSize(8)
+                            .FontColor(Colors.Grey.Darken1);
+                        foreach (var review in package.Reviews)
+                        {
+                            AddTable(
+                                column,
+                                review.Title,
+                                ["Field", "Value"],
+                                TraceReviewContent.ReviewMetadata(review)
+                                    .Select(item => (IReadOnlyList<string>)[item.Label, item.Value])
+                                    .ToList(),
+                                [1, 5]);
+                            AddTable(
+                                column,
+                                "Comments",
+                                ["Time", "Author", "Item", "Kind", "Text"],
+                                TraceReviewContent.ReviewCommentRows(review),
+                                [2, 2, 2, 2, 5]);
+                        }
+                    }
+
                     if (package.SourceDocuments.Count > 0)
                     {
                         column.Item().PageBreak();
