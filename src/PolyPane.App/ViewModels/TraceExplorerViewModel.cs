@@ -311,6 +311,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
         Coverage.EditLink = EditCoverageLinkAsync;
+        Coverage.UndoEdit = UndoCoverageEditAsync;
 
         TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
         foreach (var kind in Enum.GetValues<TraceNodeKind>())
@@ -1383,6 +1384,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             await LoadLatestBaselineAsync();
             await RefreshFeishuCardAsync();
             await RefreshGitLabCardAsync();
+            await RefreshCoverageUndoAsync();
 
             StatusText = graph.IsEmpty
                 ? $"No polypane declarations found in {Path.GetFileName(scan.RootPath)}."
@@ -1848,6 +1850,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                     Path.GetRelativePath(root, result.FilePath),
                     $"{result.NodeId} {result.Relation.ToDeclarationName()} {result.Target}",
                     DateTimeOffset.UtcNow);
+                await TraceLinkEditHistory.AppendAsync(
+                    TraceLinkEditHistory.GetPath(root),
+                    TraceLinkEditSnapshot.From(result, DateTimeOffset.UtcNow));
                 await ScanAsync(root);
                 Coverage.SelectCellById(row.Id, testId);
             }
@@ -1862,6 +1867,70 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             StatusText = exception.Message;
             _reportStatus(StatusText);
         }
+    }
+
+    /// <summary>One click restores the file text captured before the newest link edit.</summary>
+    private async Task UndoCoverageEditAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await TraceLinkEditHistory.UndoLastAsync(root);
+            if (!result.Restored)
+            {
+                StatusText = result.Message;
+                _reportStatus(StatusText);
+                await RefreshCoverageUndoAsync();
+                return;
+            }
+
+            if (result.Entry is { } entry)
+            {
+                await new TraceAuditLog(root).AppendAsync(
+                    TraceAuditActions.TraceUndo,
+                    Path.GetRelativePath(root, entry.FilePath),
+                    $"{entry.NodeId} {entry.Relation} {entry.Target}",
+                    DateTimeOffset.UtcNow);
+            }
+
+            await ScanAsync(root);
+            StatusText = result.Message;
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or ArgumentException
+                                             or System.Text.Json.JsonException)
+        {
+            StatusText = exception.Message;
+            _reportStatus(StatusText);
+        }
+    }
+
+    private async Task RefreshCoverageUndoAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            Coverage.SetUndoState(false, string.Empty);
+            return;
+        }
+
+        var entries = await TraceLinkEditHistory.LoadAsync(TraceLinkEditHistory.GetPath(root));
+        if (entries.Count == 0)
+        {
+            Coverage.SetUndoState(false, string.Empty);
+            return;
+        }
+
+        var last = entries[^1];
+        Coverage.SetUndoState(
+            true,
+            $"Restore {Path.GetFileName(last.FilePath)} to the text before '{last.NodeId} {last.Relation} {last.Target}'.");
     }
 
     private static string DescribeGitLabResult(GitLabSyncResult result)

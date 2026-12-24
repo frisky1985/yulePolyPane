@@ -74,6 +74,12 @@
                   Spacing="8"
                   HorizontalAlignment="Right"
                   VerticalAlignment="Center">
+        <Button Content="Undo last edit"
+                IsVisible="{Binding CanUndo}"
+                Command="{Binding UndoCommand}"
+                FontSize="11"
+                Padding="9,5"
+                ToolTip.Tip="{Binding UndoToolTip}" />
         <ToggleButton Content="Edit links"
                       IsChecked="{Binding EditingEnabled, Mode=TwoWay}"
                       FontSize="11"

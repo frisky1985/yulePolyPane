@@ -10,7 +10,10 @@ public sealed record TraceLinkEditResult(
     string NodeId,
     TraceRelationKind Relation,
     string Target,
-    string Message);
+    string Message,
+    string? BeforeText = null,
+    string? AfterText = null,
+    bool Removed = false);
 
 /// <summary>
 /// Edits the links of one Markdown declaration. Only the <c>polypane</c> block whose id
@@ -161,7 +164,10 @@ public static class TraceLinkEditor
                 nodeId,
                 relation,
                 targetId,
-                $"{verb} {relation.ToDeclarationName()} from '{nodeId}' to '{targetId}' in {Path.GetFileName(fullPath)}.");
+                $"{verb} {relation.ToDeclarationName()} from '{nodeId}' to '{targetId}' in {Path.GetFileName(fullPath)}.",
+                text,
+                updated,
+                remove);
         }
 
         throw new InvalidOperationException(

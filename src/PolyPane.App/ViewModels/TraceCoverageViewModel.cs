@@ -103,6 +103,9 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
     /// <summary>Set by the explorer; the argument is <c>remove</c>.</summary>
     public Func<TraceTestCoverageRowViewModel, TraceRelationKind, string, bool, Task>? EditLink { get; set; }
 
+    /// <summary>Set by the explorer; restores the newest snapshotted file text.</summary>
+    public Func<Task>? UndoEdit { get; set; }
+
     public ObservableCollection<TraceTestCoverageRowViewModel> Rows { get; } = [];
 
     public ObservableCollection<TraceTestCoverageColumnViewModel> Columns { get; } = [];
@@ -170,6 +173,27 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _canUnlinkSelection;
+
+    [ObservableProperty]
+    private bool _canUndo;
+
+    [ObservableProperty]
+    private string _undoToolTip = string.Empty;
+
+    public void SetUndoState(bool canUndo, string toolTip)
+    {
+        CanUndo = canUndo;
+        UndoToolTip = toolTip;
+    }
+
+    [RelayCommand]
+    private async Task UndoAsync()
+    {
+        if (CanUndo && UndoEdit is not null)
+        {
+            await UndoEdit();
+        }
+    }
 
     public bool HasRows => Rows.Count > 0;
 
