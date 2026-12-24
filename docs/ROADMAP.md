@@ -13,7 +13,10 @@
 - [x] M2 扩展: 评审与效率——基线锚定评审会话、评论与结论、关闭完整性哈希、评审包 Reviews 附页；保存视图、全局搜索与命令面板；Markdown 增量扫描缓存（v1.9.0，见同文档第 10 节）。
 - [x] M2 扩展: 覆盖与规模——表格行复用与 `ListBox` 虚拟化、矩阵窗口化与链路图阈值收窄、评审索引与基线头部读取、测试结果属性与覆盖清单（COVERAGE 卡片、覆盖 CSV、评审包 Coverage 页与 XLSX 工作表）（v2.0.0，见 `docs/staging/specs/2026-12-24-v2.0-performance-and-test-coverage.md`）。
 - [x] M2 扩展: 需求链路视图——`TraceChain` 沿既有五类边算传递闭包，SELECTED ITEM 内 `CHAIN` 卡片按阶段平铺需求→设计→代码→测试并列出既有缺口诊断作断点；评审包 `Trace chains` 页、XLSX `Chains` 工作表与 manifest 计数；不改身份、关系与判定（v2.1.0，见 `docs/staging/specs/2026-12-24-v2.1-requirement-chain-view.md`）。
-- [ ] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。
+- [x] M3 扩展: 飞书多维表格只读同步闭环——记录级哈希快照增量（`.polypane/trace/feishu-state.json`，绑定签名入指纹）、三类对账与 `feishu-recon.json`（远程有本地无 / 本地有远程无 / 字段漂移）、`feishu.sync` 与 `feishu.reconcile` 审计、跨平台密钥（DPAPI → `POLYPANE_FEISHU_SECRET` → `0600` 密钥文件）、属性映射（`owner/status/verification/result` 进入覆盖统计）、界面 `FEISHU` 卡片（配置状态、上次同步摘要、差异清单、`Reconcile`）（v2.2.0，见 `docs/staging/specs/2026-12-24-m3.1-feishu-connector.md`）。
+- [x] M3 扩展: 飞书云文档只读读取——`feishu.json` 增加 `documents[]` 绑定；docx 元信息与块分页读取（数字 `block_type` + 未知兜底 + 无父块兜底），按 `children` 深度优先展平成「类型 + 层级 + 文本」并生成正文 SHA256；派生缓存 `.polypane/trace/feishu-docs.json`（含预览，可删）；正文 `[[ID]]` 解析为既有内联引用并在同步时进图（复用 `UnknownInlineReference`）；证据包新增 `feishu-documents.json`（只存 token/标题/revision/哈希/块数）；界面 FEISHU 卡片 DOCS 小节（读取三态、行列表、只读预览）；审计 `feishu.docs`（v2.2.0，见 `docs/staging/specs/2026-12-24-m3.2-feishu-docx.md`）。
+- [x] M3 扩展: GitLab 只读连接器——`gitlab.json`（`baseUrl`/`project`/`idLabelPrefix`/`kinds`/`attributeLabels`/`links`/MR 与提交开关）；Issue 标签作业务编码与类型、标签前缀映射属性；`updated_after` 增量 + 整份快照重建（`.polypane/trace/gitlab-state.json`）；Issue links → 既有五类关系（声明优先、类型推断兜底、不支持类型产诊断）；已合并 MR（可选提交）→ `CodeUnit` 与 `Implements`；三类对账与 `gitlab-recon.json`；证据包 `gitlab.json`（MR 号/提交 SHA/合并时间/流水线状态）；`gitlab.sync` 与 `gitlab.reconcile` 审计；`POLYPANE_GITLAB_TOKEN` 或 `0600` token 文件；界面 `GITLAB` 卡片（v2.2.0，见 `docs/staging/specs/2026-12-24-m3.3-gitlab.md`）。
+- [ ] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。（M3.1 多维表格同步、M3.2 云文档读取与 M3.3 GitLab 连接器已完成；事件中转待做）
 - [ ] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。

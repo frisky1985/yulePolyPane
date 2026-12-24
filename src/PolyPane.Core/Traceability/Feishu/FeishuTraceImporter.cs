@@ -10,6 +10,35 @@ public sealed record FeishuImportResult
     public int TableCount { get; init; }
 }
 
+public sealed record FeishuTableFetch
+{
+    public required FeishuTableBinding Binding { get; init; }
+    public IReadOnlyList<FeishuRecord> Records { get; init; } = [];
+
+    /// <summary>Error message when the table could not be read, otherwise null.</summary>
+    public string? Failure { get; init; }
+}
+
+public sealed record FeishuFetchResult
+{
+    public IReadOnlyList<FeishuTableFetch> Tables { get; init; } = [];
+}
+
+/// <summary>
+/// Optional derived cache in front of the mapping step. A hit means the record content
+/// and its binding are unchanged since the last sync, so the cached declaration is reused
+/// verbatim; a miss only costs work, never correctness.
+/// </summary>
+public interface IFeishuDeclarationCache
+{
+    bool TryReuse(FeishuTableBinding binding, FeishuRecord record, out TraceDeclaration declaration);
+
+    void Store(FeishuTableBinding binding, FeishuRecord record, TraceDeclaration declaration);
+
+    /// <summary>Declarations of a table that could not be read in this run.</summary>
+    IReadOnlyList<TraceDeclaration> GetCached(FeishuTableBinding binding);
+}
+
 /// <summary>
 /// Read-only import of bound Bitable tables. Business codes are the identity,
 /// record ids only resolve links between tables. Nothing is written back to Feishu.
@@ -29,6 +58,18 @@ public sealed class FeishuTraceImporter
         FeishuProjectConfig config,
         CancellationToken cancellationToken = default)
     {
+        var fetch = await FetchAsync(config, cancellationToken).ConfigureAwait(false);
+        return Build(config, fetch);
+    }
+
+    /// <summary>
+    /// Reads every bound table. A single table failure is captured in the result instead
+    /// of aborting the run; a missing secret or token failure still throws.
+    /// </summary>
+    public async Task<FeishuFetchResult> FetchAsync(
+        FeishuProjectConfig config,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(config);
         if (string.IsNullOrWhiteSpace(config.AppId))
         {
@@ -43,41 +84,105 @@ public sealed class FeishuTraceImporter
         var secret = await _secrets.GetSecretAsync(config.AppId, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(secret))
         {
-            throw new InvalidOperationException($"No Feishu app secret is stored for '{config.AppId}'.");
+            throw new InvalidOperationException(
+                $"No Feishu app secret is stored for '{config.AppId}'. " +
+                $"Set {EnvironmentFeishuSecretStore.VariableName} or write the secret to the Feishu secret file.");
         }
 
         var accessToken = await _client
             .GetTenantAccessTokenAsync(config.AppId, secret, cancellationToken)
             .ConfigureAwait(false);
 
-        var diagnostics = new List<TraceDiagnostic>();
-        var fetched = new List<(FeishuTableBinding Binding, List<FeishuRecord> Records)>();
+        var tables = new List<FeishuTableFetch>();
         foreach (var binding in config.Tables)
         {
             try
             {
                 var records = await FetchAllAsync(accessToken, binding, cancellationToken).ConfigureAwait(false);
-                fetched.Add((binding, records));
+                tables.Add(new FeishuTableFetch { Binding = binding, Records = records });
             }
             catch (FeishuApiException exception)
+            {
+                tables.Add(new FeishuTableFetch { Binding = binding, Failure = exception.Message });
+            }
+        }
+
+        return new FeishuFetchResult { Tables = tables };
+    }
+
+    public FeishuImportResult Build(
+        FeishuProjectConfig config,
+        FeishuFetchResult fetch,
+        IFeishuDeclarationCache? cache = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(fetch);
+
+        var diagnostics = new List<TraceDiagnostic>();
+        var recordIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        var firstByKey = new Dictionary<string, TraceSourceLocation>(StringComparer.Ordinal);
+        var declarations = new List<TraceDeclaration>();
+        var pending = new List<PendingRecord>();
+        var tableCount = 0;
+
+        void Accept(TraceDeclaration declaration)
+        {
+            var key = TraceIdentity.CreateKey(declaration.Id);
+            if (firstByKey.TryGetValue(key, out var firstSource))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.DuplicateId,
+                    Severity = TraceDiagnosticSeverity.Error,
+                    NodeId = declaration.Id,
+                    Source = declaration.Source,
+                    Message = $"Business code '{declaration.Id}' is bound more than once ({firstSource.DisplayName} and {declaration.Source.DisplayName}); keeping the first record."
+                });
+                return;
+            }
+
+            firstByKey[key] = declaration.Source;
+            declarations.Add(declaration);
+        }
+
+        foreach (var table in fetch.Tables)
+        {
+            var binding = table.Binding;
+            var source = SourceFor(binding);
+            if (table.Failure is not null)
             {
                 diagnostics.Add(new TraceDiagnostic
                 {
                     Code = TraceDiagnosticCode.UnreadableFile,
                     Severity = TraceDiagnosticSeverity.Error,
-                    Message = $"Feishu table '{binding.TableId}' could not be read: {exception.Message}"
+                    Message = $"Feishu table '{binding.TableId}' could not be read: {table.Failure}"
                 });
-            }
-        }
 
-        var recordIds = new Dictionary<string, string>(StringComparer.Ordinal);
-        var firstByKey = new Dictionary<string, TraceSourceLocation>(StringComparer.Ordinal);
-        var pending = new List<PendingRecord>();
-        foreach (var (binding, records) in fetched)
-        {
-            var source = SourceFor(binding);
-            foreach (var record in records)
+                if (cache is not null)
+                {
+                    foreach (var cached in cache.GetCached(binding))
+                    {
+                        Accept(cached);
+                    }
+                }
+
+                continue;
+            }
+
+            tableCount++;
+            foreach (var record in table.Records)
             {
+                if (cache is not null && cache.TryReuse(binding, record, out var reused))
+                {
+                    if (record.RecordId.Length > 0)
+                    {
+                        recordIds[record.RecordId] = reused.Id;
+                    }
+
+                    Accept(reused);
+                    continue;
+                }
+
                 var rawId = FeishuRecordMapper.ReadText(record.Fields, binding.BusinessIdField);
                 if (string.IsNullOrWhiteSpace(rawId))
                 {
@@ -116,7 +221,6 @@ public sealed class FeishuTraceImporter
             }
         }
 
-        var declarations = new List<TraceDeclaration>();
         foreach (var item in pending)
         {
             var links = new List<TraceLinkDeclaration>();
@@ -164,21 +268,29 @@ public sealed class FeishuTraceImporter
             }
 
             var title = FeishuRecordMapper.ReadText(item.Record.Fields, item.Binding.TitleField);
-            declarations.Add(new TraceDeclaration
+            var declaration = new TraceDeclaration
             {
                 Id = item.Id,
                 Kind = item.Binding.Kind,
                 Title = string.IsNullOrWhiteSpace(title) ? item.Id : title.Trim(),
                 Processes = processes,
+                Attributes = ReadAttributes(
+                    item.Record.Fields,
+                    item.Binding.AttributeFields,
+                    item.Id,
+                    item.Source,
+                    diagnostics),
                 Links = links,
                 Source = item.Source,
                 Revision = FeishuRecordMapper.CreateRevision(item.Record.Fields)
-            });
+            };
+            declarations.Add(declaration);
+            cache?.Store(item.Binding, item.Record, declaration);
         }
 
-        var versionParts = fetched
-            .SelectMany(pair => pair.Records.Select(record =>
-                $"{pair.Binding.TableId}:{record.RecordId}:{FeishuRecordMapper.CreateRevision(record.Fields)}"))
+        var versionParts = fetch.Tables
+            .SelectMany(table => table.Records.Select(record =>
+                $"{table.Binding.TableId}:{record.RecordId}:{FeishuRecordMapper.CreateRevision(record.Fields)}"))
             .OrderBy(value => value, StringComparer.Ordinal);
         var scanRevision = $"feishu:{Hash(string.Join('\n', versionParts))}";
 
@@ -192,7 +304,7 @@ public sealed class FeishuTraceImporter
                 Diagnostics = diagnostics
             },
             RecordIds = recordIds,
-            TableCount = fetched.Count
+            TableCount = tableCount
         };
     }
 
@@ -222,6 +334,73 @@ public sealed class FeishuTraceImporter
 
     private static TraceSourceLocation SourceFor(FeishuTableBinding binding) =>
         new($"feishu://{binding.AppToken}/{binding.TableId}", 1);
+
+    /// <summary>
+    /// Maps only the attributes the binding declares. Values follow the same rules as the
+    /// Markdown scanner: an unsupported value is kept and reported as a warning, so the
+    /// imported item behaves exactly like a hand-written one.
+    /// </summary>
+    private static IReadOnlyList<TraceAttribute> ReadAttributes(
+        System.Text.Json.JsonElement fields,
+        IReadOnlyDictionary<string, string> mapping,
+        string id,
+        TraceSourceLocation source,
+        List<TraceDiagnostic> diagnostics)
+    {
+        if (mapping.Count == 0)
+        {
+            return [];
+        }
+
+        var attributes = new List<TraceAttribute>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pair in mapping)
+        {
+            var name = TraceAttributeNames.Normalize(pair.Key);
+            if (name.Length == 0 || !seen.Add(name))
+            {
+                continue;
+            }
+
+            var text = FeishuRecordMapper.ReadText(fields, pair.Value);
+            var value = text?.Trim();
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            if (name == TraceAttributeNames.Environment &&
+                value.Length > TraceAttributeNames.EnvironmentMaxLength)
+            {
+                value = value[..TraceAttributeNames.EnvironmentMaxLength];
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.InvalidAttributeValue,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = id,
+                    Source = source,
+                    Message = $"Node '{id}' attribute 'environment' was trimmed to " +
+                              $"{TraceAttributeNames.EnvironmentMaxLength} characters."
+                });
+            }
+
+            if (!TraceAttributeNames.IsKnownValue(name, value))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.InvalidAttributeValue,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = id,
+                    Source = source,
+                    Message = $"Node '{id}' uses the unsupported {name} value '{value}' from field '{pair.Value}'."
+                });
+            }
+
+            attributes.Add(new TraceAttribute { Name = name, Value = value });
+        }
+
+        return attributes;
+    }
 
     private static string Hash(string value) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

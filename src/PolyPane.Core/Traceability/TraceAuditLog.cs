@@ -17,6 +17,11 @@ public static class TraceAuditActions
     public const string ReviewSessionComment = "review.session.comment";
     public const string ReviewSessionClose = "review.session.close";
     public const string DocumentSave = "document.save";
+    public const string FeishuSync = "feishu.sync";
+    public const string FeishuReconcile = "feishu.reconcile";
+    public const string FeishuDocs = "feishu.docs";
+    public const string GitLabSync = "gitlab.sync";
+    public const string GitLabReconcile = "gitlab.reconcile";
 }
 
 public sealed record TraceAuditEntry
@@ -63,6 +68,8 @@ public sealed class TraceAuditLog
     }
 
     public string FilePath { get; }
+
+    public string ProjectRoot => _projectRoot;
 
     public async Task<TraceAuditEntry> AppendAsync(
         string action,

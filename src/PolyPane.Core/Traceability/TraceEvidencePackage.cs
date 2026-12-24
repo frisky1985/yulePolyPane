@@ -37,6 +37,41 @@ public sealed record SupEvidenceDocumentList(
     DateTimeOffset CreatedAt,
     IReadOnlyList<SupDocument> Documents);
 
+/// <summary>
+/// What a sealed package records about cloud documents: identity and body hash only.
+/// Previews and block details stay in the derived cache so the package never becomes a
+/// second source of the prose.
+/// </summary>
+public sealed record SupFeishuDocumentRecord(
+    string Token,
+    string Title,
+    string RevisionId,
+    string BodySha256,
+    int BlockCount,
+    DateTimeOffset FetchedAt);
+
+public sealed record SupFeishuDocumentList(
+    string SourceRevision,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<SupFeishuDocumentRecord> Documents);
+
+/// <summary>What a sealed package records about one merged merge request.</summary>
+public sealed record SupGitLabMergeRequestRecord(
+    long Iid,
+    string Title,
+    string Sha,
+    DateTimeOffset? MergedAt,
+    string Pipeline,
+    string? Branch,
+    string WebUrl);
+
+public sealed record SupGitLabEvidence(
+    string SourceRevision,
+    DateTimeOffset CreatedAt,
+    string Project,
+    int IssueCount,
+    IReadOnlyList<SupGitLabMergeRequestRecord> MergeRequests);
+
 public sealed record TraceProcessAssessmentDocument(
     string Process,
     TraceAssessmentStatus Status,
@@ -109,16 +144,28 @@ public sealed class TraceEvidenceStore
         CancellationToken cancellationToken = default) =>
         CreateAsync(graph, sourceRevision, baseline, createdAt, [], cancellationToken);
 
+    public Task<TraceEvidencePackage> CreateAsync(
+        TraceGraph graph,
+        string sourceRevision,
+        TraceBaseline? baseline,
+        DateTimeOffset createdAt,
+        IReadOnlyList<SupDocument> documents,
+        CancellationToken cancellationToken = default) =>
+        CreateAsync(graph, sourceRevision, baseline, createdAt, documents, [], null, cancellationToken);
+
     public async Task<TraceEvidencePackage> CreateAsync(
         TraceGraph graph,
         string sourceRevision,
         TraceBaseline? baseline,
         DateTimeOffset createdAt,
         IReadOnlyList<SupDocument> documents,
+        IReadOnlyList<FeishuDocumentSnapshot> feishuDocuments,
+        SupGitLabEvidence? gitLab = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(documents);
+        ArgumentNullException.ThrowIfNull(feishuDocuments);
 
         var snapshot = TraceSnapshot.Capture(graph, sourceRevision, createdAt);
         var snapshotBytes = new UTF8Encoding(false).GetBytes(TraceSnapshotStore.Serialize(snapshot));
@@ -171,6 +218,44 @@ public sealed class TraceEvidenceStore
                     "documents.json",
                     TraceBaselineHasher.ComputeSha256(documentsBytes),
                     documentsBytes.LongLength));
+            }
+
+            if (feishuDocuments.Count > 0)
+            {
+                var feishuList = new SupFeishuDocumentList(
+                    sourceRevision,
+                    createdAt,
+                    [.. feishuDocuments
+                        .OrderBy(document => document.Token, StringComparer.Ordinal)
+                        .Select(document => new SupFeishuDocumentRecord(
+                            document.Token,
+                            document.Title,
+                            document.RevisionId,
+                            document.BodySha256,
+                            document.BlockCount,
+                            document.FetchedAt))]);
+                var feishuBytes = JsonSerializer.SerializeToUtf8Bytes(feishuList, SerializerOptions);
+                await File.WriteAllBytesAsync(
+                    Path.Combine(temporaryDirectory, "feishu-documents.json"),
+                    feishuBytes,
+                    cancellationToken).ConfigureAwait(false);
+                files.Add(new TraceEvidenceFile(
+                    "feishu-documents.json",
+                    TraceBaselineHasher.ComputeSha256(feishuBytes),
+                    feishuBytes.LongLength));
+            }
+
+            if (gitLab is not null)
+            {
+                var gitLabBytes = JsonSerializer.SerializeToUtf8Bytes(gitLab, SerializerOptions);
+                await File.WriteAllBytesAsync(
+                    Path.Combine(temporaryDirectory, "gitlab.json"),
+                    gitLabBytes,
+                    cancellationToken).ConfigureAwait(false);
+                files.Add(new TraceEvidenceFile(
+                    "gitlab.json",
+                    TraceBaselineHasher.ComputeSha256(gitLabBytes),
+                    gitLabBytes.LongLength));
             }
 
             var manifest = new TraceEvidenceManifest

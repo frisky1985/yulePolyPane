@@ -207,6 +207,113 @@ public sealed class FeishuApiClient : IDisposable
         return records;
     }
 
+    public async Task<FeishuDocumentMeta> GetDocumentAsync(
+        string accessToken,
+        string documentId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentId);
+
+        var path = $"/open-apis/docx/v1/documents/{Uri.EscapeDataString(documentId)}";
+        var root = await SendAsync(
+            () => CreateAuthorizedRequest(HttpMethod.Get, path, accessToken),
+            cancellationToken).ConfigureAwait(false);
+
+        var data = root.TryGetProperty("data", out var dataElement) && dataElement.ValueKind == JsonValueKind.Object
+            ? dataElement
+            : default;
+        var document = data.ValueKind == JsonValueKind.Object &&
+                       data.TryGetProperty("document", out var documentElement) &&
+                       documentElement.ValueKind == JsonValueKind.Object
+            ? documentElement
+            : data;
+        if (document.ValueKind != JsonValueKind.Object)
+        {
+            throw new FeishuApiException(-1, $"Feishu returned no document for '{documentId}'.");
+        }
+
+        var id = ReadString(document, "document_id") ?? documentId;
+        var title = ReadString(document, "title") ?? string.Empty;
+        var revision = ReadString(document, "revision_id") ?? ReadString(data, "revision_id") ?? string.Empty;
+        return new FeishuDocumentMeta(id, title, revision);
+    }
+
+    public async Task<FeishuBlockPage> ListDocumentBlocksAsync(
+        string accessToken,
+        string documentId,
+        string? pageToken = null,
+        int pageSize = MaxPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentId);
+        if (pageSize is < 1 or > MaxPageSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageSize), pageSize, "Feishu page size must be between 1 and 500.");
+        }
+
+        var query = new StringBuilder($"?page_size={pageSize.ToString(CultureInfo.InvariantCulture)}");
+        if (!string.IsNullOrWhiteSpace(pageToken))
+        {
+            query.Append("&page_token=").Append(Uri.EscapeDataString(pageToken));
+        }
+
+        var path = $"/open-apis/docx/v1/documents/{Uri.EscapeDataString(documentId)}/blocks{query}";
+        var root = await SendAsync(
+            () => CreateAuthorizedRequest(HttpMethod.Get, path, accessToken),
+            cancellationToken).ConfigureAwait(false);
+
+        var data = root.TryGetProperty("data", out var dataElement) ? dataElement : default;
+        var blocks = new List<FeishuRawBlock>();
+        if (data.ValueKind == JsonValueKind.Object &&
+            data.TryGetProperty("items", out var items) &&
+            items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in items.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var children = new List<string>();
+                if (item.TryGetProperty("children", out var childrenElement) &&
+                    childrenElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var child in childrenElement.EnumerateArray())
+                    {
+                        if (child.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(child.GetString()))
+                        {
+                            children.Add(child.GetString()!);
+                        }
+                    }
+                }
+
+                var blockType = item.TryGetProperty("block_type", out var blockTypeElement) &&
+                                blockTypeElement.ValueKind == JsonValueKind.Number
+                    ? blockTypeElement.GetInt32()
+                    : -1;
+                blocks.Add(new FeishuRawBlock(
+                    ReadString(item, "block_id") ?? string.Empty,
+                    ReadString(item, "parent_id"),
+                    blockType,
+                    children,
+                    item.Clone()));
+            }
+        }
+
+        var nextPageToken = data.ValueKind == JsonValueKind.Object &&
+                            data.TryGetProperty("page_token", out var pageTokenElement)
+            ? pageTokenElement.GetString()
+            : null;
+        var hasMore = data.ValueKind == JsonValueKind.Object &&
+                      data.TryGetProperty("has_more", out var hasMoreElement) &&
+                      hasMoreElement.ValueKind == JsonValueKind.True;
+
+        return new FeishuBlockPage(blocks, nextPageToken, hasMore);
+    }
+
     public void Dispose()
     {
         _tokenGate.Dispose();
@@ -295,6 +402,13 @@ public sealed class FeishuApiClient : IDisposable
 
         return TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt), 30));
     }
+
+    private static string? ReadString(JsonElement element, string propertyName) =>
+        element.ValueKind == JsonValueKind.Object &&
+        element.TryGetProperty(propertyName, out var value) &&
+        value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static int ReadTokenLifetime(JsonElement root)
     {

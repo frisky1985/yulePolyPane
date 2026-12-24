@@ -1098,6 +1098,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
     public ObservableCollection<TraceTableRowViewModel> TableRows { get; } = [];
     public ObservableCollection<TraceCoverageRowViewModel> CoverageRows { get; } = [];
+    public ObservableCollection<TraceFeishuDiffRowViewModel> FeishuRows { get; } = [];
+    public ObservableCollection<TraceFeishuDocRowViewModel> FeishuDocumentRows { get; } = [];
+    public ObservableCollection<TraceGitLabDiffRowViewModel> GitLabRows { get; } = [];
     public ObservableCollection<TraceRuleRowViewModel> RuleRows { get; } = [];
     public ObservableCollection<TraceTableKindOption> TableKinds { get; } = [];
     public ObservableCollection<string> TableProcesses { get; } = [];
@@ -1131,6 +1134,72 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasCoverageExport;
+
+    [ObservableProperty]
+    private string _feishuStatusText = "Open a folder to enable Feishu sync.";
+
+    [ObservableProperty]
+    private string _feishuSummaryText = string.Empty;
+
+    [ObservableProperty]
+    private string _feishuReconciliationText = string.Empty;
+
+    [ObservableProperty]
+    private string _feishuSyncLabel = "Sync Feishu";
+
+    [ObservableProperty]
+    private bool _isFeishuSyncing;
+
+    [ObservableProperty]
+    private string _feishuReconciliationPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasFeishuReconciliation;
+
+    [ObservableProperty]
+    private string _feishuDocsSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _feishuDocsLabel = "Read docs";
+
+    [ObservableProperty]
+    private bool _isFeishuDocsReading;
+
+    [ObservableProperty]
+    private bool _hasFeishuDocuments;
+
+    [ObservableProperty]
+    private string _feishuDocPreview = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasFeishuDocPreview;
+
+    [ObservableProperty]
+    private string _gitLabStatusText = "Open a folder to enable GitLab sync.";
+
+    [ObservableProperty]
+    private string _gitLabSummaryText = string.Empty;
+
+    [ObservableProperty]
+    private string _gitLabReconciliationText = string.Empty;
+
+    [ObservableProperty]
+    private string _gitLabSyncLabel = "Sync GitLab";
+
+    [ObservableProperty]
+    private bool _isGitLabSyncing;
+
+    [ObservableProperty]
+    private string _gitLabReconciliationPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasGitLabReconciliation;
+
+    public bool HasFeishuRows => FeishuRows.Count > 0;
+
+    public bool HasFeishuDocRows => FeishuDocumentRows.Count > 0;
+
+    public bool HasGitLabRows => GitLabRows.Count > 0;
 
     [ObservableProperty]
     private string _templateId = string.Empty;
@@ -1305,6 +1374,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             await RefreshDocumentsAsync(scan.RootPath, cancellation.Token);
             await SaveSnapshotAsync(graph, scan.Revision, cancellation.Token);
             await LoadLatestBaselineAsync();
+            await RefreshFeishuCardAsync();
+            await RefreshGitLabCardAsync();
 
             StatusText = graph.IsEmpty
                 ? $"No polypane declarations found in {Path.GetFileName(scan.RootPath)}."
@@ -1366,12 +1437,90 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncFeishuAsync()
+    private Task SyncFeishuAsync() => RunFeishuAsync(applyGraph: true);
+
+    [RelayCommand]
+    private Task ReconcileFeishuAsync() => RunFeishuAsync(applyGraph: false);
+
+    [RelayCommand]
+    private Task SyncGitLabAsync() => RunGitLabAsync(applyGraph: true);
+
+    [RelayCommand]
+    private Task ReconcileGitLabAsync() => RunGitLabAsync(applyGraph: false);
+
+    /// <summary>
+    /// One read of the bound GitLab project. Sync merges the issues and code units into the
+    /// graph; reconcile only reports the differences, so the caller can check first.
+    /// </summary>
+    private async Task RunGitLabAsync(bool applyGraph)
     {
         var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
         if (string.IsNullOrWhiteSpace(root))
         {
-            _reportStatus("Open a folder before syncing Feishu.");
+            StatusText = "Open a folder before syncing GitLab.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        var configPath = GitLabProjectConfigStore.GetConfigPath(root);
+        if (!File.Exists(configPath))
+        {
+            StatusText = $"No GitLab config at {configPath}.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        IsGitLabSyncing = true;
+        IsScanning = true;
+        GitLabSyncLabel = "Syncing…";
+        StatusText = applyGraph ? "Syncing GitLab..." : "Reconciling GitLab...";
+        try
+        {
+            var config = await GitLabProjectConfigStore.LoadAsync(configPath);
+            using var client = GitLabApiClient.CreateDefault(config);
+            var service = new GitLabSyncService(client, GitLabTokenStores.CreateForProject(root), root);
+            var result = await service.SyncAsync(config, _graph.IsEmpty ? null : _graph);
+            var remote = TraceGraphBuilder.Build(result.Import.Scan);
+            if (applyGraph)
+            {
+                var primary = _ruleSourceGraph ?? _graph;
+                var merged = primary.IsEmpty ? remote : TraceGraphMerger.Merge(primary, remote);
+                _ruleSourceGraph = merged;
+                ApplyGraph(TraceRuleTailoring.Apply(merged, _ruleConfiguration));
+            }
+
+            StatusText = DescribeGitLabResult(result);
+            GitLabSyncLabel = result.Outcome == GitLabSyncOutcome.Succeeded ? "Sync GitLab" : "Retry sync";
+            _reportStatus(StatusText);
+            await RefreshGitLabCardAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException
+                                             or System.Text.Json.JsonException or GitLabApiException)
+        {
+            StatusText = $"GitLab sync failed: {exception.Message}";
+            GitLabSyncLabel = "Retry sync";
+            _reportStatus(StatusText);
+            await RefreshGitLabCardAsync();
+        }
+        finally
+        {
+            IsGitLabSyncing = false;
+            IsScanning = false;
+        }
+    }
+
+    /// <summary>
+    /// One read of the bound tables. Sync also merges the remote items into the graph;
+    /// reconcile only reports the differences, so the caller can check without applying.
+    /// </summary>
+    private async Task RunFeishuAsync(bool applyGraph)
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            StatusText = "Open a folder before syncing Feishu.";
+            _reportStatus(StatusText);
             return;
         }
 
@@ -1383,43 +1532,463 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             return;
         }
 
+        IsFeishuSyncing = true;
         IsScanning = true;
-        StatusText = "Syncing Feishu...";
+        FeishuSyncLabel = "Syncing…";
+        StatusText = applyGraph ? "Syncing Feishu..." : "Reconciling Feishu...";
         try
         {
             var config = await FeishuProjectConfigStore.LoadAsync(configPath);
-            IFeishuSecretStore secrets;
-            if (OperatingSystem.IsWindows())
+            using var client = FeishuApiClient.CreateDefault();
+            var service = new FeishuSyncService(client, FeishuSecretStores.CreateForProject(root), root);
+            var result = await service.SyncAsync(config, _graph.IsEmpty ? null : _graph);
+            var remote = TraceGraphBuilder.Build(result.Import.Scan);
+            if (applyGraph)
             {
-                secrets = new DpapiFeishuSecretStore();
-            }
-            else
-            {
-                secrets = new UnsupportedFeishuSecretStore();
+                var primary = _ruleSourceGraph ?? _graph;
+                var merged = primary.IsEmpty ? remote : TraceGraphMerger.Merge(primary, remote);
+                _ruleSourceGraph = merged;
+                ApplyGraph(TraceRuleTailoring.Apply(merged, _ruleConfiguration));
             }
 
-            using var client = FeishuApiClient.CreateDefault();
-            var importer = new FeishuTraceImporter(client, secrets);
-            var result = await importer.ImportAsync(config);
-            var remote = TraceGraphBuilder.Build(result.Scan);
-            var primary = _ruleSourceGraph ?? _graph;
-            var merged = primary.IsEmpty ? remote : TraceGraphMerger.Merge(primary, remote);
-            _ruleSourceGraph = merged;
-            ApplyGraph(TraceRuleTailoring.Apply(merged, _ruleConfiguration));
-            StatusText = $"Feishu sync: {remote.Nodes.Count} item(s), {remote.Relations.Count} link(s) from {result.TableCount} table(s).";
+            StatusText = DescribeFeishuResult(result);
+            FeishuSyncLabel = result.Outcome == FeishuSyncOutcome.Succeeded ? "Sync Feishu" : "Retry sync";
             _reportStatus(StatusText);
+            await RefreshFeishuCardAsync();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or PlatformNotSupportedException
                                              or System.Text.Json.JsonException or FeishuApiException)
         {
             StatusText = $"Feishu sync failed: {exception.Message}";
+            FeishuSyncLabel = "Retry sync";
             _reportStatus(StatusText);
+            await RefreshFeishuCardAsync();
         }
         finally
         {
+            IsFeishuSyncing = false;
             IsScanning = false;
         }
+    }
+
+    [RelayCommand]
+    private async Task ReadFeishuDocsAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            StatusText = "Open a folder before reading Feishu documents.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        var configPath = FeishuProjectConfigStore.GetConfigPath(root);
+        if (!File.Exists(configPath))
+        {
+            StatusText = $"No Feishu config at {configPath}.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        IsFeishuDocsReading = true;
+        FeishuDocsLabel = "Reading…";
+        try
+        {
+            var config = await FeishuProjectConfigStore.LoadAsync(configPath);
+            if (config.Documents.Count == 0)
+            {
+                StatusText = "The Feishu config binds no cloud documents.";
+                FeishuDocsLabel = "Read docs";
+                _reportStatus(StatusText);
+                return;
+            }
+
+            using var client = FeishuApiClient.CreateDefault();
+            var service = new FeishuDocumentService(client, FeishuSecretStores.CreateForProject(root), root);
+            var result = await service.ReadAsync(config);
+            FeishuDocsLabel = result.Stats.Failed > 0 ? "Retry read" : "Read docs";
+            StatusText = $"Feishu documents: {result.Stats.Documents} read · {result.Stats.Blocks} block(s) · " +
+                         $"{result.Stats.Changed} changed";
+            if (result.Stats.Failed > 0)
+            {
+                StatusText += $" · {result.Stats.Failed} failed";
+            }
+
+            if (result.Problems.Count > 0)
+            {
+                StatusText += $" · {result.Problems.Count} problem(s)";
+            }
+
+            _reportStatus(StatusText);
+            await RefreshFeishuCardAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or PlatformNotSupportedException
+                                             or System.Text.Json.JsonException or FeishuApiException)
+        {
+            StatusText = $"Feishu document read failed: {exception.Message}";
+            FeishuDocsLabel = "Retry read";
+            _reportStatus(StatusText);
+            await RefreshFeishuCardAsync();
+        }
+        finally
+        {
+            IsFeishuDocsReading = false;
+        }
+    }
+
+    private static string DescribeFeishuResult(FeishuSyncResult result)
+    {
+        var stats = result.Stats;
+        var text = $"Feishu {result.Outcome.ToString().ToLowerInvariant()}: {stats.Tables} table(s) · " +
+                   $"{stats.Records} record(s) · {stats.Unchanged} unchanged · {stats.Added} added · " +
+                   $"{stats.Updated} updated";
+        if (stats.FailedTables > 0)
+        {
+            text += $" · {stats.FailedTables} failed table(s)";
+        }
+
+        if (result.Import.Scan.Declarations.Count > 0)
+        {
+            text += $" · {result.Import.Scan.Declarations.Count} item(s)";
+        }
+
+        if (result.Problems.Count > 0)
+        {
+            text += $" · {result.Problems.Count} problem(s)";
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Keeps the FEISHU card honest without a network call: it reports whether the config
+    /// and the secret exist, when the snapshot was last touched, and the last saved
+    /// reconciliation.
+    /// </summary>
+    private async Task RefreshFeishuCardAsync()
+    {
+        FeishuRows.Clear();
+        OnPropertyChanged(nameof(HasFeishuRows));
+        FeishuReconciliationPath = string.Empty;
+        HasFeishuReconciliation = false;
+        FeishuDocumentRows.Clear();
+        OnPropertyChanged(nameof(HasFeishuDocRows));
+        HasFeishuDocuments = false;
+        FeishuDocsSummary = string.Empty;
+        FeishuDocPreview = string.Empty;
+        HasFeishuDocPreview = false;
+
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            FeishuStatusText = "Open a folder to enable Feishu sync.";
+            FeishuSummaryText = string.Empty;
+            FeishuReconciliationText = string.Empty;
+            return;
+        }
+
+        var configPath = FeishuProjectConfigStore.GetConfigPath(root);
+        if (!File.Exists(configPath))
+        {
+            FeishuStatusText = $"No Feishu config. Create {configPath} to bind Bitable tables.";
+            FeishuSummaryText = string.Empty;
+            FeishuReconciliationText = string.Empty;
+            return;
+        }
+
+        FeishuProjectConfig config;
+        try
+        {
+            config = await FeishuProjectConfigStore.LoadAsync(configPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or System.Text.Json.JsonException)
+        {
+            FeishuStatusText = $"The Feishu config could not be read: {exception.Message}";
+            FeishuSummaryText = string.Empty;
+            FeishuReconciliationText = string.Empty;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(config.AppId) ||
+            (config.Tables.Count == 0 && config.Documents.Count == 0))
+        {
+            FeishuStatusText = "The Feishu config has no app id, no table bindings and no documents.";
+            FeishuSummaryText = string.Empty;
+            FeishuReconciliationText = string.Empty;
+            return;
+        }
+
+        try
+        {
+            var secret = await FeishuSecretStores.CreateForProject(root).GetSecretAsync(config.AppId);
+            FeishuStatusText = string.IsNullOrWhiteSpace(secret)
+                ? $"Configured for {config.Tables.Count} table(s) and {config.Documents.Count} document(s), " +
+                  $"but no app secret. Set {EnvironmentFeishuSecretStore.VariableName} or write " +
+                  $"{FileFeishuSecretStore.GetPath(root)} with mode 0600."
+                : $"Configured · {config.Tables.Count} table(s) · {config.Documents.Count} document(s) · app {config.AppId}";
+            if (!string.IsNullOrWhiteSpace(secret) && !OperatingSystem.IsWindows())
+            {
+                var file = new FileFeishuSecretStore(root);
+                await file.GetSecretAsync(config.AppId);
+                if (file.PermissionWarning is { Length: > 0 } warning)
+                {
+                    FeishuStatusText = $"{FeishuStatusText} · {warning}";
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or PlatformNotSupportedException)
+        {
+            FeishuStatusText = $"Feishu secrets are not available: {exception.Message}";
+        }
+
+        var state = await FeishuSyncState.LoadAsync(FeishuSyncState.GetPath(root));
+        FeishuSummaryText = state.Records.Count == 0
+            ? "Never synced."
+            : $"Last sync {state.Records.Max(record => record.LastSeenAt).ToLocalTime():yyyy-MM-dd HH:mm} · " +
+              $"{state.Records.Count} record(s) in the snapshot";
+
+        await RefreshFeishuDocsAsync(root, config);
+
+        var reportPath = FeishuReconciliationStore.GetPath(root);
+        var report = await FeishuReconciliationStore.LoadAsync(reportPath);
+        if (report is null)
+        {
+            FeishuReconciliationText = "No reconciliation recorded yet.";
+            return;
+        }
+
+        var reconciliation = report.Reconciliation;
+        FeishuReconciliationText =
+            $"Checked {report.GeneratedAt.ToLocalTime():yyyy-MM-dd HH:mm} · " +
+            $"{reconciliation.MissingLocally.Count} remote only · " +
+            $"{reconciliation.MissingRemotely.Count} local only · " +
+            $"{reconciliation.Drifted.Count} drifted";
+        FeishuReconciliationPath = reportPath;
+        HasFeishuReconciliation = true;
+
+        foreach (var entry in reconciliation.MissingLocally)
+        {
+            FeishuRows.Add(CreateFeishuRow(entry, "remote only"));
+        }
+
+        foreach (var entry in reconciliation.MissingRemotely)
+        {
+            FeishuRows.Add(CreateFeishuRow(entry, "local only"));
+        }
+
+        foreach (var entry in reconciliation.Drifted)
+        {
+            FeishuRows.Add(CreateFeishuRow(entry, "drifted"));
+        }
+
+        OnPropertyChanged(nameof(HasFeishuRows));
+    }
+
+    private TraceFeishuDiffRowViewModel CreateFeishuRow(FeishuReconciliationEntry entry, string difference) =>
+        new(entry, difference, _nodesById.ContainsKey(TraceIdentity.CreateKey(entry.ItemId)), LocateFeishuItem);
+
+    private void LocateFeishuItem(string id)
+    {
+        if (_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var node))
+        {
+            SelectNode(node);
+        }
+    }
+
+    private static string DescribeGitLabResult(GitLabSyncResult result)
+    {
+        var stats = result.Stats;
+        var text = $"GitLab {result.Outcome.ToString().ToLowerInvariant()}: {stats.Issues} issue(s) · " +
+                   $"{stats.Unchanged} unchanged · {stats.Added} added · {stats.Updated} updated · " +
+                   $"{stats.MergeRequests} merged MR(s)";
+        if (stats.FailedRequests > 0)
+        {
+            text += $" · {stats.FailedRequests} failed request(s)";
+        }
+
+        if (result.Import.Scan.Declarations.Count > 0)
+        {
+            text += $" · {result.Import.Scan.Declarations.Count} item(s)";
+        }
+
+        if (result.Problems.Count > 0)
+        {
+            text += $" · {result.Problems.Count} problem(s)";
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Keeps the GITLAB card honest without a network call: config parsing, token presence
+    /// and the last snapshot/reconciliation files. It never reads the remote project.
+    /// </summary>
+    private async Task RefreshGitLabCardAsync()
+    {
+        GitLabRows.Clear();
+        OnPropertyChanged(nameof(HasGitLabRows));
+        GitLabReconciliationPath = string.Empty;
+        HasGitLabReconciliation = false;
+
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            GitLabStatusText = "Open a folder to enable GitLab sync.";
+            GitLabSummaryText = string.Empty;
+            GitLabReconciliationText = string.Empty;
+            return;
+        }
+
+        var configPath = GitLabProjectConfigStore.GetConfigPath(root);
+        if (!File.Exists(configPath))
+        {
+            GitLabStatusText = $"No GitLab config. Create {configPath} to bind a project.";
+            GitLabSummaryText = string.Empty;
+            GitLabReconciliationText = string.Empty;
+            return;
+        }
+
+        GitLabProjectConfig config;
+        try
+        {
+            config = await GitLabProjectConfigStore.LoadAsync(configPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or System.Text.Json.JsonException)
+        {
+            GitLabStatusText = $"The GitLab config could not be read: {exception.Message}";
+            GitLabSummaryText = string.Empty;
+            GitLabReconciliationText = string.Empty;
+            return;
+        }
+
+        var validation = config.Validate();
+        if (validation.Count > 0)
+        {
+            GitLabStatusText = $"The GitLab config is incomplete: {validation[0]}";
+            GitLabSummaryText = string.Empty;
+            GitLabReconciliationText = string.Empty;
+            return;
+        }
+
+        try
+        {
+            var token = await GitLabTokenStores.CreateForProject(root).GetTokenAsync();
+            GitLabStatusText = string.IsNullOrWhiteSpace(token)
+                ? $"GitLab project '{config.Project}' but no token. Set {EnvironmentGitLabTokenStore.VariableName} " +
+                  $"or write {FileGitLabTokenStore.GetPath(root)} with mode 0600."
+                : $"GitLab project '{config.Project}' at {config.BaseUrl}.";
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                var file = new FileGitLabTokenStore(root);
+                _ = await file.GetTokenAsync();
+                if (file.PermissionWarning is { } warning)
+                {
+                    GitLabStatusText = $"{GitLabStatusText} · {warning}";
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            GitLabStatusText = $"GitLab token is not available: {exception.Message}";
+        }
+
+        var state = await GitLabSyncState.LoadAsync(GitLabSyncState.GetPath(root));
+        GitLabSummaryText = state.LastSyncAt is null
+            ? "Never synced."
+            : $"Last sync {state.LastSyncAt.Value.ToLocalTime():yyyy-MM-dd HH:mm} · " +
+              $"{state.Issues.Count(record => record.ItemId.Length > 0)} issue(s) · " +
+              $"{state.MergeRequests.Count(request => request.IsMerged)} merged MR(s)";
+
+        var reportPath = GitLabReconciliationStore.GetPath(root);
+        var report = await GitLabReconciliationStore.LoadAsync(reportPath);
+        if (report is null)
+        {
+            GitLabReconciliationText = "No reconciliation recorded yet.";
+            return;
+        }
+
+        var reconciliation = report.Reconciliation;
+        GitLabReconciliationText =
+            $"Checked {report.GeneratedAt.ToLocalTime():yyyy-MM-dd HH:mm} · " +
+            $"{reconciliation.MissingLocally.Count} remote only · " +
+            $"{reconciliation.MissingRemotely.Count} local only · " +
+            $"{reconciliation.Drifted.Count} drifted";
+        GitLabReconciliationPath = reportPath;
+        HasGitLabReconciliation = true;
+
+        foreach (var entry in reconciliation.MissingLocally)
+        {
+            GitLabRows.Add(CreateGitLabRow(entry, "remote only"));
+        }
+
+        foreach (var entry in reconciliation.MissingRemotely)
+        {
+            GitLabRows.Add(CreateGitLabRow(entry, "local only"));
+        }
+
+        foreach (var entry in reconciliation.Drifted)
+        {
+            GitLabRows.Add(CreateGitLabRow(entry, "drifted"));
+        }
+
+        OnPropertyChanged(nameof(HasGitLabRows));
+    }
+
+    private TraceGitLabDiffRowViewModel CreateGitLabRow(GitLabReconciliationEntry entry, string difference) =>
+        new(entry, difference, _nodesById.ContainsKey(TraceIdentity.CreateKey(entry.ItemId)), LocateGitLabItem);
+
+    private void LocateGitLabItem(string id)
+    {
+        if (_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var node))
+        {
+            SelectNode(node);
+        }
+    }
+
+    private async Task RefreshFeishuDocsAsync(string root, FeishuProjectConfig config)
+    {
+        HasFeishuDocuments = config.Documents.Count > 0;
+        if (!HasFeishuDocuments)
+        {
+            return;
+        }
+
+        var cache = await FeishuDocumentCache.LoadAsync(FeishuDocumentCache.GetPath(root));
+        foreach (var binding in config.Documents)
+        {
+            FeishuDocumentRows.Add(new TraceFeishuDocRowViewModel(
+                binding,
+                cache.Find(binding.Token),
+                ShowFeishuDocument));
+        }
+
+        OnPropertyChanged(nameof(HasFeishuDocRows));
+        var read = FeishuDocumentRows.Count(row => row.IsRead);
+        if (read == 0)
+        {
+            FeishuDocsSummary = $"{config.Documents.Count} document(s) bound · not read yet";
+            return;
+        }
+
+        var lastRead = FeishuDocumentRows
+            .Where(row => row.IsRead)
+            .Max(row => row.FetchedAt);
+        FeishuDocsSummary =
+            $"{read}/{config.Documents.Count} document(s) · " +
+            $"{FeishuDocumentRows.Sum(row => row.BlockCount)} block(s) · " +
+            $"read {lastRead.ToLocalTime():yyyy-MM-dd HH:mm}";
+    }
+
+    private void ShowFeishuDocument(TraceFeishuDocRowViewModel row)
+    {
+        FeishuDocPreview = row.Preview;
+        HasFeishuDocPreview = row.HasPreview;
     }
 
     [RelayCommand]
@@ -2378,6 +2947,51 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private bool CanBuildEvidencePackage() => _scannedRoot.Length > 0 && !_graph.IsEmpty;
 
+    /// <summary>
+    /// Projects the GitLab snapshot into the evidence shape. Only merged merge requests
+    /// are sealed; descriptions and commit bodies stay in the derived snapshot.
+    /// </summary>
+    private async Task<SupGitLabEvidence?> BuildGitLabEvidenceAsync()
+    {
+        var state = await GitLabSyncState.LoadAsync(GitLabSyncState.GetPath(_scannedRoot));
+        if (state.Issues.Count == 0 && state.MergeRequests.Count == 0)
+        {
+            return null;
+        }
+
+        var project = state.Project;
+        var configPath = GitLabProjectConfigStore.GetConfigPath(_scannedRoot);
+        if (File.Exists(configPath))
+        {
+            try
+            {
+                project = (await GitLabProjectConfigStore.LoadAsync(configPath)).Project;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                                 or System.Text.Json.JsonException)
+            {
+                // The snapshot still names the project it was read from.
+            }
+        }
+
+        return new SupGitLabEvidence(
+            _lastScanRevision,
+            DateTimeOffset.Now,
+            project,
+            state.Issues.Count(record => record.ItemId.Length > 0),
+            [.. state.MergeRequests
+                .Where(request => request.IsMerged)
+                .OrderBy(request => request.Iid)
+                .Select(request => new SupGitLabMergeRequestRecord(
+                    request.Iid,
+                    request.Title,
+                    request.Sha,
+                    request.MergedAt,
+                    request.Pipeline ?? "unknown",
+                    request.Branch,
+                    request.WebUrl ?? string.Empty))]);
+    }
+
     [RelayCommand(CanExecute = nameof(CanBuildEvidencePackage))]
     private async Task BuildEvidencePackageAsync()
     {
@@ -2386,12 +3000,17 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             var store = new TraceEvidenceStore(_scannedRoot);
+            var feishuDocuments = (await FeishuDocumentCache.LoadAsync(
+                FeishuDocumentCache.GetPath(_scannedRoot))).Documents;
+            var gitLab = await BuildGitLabEvidenceAsync();
             var package = await store.CreateAsync(
                 _graph,
                 _lastScanRevision,
                 _baseline,
                 DateTimeOffset.Now,
-                _documents);
+                _documents,
+                feishuDocuments,
+                gitLab);
             _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(_scannedRoot);
             RefreshAssurance(_graph);
             var verification = await TraceEvidenceStore.VerifyAsync(package.DirectoryPath);
@@ -3775,6 +4394,119 @@ public sealed partial class TraceTableRowViewModel : ObservableObject
 public sealed record TraceTableKindOption(TraceNodeKind? Kind, string Label)
 {
     public override string ToString() => Label;
+}
+
+/// <summary>One difference row of the FEISHU card.</summary>
+public sealed class TraceFeishuDiffRowViewModel
+{
+    public TraceFeishuDiffRowViewModel(
+        FeishuReconciliationEntry entry,
+        string differenceText,
+        bool canLocate,
+        Action<string> locate)
+    {
+        ItemId = entry.ItemId;
+        TableText = entry.TableId;
+        DifferenceText = differenceText;
+        Detail = entry.Detail;
+        CanLocate = canLocate;
+        ToolTip = $"{ItemId} · {TableText} · {differenceText} · {Detail}";
+        LocateCommand = new RelayCommand(() => locate(ItemId));
+    }
+
+    public string ItemId { get; }
+
+    public string TableText { get; }
+
+    public string DifferenceText { get; }
+
+    public string Detail { get; }
+
+    public bool CanLocate { get; }
+
+    public string ToolTip { get; }
+
+    public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One difference row of the GITLAB card.</summary>
+public sealed class TraceGitLabDiffRowViewModel
+{
+    public TraceGitLabDiffRowViewModel(
+        GitLabReconciliationEntry entry,
+        string differenceText,
+        bool canLocate,
+        Action<string> locate)
+    {
+        ItemId = entry.ItemId;
+        DifferenceText = differenceText;
+        Detail = entry.Detail;
+        CanLocate = canLocate;
+        ToolTip = $"{ItemId} · {differenceText} · {Detail}";
+        LocateCommand = new RelayCommand(() => locate(ItemId));
+    }
+
+    public string ItemId { get; }
+
+    public string DifferenceText { get; }
+
+    public string Detail { get; }
+
+    public bool CanLocate { get; }
+
+    public string ToolTip { get; }
+
+    public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One cloud document row of the FEISHU card.</summary>
+public sealed class TraceFeishuDocRowViewModel
+{
+    public TraceFeishuDocRowViewModel(
+        FeishuDocumentBinding binding,
+        FeishuDocumentSnapshot? snapshot,
+        Action<TraceFeishuDocRowViewModel> show)
+    {
+        var title = snapshot?.Title is { Length: > 0 } remote ? remote : binding.Title ?? binding.Token;
+        if (snapshot is not null &&
+            !string.IsNullOrWhiteSpace(binding.Title) &&
+            !string.Equals(binding.Title, snapshot.Title, StringComparison.Ordinal))
+        {
+            title = $"{snapshot.Title} (was {binding.Title})";
+        }
+
+        Title = title;
+        IsRead = snapshot is not null;
+        BlockCount = snapshot?.BlockCount ?? 0;
+        FetchedAt = snapshot?.FetchedAt ?? DateTimeOffset.MinValue;
+        Preview = snapshot?.PreviewText ?? string.Empty;
+        HasPreview = Preview.Length > 0;
+        MetaText = snapshot is null
+            ? "not read"
+            : $"{snapshot.BlockCount} block(s) · rev {snapshot.ShortRevision}";
+        ToolTip = snapshot is null
+            ? $"{binding.Token} · not read yet"
+            : $"{snapshot.Title} · {snapshot.BlockCount} block(s) · revision {snapshot.RevisionId}";
+        ShowCommand = new RelayCommand(() => show(this));
+    }
+
+    public string Title { get; }
+
+    public string MetaText { get; }
+
+    public bool IsRead { get; }
+
+    public int BlockCount { get; }
+
+    public DateTimeOffset FetchedAt { get; }
+
+    public string Preview { get; }
+
+    public bool HasPreview { get; }
+
+    public string ToolTip { get; }
+
+    public IRelayCommand ShowCommand { get; }
 }
 
 /// <summary>One requirement row of the COVERAGE card.</summary>

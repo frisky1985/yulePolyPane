@@ -189,9 +189,10 @@
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <TextBlock Text="{Binding RevisionText}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
-          <Button Content="Sync Feishu"
+          <Button Content="{Binding FeishuSyncLabel}"
                   Command="{Binding SyncFeishuCommand}"
-                  ToolTip.Tip="Read-only import of the Feishu tables bound in .polypane/trace/feishu.json" />
+                  IsEnabled="{Binding !IsFeishuSyncing}"
+                  ToolTip.Tip="Read-only sync of the Feishu tables bound in .polypane/trace/feishu.json" />
           <Button Content="+ Item"
                   Command="{Binding ShowItemTemplateCommand}"
                   ToolTip.Tip="Create a requirement, design item, code unit or test from a Markdown template" />
@@ -571,6 +572,195 @@
                 <TextBlock Text="{Binding CoverageStatusText}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                 <SelectableTextBlock Text="{Binding CoveragePathText}"
                                      IsVisible="{Binding HasCoverageExport}"
+                                     FontSize="9"
+                                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <TextBlock Classes="eyebrow" Text="FEISHU" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding FeishuStatusText}"
+                             Margin="10,0,8,0"
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                  <Button Grid.Column="2"
+                          Content="Reconcile"
+                          Command="{Binding ReconcileFeishuCommand}"
+                          IsEnabled="{Binding !IsFeishuSyncing}"
+                          FontSize="11"
+                          ToolTip.Tip="Read the bound tables again and report the differences without changing the graph" />
+                </Grid>
+                <TextBlock Text="{Binding FeishuSummaryText}"
+                           FontSize="10"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding FeishuReconciliationText}" FontSize="10" TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="160"
+                              VerticalScrollBarVisibility="Auto"
+                              IsVisible="{Binding HasFeishuRows}">
+                  <ItemsControl ItemsSource="{Binding FeishuRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceFeishuDiffRowViewModel">
+                        <Button Classes="table-row"
+                                Command="{Binding LocateCommand}"
+                                IsEnabled="{Binding CanLocate}"
+                                ToolTip.Tip="{Binding ToolTip}">
+                          <Grid ColumnDefinitions="90,110,*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Classes="table-cell"
+                                       Text="{Binding TableText}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock Grid.Column="1" Classes="table-cell" Text="{Binding ItemId}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="2"
+                                       Classes="table-cell"
+                                       Text="{Binding Detail}"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock Grid.Column="3"
+                                       Classes="table-cell"
+                                       Text="{Binding DifferenceText}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource AccentBrush}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <SelectableTextBlock Text="{Binding FeishuReconciliationPath}"
+                                     IsVisible="{Binding HasFeishuReconciliation}"
+                                     FontSize="9"
+                                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     TextWrapping="Wrap" />
+                <Border Margin="0,4,0,0"
+                        Padding="8,6"
+                        Background="{DynamicResource SurfaceAltBrush}"
+                        CornerRadius="4"
+                        IsVisible="{Binding HasFeishuDocuments}">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <TextBlock Classes="eyebrow" Text="DOCS" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding FeishuDocsSummary}"
+                                 Margin="10,0,8,0"
+                                 FontSize="10"
+                                 VerticalAlignment="Center"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                      <Button Grid.Column="2"
+                              Content="{Binding FeishuDocsLabel}"
+                              Command="{Binding ReadFeishuDocsCommand}"
+                              IsEnabled="{Binding !IsFeishuDocsReading}"
+                              FontSize="11"
+                              ToolTip.Tip="Read the bound cloud documents into the local cache; references appear after the next sync" />
+                    </Grid>
+                    <ScrollViewer MaxHeight="110"
+                                  VerticalScrollBarVisibility="Auto"
+                                  IsVisible="{Binding HasFeishuDocRows}">
+                      <ItemsControl ItemsSource="{Binding FeishuDocumentRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TraceFeishuDocRowViewModel">
+                            <Button Classes="table-row" Command="{Binding ShowCommand}" ToolTip.Tip="{Binding ToolTip}">
+                              <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Classes="table-cell" Text="{Binding Title}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="1"
+                                           Classes="table-cell"
+                                           Text="{Binding MetaText}"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                              </Grid>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <ScrollViewer MaxHeight="160"
+                                  VerticalScrollBarVisibility="Auto"
+                                  IsVisible="{Binding HasFeishuDocPreview}">
+                      <SelectableTextBlock Text="{Binding FeishuDocPreview}"
+                                           FontSize="10"
+                                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                           Foreground="{DynamicResource MutedTextBrush}"
+                                           TextWrapping="Wrap" />
+                    </ScrollViewer>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                  <TextBlock Classes="eyebrow" Text="GITLAB" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding GitLabStatusText}"
+                             Margin="10,0,8,0"
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                  <Button Grid.Column="2"
+                          Content="Reconcile"
+                          Command="{Binding ReconcileGitLabCommand}"
+                          IsEnabled="{Binding !IsGitLabSyncing}"
+                          FontSize="11"
+                          ToolTip.Tip="Read the bound GitLab project again and report the differences without changing the graph" />
+                  <Button Grid.Column="3"
+                          Content="{Binding GitLabSyncLabel}"
+                          Command="{Binding SyncGitLabCommand}"
+                          IsEnabled="{Binding !IsGitLabSyncing}"
+                          FontSize="11"
+                          Margin="6,0,0,0"
+                          ToolTip.Tip="Read-only sync of the issues and merged merge requests of .polypane/trace/gitlab.json" />
+                </Grid>
+                <TextBlock Text="{Binding GitLabSummaryText}"
+                           FontSize="10"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding GitLabReconciliationText}" FontSize="10" TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="160"
+                              VerticalScrollBarVisibility="Auto"
+                              IsVisible="{Binding HasGitLabRows}">
+                  <ItemsControl ItemsSource="{Binding GitLabRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceGitLabDiffRowViewModel">
+                        <Button Classes="table-row"
+                                Command="{Binding LocateCommand}"
+                                IsEnabled="{Binding CanLocate}"
+                                ToolTip.Tip="{Binding ToolTip}">
+                          <Grid ColumnDefinitions="120,*,Auto">
+                            <TextBlock Grid.Column="0" Classes="table-cell" Text="{Binding ItemId}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1"
+                                       Classes="table-cell"
+                                       Text="{Binding Detail}"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock Grid.Column="2"
+                                       Classes="table-cell"
+                                       Text="{Binding DifferenceText}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource AccentBrush}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <SelectableTextBlock Text="{Binding GitLabReconciliationPath}"
+                                     IsVisible="{Binding HasGitLabReconciliation}"
                                      FontSize="9"
                                      FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                                      Foreground="{DynamicResource MutedTextBrush}"
