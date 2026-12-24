@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,8 +27,12 @@ ITeamStore store = storeKind == "postgres"
 IApprovalStore approvals = storeKind == "postgres"
     ? PostgresApprovalStore.Create(database!)
     : new InMemoryApprovalStore();
+IAuditStore audit = storeKind == "postgres"
+    ? PostgresAuditStore.Create(database!)
+    : new InMemoryAuditStore();
 builder.Services.AddSingleton(store);
 builder.Services.AddSingleton(approvals);
+builder.Services.AddSingleton(audit);
 
 var app = builder.Build();
 var token = Environment.GetEnvironmentVariable("POLYPANE_TEAM_TOKEN");
@@ -223,6 +228,75 @@ app.MapPost("/api/approvals/{id}/withdraw", async (
     return updated
         ? Results.Ok(transition.Request)
         : Results.Conflict(new { error = "The request changed while you were withdrawing it." });
+});
+
+app.MapPost("/api/projects/{projectId}/audit", async (
+    string projectId,
+    TeamAuditUpload upload,
+    HttpRequest request,
+    IAuditStore auditStore,
+    CancellationToken cancellationToken) =>
+{
+    if (!TeamAuth.IsAllowed(request, token))
+    {
+        return Results.Json(new { error = "Missing or invalid team token." }, statusCode: 401);
+    }
+
+    if (!TeamPermissions.CanPushSnapshot(TeamAuth.RoleOf(request)))
+    {
+        return Results.Json(new { error = "The viewer role cannot upload audit lines." }, statusCode: 403);
+    }
+
+    if (upload.Entries.Count > TeamAuditLimits.MaxUpload)
+    {
+        return Results.BadRequest(new
+        {
+            error = $"At most {TeamAuditLimits.MaxUpload} audit line(s) can be uploaded at once."
+        });
+    }
+
+    var accepted = await auditStore.AppendAsync(projectId, upload.Entries, cancellationToken).ConfigureAwait(false);
+    return Results.Ok(new { projectId, accepted });
+});
+
+app.MapGet("/api/audit", async (
+    string? projectId,
+    string? action,
+    string? since,
+    int? max,
+    HttpRequest request,
+    IAuditStore auditStore,
+    CancellationToken cancellationToken) =>
+{
+    if (!TeamAuth.IsAllowed(request, token))
+    {
+        return Results.Json(new { error = "Missing or invalid team token." }, statusCode: 401);
+    }
+
+    DateTimeOffset? from = null;
+    if (!string.IsNullOrWhiteSpace(since))
+    {
+        if (!DateTimeOffset.TryParse(
+                since,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var parsed))
+        {
+            return Results.BadRequest(new { error = $"'{since}' is not a valid timestamp." });
+        }
+
+        from = parsed;
+    }
+
+    var limit = Math.Clamp(max ?? 500, 1, TeamAuditLimits.MaxQuery);
+    var records = await auditStore
+        .QueryAsync(projectId, action, from, limit, cancellationToken)
+        .ConfigureAwait(false);
+    return Results.Ok(new TeamAuditQueryResult
+    {
+        Summary = TeamAuditSummary.Build(records, from),
+        Records = records
+    });
 });
 
 app.Logger.LogInformation(

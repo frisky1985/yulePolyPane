@@ -1569,6 +1569,148 @@
                     CornerRadius="6"
                     Padding="12">
               <StackPanel Spacing="6">
+                <TextBlock Classes="eyebrow" Text="TEMPLATES" />
+                <TextBlock Text="Organization presets. Applying one writes rule tailoring to .polypane/trace/config.json; the document list is only checked, never created."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ComboBox ItemsSource="{Binding TemplateOptions}"
+                          SelectedItem="{Binding SelectedTemplate}"
+                          MinHeight="26"
+                          FontSize="11" />
+                <TextBlock Text="{Binding OrgTemplateDescription}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding OrgTemplateStatusText}"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="150"
+                              VerticalScrollBarVisibility="Auto"
+                              IsVisible="{Binding HasTemplateDocuments}">
+                  <ItemsControl ItemsSource="{Binding TemplateDocuments}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TemplateDocumentRowViewModel">
+                        <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1" ToolTip.Tip="{Binding ToolTip}">
+                          <TextBlock Grid.Column="0"
+                                     Text="{Binding StateText}"
+                                     FontSize="10"
+                                     Width="48"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding Process}"
+                                     FontSize="10"
+                                     Width="64"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                          <TextBlock Grid.Column="2"
+                                     Text="{Binding Title}"
+                                     FontSize="11"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <Button Content="Apply rules"
+                        HorizontalAlignment="Left"
+                        Command="{Binding ApplyTemplateCommand}"
+                        ToolTip.Tip="Replace the project rule overrides with this template's preset" />
+              </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                  <TextBlock Classes="eyebrow" Text="AUDIT" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding TeamAuditSummaryText}"
+                             Margin="8,0"
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                  <Button Grid.Column="2"
+                          Content="Push"
+                          Command="{Binding PushTeamAuditCommand}"
+                          IsEnabled="{Binding !IsTeamAuditBusy}"
+                          FontSize="10"
+                          Padding="8,2"
+                          ToolTip.Tip="Upload the newest 200 local audit lines of this project; the upload is idempotent" />
+                  <Button Grid.Column="3"
+                          Content="Refresh"
+                          Command="{Binding RefreshTeamAuditCommand}"
+                          IsEnabled="{Binding !IsTeamAuditBusy}"
+                          FontSize="10"
+                          Padding="8,2"
+                          Margin="4,0,0,0"
+                          ToolTip.Tip="Read the cross-project counts of the last 30 days" />
+                </Grid>
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                  <Button Content="Export"
+                          Command="{Binding ExportTeamAuditCommand}"
+                          IsEnabled="{Binding !IsTeamAuditBusy}"
+                          FontSize="10"
+                          Padding="8,2"
+                          ToolTip.Tip="Write audit-report.md and audit-report.html under .polypane/team" />
+                  <Button Grid.Column="1"
+                          Content="Open folder"
+                          Command="{Binding OpenTeamAuditCommand}"
+                          IsVisible="{Binding HasTeamAuditExport}"
+                          FontSize="10"
+                          Padding="8,2"
+                          Margin="4,0,0,0" />
+                </Grid>
+                <TextBlock Text="{Binding TeamAuditResultText}"
+                           IsVisible="{Binding HasTeamAuditResult}"
+                           FontSize="10"
+                           TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding TeamAuditBuckets}"
+                              IsVisible="{Binding HasTeamAuditBuckets}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceAuditBucketRowViewModel">
+                      <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,1">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Label}"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding CountText}"
+                                   FontSize="11"
+                                   Margin="8,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding LastText}"
+                                   FontSize="9"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <SelectableTextBlock Text="{Binding TeamAuditPathText}"
+                                     IsVisible="{Binding HasTeamAuditExport}"
+                                     FontSize="9"
+                                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                     TextWrapping="Wrap"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
                 <TextBlock Classes="eyebrow" Text="{Binding ReviewsHeader}" />
                 <TextBlock Text="Review sessions anchored to a frozen baseline. Comments and conclusions are records, not signatures."
                            FontSize="11"

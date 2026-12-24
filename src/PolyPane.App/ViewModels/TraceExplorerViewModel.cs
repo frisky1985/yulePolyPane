@@ -1435,6 +1435,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             _lastScanRevision = scan.Revision;
             RevisionText = $"Revision {TraceNodeViewModel.ShortRevision(scan.Revision)}";
             await RefreshDocumentsAsync(scan.RootPath, cancellation.Token);
+            RefreshTemplateState();
             await SaveSnapshotAsync(graph, scan.Revision, cancellation.Token);
             await LoadLatestBaselineAsync();
             await RefreshFeishuCardAsync();
@@ -4063,6 +4064,316 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         return string.IsNullOrWhiteSpace(user) ? "unknown" : user;
     }
 
+    [ObservableProperty]
+    private string _orgTemplateDescription = "Pick an organization template to compare this project against it.";
+
+    [ObservableProperty]
+    private string _orgTemplateStatusText = "No template applied.";
+
+    [ObservableProperty]
+    private bool _hasTemplateDocuments;
+
+    [ObservableProperty]
+    private OrganizationTemplateOption? _selectedTemplate;
+
+    private bool _templatesLoaded;
+
+    public ObservableCollection<OrganizationTemplateOption> TemplateOptions { get; } = [];
+    public ObservableCollection<TemplateDocumentRowViewModel> TemplateDocuments { get; } = [];
+
+    partial void OnSelectedTemplateChanged(OrganizationTemplateOption? value) => RefreshTemplateDocuments();
+
+    private void RefreshTemplateState()
+    {
+        if (!_templatesLoaded)
+        {
+            foreach (var template in OrganizationTemplateCatalog.All)
+            {
+                TemplateOptions.Add(new OrganizationTemplateOption(template.Id, template.Name));
+            }
+
+            _templatesLoaded = true;
+        }
+
+        SelectedTemplate ??= TemplateOptions.FirstOrDefault();
+        RefreshTemplateDocuments();
+    }
+
+    private void RefreshTemplateDocuments()
+    {
+        TemplateDocuments.Clear();
+        var template = OrganizationTemplateCatalog.Find(SelectedTemplate?.Id);
+        if (template is null)
+        {
+            OrgTemplateDescription = "Pick an organization template to compare this project against it.";
+            OrgTemplateStatusText = "No template selected.";
+            HasTemplateDocuments = false;
+            return;
+        }
+
+        OrgTemplateDescription = template.Description;
+        var files = _documents.Select(document => document.Source.DisplayName).ToList();
+        var statuses = OrganizationTemplateCatalog.CheckDocuments(template, files);
+        foreach (var status in statuses)
+        {
+            TemplateDocuments.Add(new TemplateDocumentRowViewModel(status));
+        }
+
+        var present = statuses.Count(status => status.Present);
+        OrgTemplateStatusText = statuses.Count == 0
+            ? "This template lists no documents."
+            : $"{present}/{statuses.Count} document(s) present · {template.Rules.Count} rule override(s)";
+        HasTemplateDocuments = statuses.Count > 0;
+    }
+
+    [RelayCommand]
+    private async Task ApplyTemplateAsync()
+    {
+        var template = OrganizationTemplateCatalog.Find(SelectedTemplate?.Id);
+        if (template is null || _scannedRoot.Length == 0)
+        {
+            OrgTemplateStatusText = "Scan a folder before applying a template.";
+            return;
+        }
+
+        TraceRuleConfiguration configuration;
+        try
+        {
+            configuration = template.ToRuleConfiguration();
+        }
+        catch (InvalidDataException exception)
+        {
+            OrgTemplateStatusText = exception.Message;
+            _reportStatus(OrgTemplateStatusText);
+            return;
+        }
+
+        _ruleConfiguration = configuration;
+        RebuildRuleRows();
+        ReapplyRules();
+        await PersistRuleConfigurationAsync();
+        OrgTemplateStatusText = $"Applied {template.Name}: {RuleSummary}";
+        _reportStatus($"Template {template.Name} applied to this project.");
+        await TryAuditAsync(TraceAuditActions.TemplateApply, template.Id, RuleSummary);
+    }
+
+    [ObservableProperty]
+    private string _teamAuditSummaryText = "Upload the local audit log, then read the cross-project counts.";
+
+    [ObservableProperty]
+    private string _teamAuditResultText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasTeamAuditResult;
+
+    [ObservableProperty]
+    private bool _isTeamAuditBusy;
+
+    [ObservableProperty]
+    private bool _hasTeamAuditBuckets;
+
+    [ObservableProperty]
+    private string _teamAuditPathText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasTeamAuditExport;
+
+    private const int TeamAuditWindowDays = 30;
+    private TeamAuditQueryResult? _teamAuditQuery;
+
+    public ObservableCollection<TraceAuditBucketRowViewModel> TeamAuditBuckets { get; } = [];
+
+    partial void OnTeamAuditResultTextChanged(string value) => OnPropertyChanged(nameof(HasTeamAuditResult));
+
+    [RelayCommand]
+    private async Task PushTeamAuditAsync()
+    {
+        if (IsTeamAuditBusy)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            TeamAuditResultText = "Set POLYPANE_TEAM_SERVER to upload the audit log.";
+            return;
+        }
+
+        if (!TeamPermissions.CanPushSnapshot(_teamRole))
+        {
+            TeamAuditResultText = "The viewer role cannot upload audit lines.";
+            return;
+        }
+
+        if (_scannedRoot.Length == 0)
+        {
+            TeamAuditResultText = "Scan a folder before uploading audit lines.";
+            return;
+        }
+
+        var projectId = CurrentTeamProjectId();
+        if (projectId.Length == 0)
+        {
+            TeamAuditResultText = "Scan a folder before uploading audit lines.";
+            return;
+        }
+
+        IsTeamAuditBusy = true;
+        try
+        {
+            var entries = await new TraceAuditLog(_scannedRoot).ReadAsync(200);
+            var records = entries
+                .OrderBy(entry => entry.Sequence)
+                .Select(entry => new TeamAuditRecord
+                {
+                    ProjectId = projectId,
+                    Action = entry.Action,
+                    At = entry.At,
+                    Actor = entry.Actor,
+                    Target = entry.Target,
+                    Detail = entry.Detail
+                })
+                .ToList();
+            var result = await client.PushAuditAsync(projectId, records);
+            TeamAuditResultText = result.Message;
+            _reportStatus(result.Message);
+            if (result.Success)
+            {
+                await TryAuditAsync(
+                    TraceAuditActions.TeamAuditUpload,
+                    projectId,
+                    $"{records.Count} line(s) offered");
+                await LoadTeamAuditAsync(client);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            TeamAuditResultText = $"Audit upload failed: {exception.Message}";
+            _reportStatus(TeamAuditResultText);
+        }
+        finally
+        {
+            IsTeamAuditBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshTeamAuditAsync()
+    {
+        if (IsTeamAuditBusy)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            TeamAuditResultText = "Set POLYPANE_TEAM_SERVER to read the cross-project audit.";
+            return;
+        }
+
+        IsTeamAuditBusy = true;
+        try
+        {
+            await LoadTeamAuditAsync(client);
+            TeamAuditResultText = TeamAuditSummaryText;
+            _reportStatus(TeamAuditSummaryText);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            TeamAuditResultText = $"Audit refresh failed: {exception.Message}";
+            _reportStatus(TeamAuditResultText);
+        }
+        finally
+        {
+            IsTeamAuditBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportTeamAuditAsync()
+    {
+        if (IsTeamAuditBusy || _scannedRoot.Length == 0)
+        {
+            TeamAuditResultText = "Scan a folder before exporting the audit report.";
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            TeamAuditResultText = "Set POLYPANE_TEAM_SERVER to export the cross-project audit.";
+            return;
+        }
+
+        IsTeamAuditBusy = true;
+        try
+        {
+            await LoadTeamAuditAsync(client);
+            var query = _teamAuditQuery ?? new TeamAuditQueryResult { Summary = TeamAuditSummary.Build([]) };
+            var scope = "all projects";
+            var directory = Path.Combine(_scannedRoot, ".polypane", "team");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "audit-report.md"),
+                TeamAuditReport.ToMarkdown(scope, query.Summary, query.Records));
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "audit-report.html"),
+                TeamAuditReport.ToHtml(scope, query.Summary, query.Records));
+            TeamAuditPathText = directory;
+            HasTeamAuditExport = true;
+            TeamAuditResultText = $"Exported audit-report.md and audit-report.html · {query.Summary.Total} record(s).";
+            _reportStatus(TeamAuditResultText);
+            await TryAuditAsync(
+                TraceAuditActions.DiffExport,
+                "audit-report",
+                $"{query.Summary.Total} record(s) · {query.Summary.ProjectCount} project(s)");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            TeamAuditResultText = $"Audit export failed: {exception.Message}";
+            HasTeamAuditExport = false;
+            _reportStatus(TeamAuditResultText);
+        }
+        finally
+        {
+            IsTeamAuditBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenTeamAuditAsync()
+    {
+        if (HasTeamAuditExport && Directory.Exists(TeamAuditPathText))
+        {
+            await _openSource(TeamAuditPathText);
+        }
+    }
+
+    private async Task LoadTeamAuditAsync(TeamServerClient client)
+    {
+        var since = DateTimeOffset.UtcNow.AddDays(-TeamAuditWindowDays);
+        var query = await client.QueryAuditAsync(since: since);
+        _teamAuditQuery = query;
+        TeamAuditSummaryText = query.Summary.Total == 0
+            ? $"No audit records on the server in the last {TeamAuditWindowDays} day(s)."
+            : $"{query.Summary.Total} record(s) · {query.Summary.ProjectCount} project(s) · " +
+              $"{query.Summary.ByAction.Count} action(s) · last {TeamAuditWindowDays} day(s)";
+        TeamAuditBuckets.Clear();
+        foreach (var bucket in query.Summary.ByAction.Take(8))
+        {
+            TeamAuditBuckets.Add(new TraceAuditBucketRowViewModel(bucket));
+        }
+
+        HasTeamAuditBuckets = TeamAuditBuckets.Count > 0;
+    }
+
     [RelayCommand]
     private async Task OpenAuditLogAsync()
     {
@@ -5212,6 +5523,52 @@ public sealed class TraceGitLabDiffRowViewModel
     public string ToolTip { get; }
 
     public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One entry of the organization template picker.</summary>
+public sealed record OrganizationTemplateOption(string Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>One expected document of the selected organization template.</summary>
+public sealed class TemplateDocumentRowViewModel
+{
+    public TemplateDocumentRowViewModel(TemplateDocumentStatus status)
+    {
+        Title = status.Document.Title;
+        FileName = status.Document.FileName;
+        Process = status.Document.Process;
+        StateText = status.Present ? "present" : "missing";
+        ToolTip = $"{status.Document.Process} · {status.Document.FileName}";
+    }
+
+    public string Title { get; }
+
+    public string FileName { get; }
+
+    public string Process { get; }
+
+    public string StateText { get; }
+
+    public string ToolTip { get; }
+}
+
+/// <summary>One action row of the AUDIT card; the counts come from the team server.</summary>
+public sealed class TraceAuditBucketRowViewModel
+{
+    public TraceAuditBucketRowViewModel(AuditBucket bucket)
+    {
+        Label = bucket.Key;
+        CountText = bucket.Count.ToString();
+        LastText = bucket.LastAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+    }
+
+    public string Label { get; }
+
+    public string CountText { get; }
+
+    public string LastText { get; }
 }
 
 /// <summary>One approval row of the APPROVALS section in the TEAM card.</summary>

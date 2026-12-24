@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -118,6 +119,76 @@ public sealed class TeamServerClient : IDisposable
             .ReadFromJsonAsync<List<TeamProjectSummary>>(TeamJson.Options, cancellationToken)
             .ConfigureAwait(false);
         return projects ?? [];
+    }
+
+    public async Task<TeamPushResult> PushAuditAsync(
+        string projectId,
+        IReadOnlyList<TeamAuditRecord> entries,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        ArgumentNullException.ThrowIfNull(entries);
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri(_root, $"api/projects/{Uri.EscapeDataString(projectId)}/audit"))
+        {
+            Content = JsonContent.Create(new TeamAuditUpload { Entries = entries }, options: TeamJson.Options)
+        };
+        ApplyHeaders(request);
+
+        try
+        {
+            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return response.IsSuccessStatusCode
+                ? TeamPushResult.Ok($"Uploaded {ReadAccepted(body)} new audit line(s).")
+                : TeamPushResult.Fail($"The server answered {(int)response.StatusCode}: {Excerpt(body)}");
+        }
+        catch (HttpRequestException exception)
+        {
+            return TeamPushResult.Fail($"Cannot reach the team server: {exception.Message}");
+        }
+        catch (TaskCanceledException)
+        {
+            return TeamPushResult.Fail("The team server did not answer in time.");
+        }
+    }
+
+    public async Task<TeamAuditQueryResult> QueryAuditAsync(
+        string? projectId = null,
+        DateTimeOffset? since = null,
+        string? action = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>();
+        if (!string.IsNullOrEmpty(projectId))
+        {
+            query.Add($"projectId={Uri.EscapeDataString(projectId)}");
+        }
+
+        if (!string.IsNullOrEmpty(action))
+        {
+            query.Add($"action={Uri.EscapeDataString(action)}");
+        }
+
+        if (since is { } from)
+        {
+            query.Add($"since={Uri.EscapeDataString(from.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))}");
+        }
+
+        var path = query.Count == 0 ? "api/audit" : $"api/audit?{string.Join("&", query)}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_root, path));
+        ApplyHeaders(request);
+        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException($"The team server answered {(int)response.StatusCode}.");
+        }
+
+        var result = await response.Content
+            .ReadFromJsonAsync<TeamAuditQueryResult>(TeamJson.Options, cancellationToken)
+            .ConfigureAwait(false);
+        return result ?? new TeamAuditQueryResult { Summary = TeamAuditSummary.Build([]) };
     }
 
     public async Task<ApprovalResult> SubmitApprovalAsync(
@@ -246,6 +317,22 @@ public sealed class TeamServerClient : IDisposable
 
     private static string Short(string revision) =>
         revision.Length <= 8 ? revision : revision[..8];
+
+    private static int ReadAccepted(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("accepted", out var value) &&
+                   value.TryGetInt32(out var accepted)
+                ? accepted
+                : 0;
+        }
+        catch (JsonException)
+        {
+            return 0;
+        }
+    }
 
     private static string Excerpt(string body)
     {
