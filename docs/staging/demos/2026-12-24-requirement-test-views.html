@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>需求 → 用例 关联可视化 · 三个方向的设计参考</title>
+<style>
+  :root {
+    --bg: #f3f3f3;
+    --surface: #ffffff;
+    --surface-2: #fafafa;
+    --border: #e1e1e1;
+    --border-strong: #c9c9c9;
+    --text: #1b1b1b;
+    --muted: #616161;
+    --accent: #0067c0;
+    --accent-soft: #e5f1fb;
+    --ok: #107c10;
+    --ok-soft: #e6f4ea;
+    --warn: #9a6700;
+    --warn-soft: #fff4ce;
+    --bad: #c42b1c;
+    --bad-soft: #fde7e9;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    --radius: 8px;
+    --mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  }
+  html[data-theme="dark"] {
+    --bg: #202020;
+    --surface: #272727;
+    --surface-2: #2e2e2e;
+    --border: #3d3d3d;
+    --border-strong: #5a5a5a;
+    --text: #ededed;
+    --muted: #a6a6a6;
+    --accent: #4cc2ff;
+    --accent-soft: #11364d;
+    --ok: #6ccb5f;
+    --ok-soft: #17351b;
+    --warn: #e8b339;
+    --warn-soft: #3a2f10;
+    --bad: #ff99a4;
+    --bad-soft: #40191c;
+    --shadow: none;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.5 Inter, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+  }
+  .page { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; }
+  header.top { display: flex; align-items: flex-start; gap: 16px; }
+  h1 { font-size: 19px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-size: 12.5px; max-width: 720px; }
+  .spacer { flex: 1; }
+  .theme {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .tabs { display: flex; gap: 6px; margin: 18px 0 14px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .tab[aria-selected="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .view { display: none; }
+  .view.active { display: block; }
+  .view-head { display: flex; align-items: flex-end; gap: 12px; margin: 4px 0 10px; }
+  .view-head h2 { font-size: 15px; margin: 0; font-weight: 650; }
+  .view-head p { margin: 0; color: var(--muted); font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+  .kpi .n { font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
+  .kpi .l { font-size: 11px; color: var(--muted); }
+  .kpi.ok .n { color: var(--ok); }
+  .kpi.warn .n { color: var(--warn); }
+  .kpi.bad .n { color: var(--bad); }
+
+  /* ---------- A. 矩阵 ---------- */
+  .toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 11.5px; margin-left: auto; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .matrix-wrap { overflow: auto; max-height: 560px; }
+  table.matrix { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12px; }
+  .matrix th, .matrix td { border-bottom: 1px solid var(--border); padding: 0; }
+  .matrix thead th {
+    position: sticky; top: 0; z-index: 2; background: var(--surface-2);
+    font-weight: 600; font-size: 11px; color: var(--muted); text-align: center;
+    padding: 8px 6px; border-bottom: 1px solid var(--border);
+  }
+  .matrix thead th.req { text-align: left; padding-left: 12px; min-width: 260px; }
+  .matrix thead th.state { min-width: 92px; }
+  .matrix tbody tr:hover td { background: var(--surface-2); }
+  .matrix td.state-cell { text-align: center; font-size: 11px; padding: 6px; }
+  .matrix td.req-cell { padding: 7px 12px; }
+  .req-line { display: flex; align-items: baseline; gap: 8px; }
+  .id { font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+  .title { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proc { font-family: var(--mono); font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+  .tree-1 { padding-left: 22px; }
+  .tree-2 { padding-left: 44px; }
+  .tree-3 { padding-left: 66px; }
+  .cell {
+    width: 100%; height: 36px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative; z-index: 0; background: transparent; font-size: 14px;
+  }
+  .cell:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .cell.covered { color: var(--ok); }
+  .cell.covered::before { content: ""; position: absolute; inset: 9px; background: var(--ok-soft); border-radius: 5px; z-index: -1; }
+  .cell.suspect { color: var(--warn); }
+  .cell.suspect::before { content: ""; position: absolute; inset: 9px; background: var(--warn-soft); border-radius: 5px; z-index: -1; }
+  .cell.empty { color: var(--muted); opacity: .45; }
+  .cell.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .state-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .state-pill.ok { color: var(--ok); background: var(--ok-soft); }
+  .state-pill.warn { color: var(--warn); background: var(--warn-soft); }
+  .state-pill.bad { color: var(--bad); background: var(--bad-soft); }
+  .state-pill.info { color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); }
+  .bar { display: flex; gap: 2px; margin-top: 4px; }
+  .bar i { height: 3px; flex: 1; background: var(--border); border-radius: 2px; }
+  .bar i.on { background: var(--ok); }
+  .bar i.sus { background: var(--warn); }
+
+  /* ---------- 右侧详情 ---------- */
+  .rail { border-left: 1px solid var(--border); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 320px; }
+  .rail h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .rail .big { font-family: var(--mono); font-size: 13px; font-weight: 650; }
+  .kv { display: grid; grid-template-columns: 64px 1fr; gap: 4px 10px; font-size: 11.5px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .note {
+    font-size: 11.5px; border-left: 3px solid var(--warn); background: var(--warn-soft);
+    padding: 7px 9px; border-radius: 0 6px 6px 0; color: var(--text);
+  }
+  .note.ok { border-color: var(--ok); background: var(--ok-soft); }
+  .note.bad { border-color: var(--bad); background: var(--bad-soft); }
+  .actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    border-radius: 6px; padding: 7px 10px; font-size: 12px; cursor: pointer; text-align: center;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.ghost { border-color: var(--border); color: var(--muted); }
+  .meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); word-break: break-all; }
+
+  /* ---------- B. 覆盖地图 ---------- */
+  .map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .map-area { padding: 12px; }
+  svg.map { width: 100%; height: auto; display: block; }
+  .map text { font-family: Inter, "Noto Sans CJK SC", sans-serif; }
+  .map .node-label { font-size: 10.5px; fill: var(--text); font-family: var(--mono); font-weight: 600; }
+  .map .node-sub { font-size: 9px; fill: var(--muted); }
+  .map .group-label { font-size: 9.5px; fill: var(--muted); letter-spacing: .04em; }
+  .map .link { fill: none; stroke-width: 1.6; opacity: .85; }
+  .map .link.ok { stroke: var(--ok); }
+  .map .link.suspect { stroke: var(--warn); stroke-dasharray: 5 3; }
+  .map .node rect { stroke: var(--border-strong); fill: var(--surface); }
+  .map .node.ok rect { stroke: var(--ok); }
+  .map .node.suspect rect { stroke: var(--warn); }
+  .map .node.gap rect { stroke: var(--bad); stroke-dasharray: 4 3; }
+  .map .node:hover rect, .map .node.focus rect { stroke-width: 2; }
+  .map .dimmer { opacity: .18; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 12px 12px; font-size: 11px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.ok { background: var(--ok); }
+  .swatch.suspect { background: var(--warn); }
+  .swatch.gap { background: transparent; border-top: 3px dashed var(--bad); }
+
+  /* ---------- C. 聚焦 ---------- */
+  .focus-pick { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding: 16px 14px 8px; }
+  .stage { position: relative; padding-right: 14px; }
+  .stage:not(:last-child)::after {
+    content: "→"; position: absolute; right: 2px; top: 26px; color: var(--muted); font-size: 13px;
+  }
+  .stage h4 { margin: 0 0 8px; font-size: 10.5px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+  .node-card {
+    border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 6px;
+    background: var(--surface); padding: 8px 9px; margin-bottom: 8px; cursor: pointer;
+  }
+  .node-card:hover { border-color: var(--accent); }
+  .node-card .id { display: block; margin-bottom: 2px; }
+  .node-card .kind { font-size: 10.5px; color: var(--muted); }
+  .node-card.ok { border-left-color: var(--ok); }
+  .node-card.suspect { border-left-color: var(--warn); background: var(--warn-soft); }
+  .node-card.gap { border-left-color: var(--bad); border-style: dashed; background: var(--bad-soft); }
+  .node-card.missing { border-left-color: var(--bad); background: transparent; color: var(--muted); }
+  .focus-note { margin: 0 14px 16px; }
+  .band { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .band div { font-size: 11px; color: var(--muted); }
+  .band b { display: block; font-size: 13px; color: var(--text); font-family: var(--mono); }
+
+  /* ---------- 说明区 ---------- */
+  .notes { margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .notes .card { padding: 12px 14px; }
+  .notes h4 { margin: 0 0 6px; font-size: 12px; }
+  .notes p, .notes li { font-size: 11.5px; color: var(--muted); margin: 0; }
+  .notes ul { margin: 6px 0 0; padding-left: 16px; }
+  .notes li { margin-bottom: 3px; }
+  .cost { display: inline-block; margin-top: 8px; font-size: 10.5px; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; }
+  @media (max-width: 980px) {
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .split, .map-wrap { grid-template-columns: 1fr; }
+    .rail { border-left: 0; border-top: 1px solid var(--border); }
+    .stages { grid-template-columns: repeat(2, 1fr); row-gap: 16px; }
+    .stage::after { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>需求 → 用例：把“关联管理”变成能看见的东西</h1>
+      <div class="sub">
+        三个方向的设计参考，数据取自 <code class="meta">polypane-demo</code>（SYS.1–SWE.6），
+        覆盖 7 个条目、5 个验证用例，并故意留了 1 个疑点、1 个缺口、1 个审查类条目。
+        所有交互都可点。
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <button class="theme" id="theme">切换深色</button>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-view="matrix" aria-selected="true">A · 覆盖矩阵（主推）</button>
+    <button class="tab" role="tab" data-view="map" aria-selected="false">B · 追溯地图</button>
+    <button class="tab" role="tab" data-view="focus" aria-selected="false">C · 单需求聚焦</button>
+  </div>
+
+  <!-- ============ A ============ -->
+  <section class="view active" id="view-matrix">
+    <div class="view-head">
+      <h2>需求 × 验证用例</h2>
+      <p>行是需求，列是用例层级；单元格就是那条 <code>verified_by</code> 关系本身。</p>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi ok"><div class="n">4</div><div class="l">已验证（链接有效）</div></div>
+      <div class="kpi warn"><div class="n">1</div><div class="l">存疑（上游修订后未复核）</div></div>
+      <div class="kpi bad"><div class="n">1</div><div class="l">无验证用例</div></div>
+      <div class="kpi"><div class="n">5</div><div class="l">用例总数</div></div>
+      <div class="kpi"><div class="n">83%</div><div class="l">验证覆盖（6 个可测需求）</div></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <button class="chip" id="gap-filter" aria-pressed="false">只看缺口与存疑</button>
+        <button class="chip" aria-pressed="true">全部层级</button>
+        <span class="hint">点击单元格查看关系详情；悬停整行高亮</span>
+      </div>
+      <div class="split">
+        <div class="matrix-wrap">
+          <table class="matrix" id="matrix"></table>
+        </div>
+        <aside class="rail" id="matrix-rail"></aside>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div class="card">
+        <h4>解决什么</h4>
+        <ul>
+          <li>一眼看到“谁没有用例、谁的用例已过期”，不用逐条点开。</li>
+          <li>单元格即关系：点击可编辑、解除、补链，管理动作在矩阵里闭环。</li>
+          <li>疑点（上游修订后未复核）用琥珀色区分，不和“缺失”混为一谈。</li>
+        </ul>
+        <span class="cost">Avalonia 成本：中（现有 TraceMatrix 视图升级）</span>
+      </div>
+      <div class="card">
+        <h4>关键交互</h4>
+        <ul>
+          <li>行按 ASPICE 过程分组，天然表达 SYS → SWE 的层级。</li>
+          <li>列按验证层级（单元 / 软件集成 / 软件合格性 / 系统集成 / 系统合格性）。</li>
+          <li>“只看缺口”是一等筛选，评审时先清红点。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>边界</h4>
+        <ul>
+          <li>矩阵宽了会横向滚动；列可以按层级折叠。</li>
+          <li>审查类条目（STKH-001）显示“审查”，不强行塞进测试列。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ B ============ -->
+  <section class="view" id="view-map">
+    <div class="view-head">
+      <h2>追溯地图</h2>
+      <p>左边需求树、右边用例库，连线就是关系；悬停任意节点，只留它的链路。</p>
+    </div>
+    <div class="card">
+      <div class="map-wrap">
+        <div class="map-area">
+          <svg class="map" id="map" viewBox="0 0 980 470" role="img" aria-label="需求与用例的追溯地图"></svg>
+          <div class="legend">
+            <span><i class="swatch ok"></i>有效验证</span>
+            <span><i class="swatch suspect"></i>存疑（修订后未复核）</span>
+            <span><i class="swatch gap"></i>缺口（无用例）</span>
+            <span>节点虚线边框 = 未连上任何用例</span>
+          </div>
+        </div>
+        <aside class="rail" id="map-rail"></aside>
+      </div>
+    </div>
+    <div class="notes">
+      <div class="card">
+        <h4>解决什么</h4>
+        <ul>
+          <li>看“形状”：需求树是不是只剩几条线、哪个分支整段没验证。</li>
+          <li>适合评审与汇报，比表格更快建立全局印象。</li>
+        </ul>
+        <span class="cost">Avalonia 成本：高（自绘 Panel 或 Canvas）</span>
+      </div>
+      <div class="card">
+        <h4>关键交互</h4>
+        <ul>
+          <li>悬停只保留相关链路，避免“毛线球”。</li>
+          <li>点击节点在右侧看详情并跳到条目。</li>
+          <li>缺口节点用红色虚线边框标出，不允许静默。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>风险</h4>
+        <ul>
+          <li>条目一多就不可读，需要按过程/层级过滤或聚合。</li>
+          <li>布局算法与命中测试成本高，建议只作为“只读概览”。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ C ============ -->
+  <section class="view" id="view-focus">
+    <div class="view-head">
+      <h2>单需求聚焦</h2>
+      <p>选中一条需求，横向铺开它的完整链路：需求 → 架构 → 设计 → 代码 → 用例。</p>
+    </div>
+    <div class="card">
+      <div class="focus-pick" id="focus-pick"></div>
+      <div class="band" id="focus-band"></div>
+      <div class="stages" id="focus-stages"></div>
+      <div class="focus-note" id="focus-note"></div>
+    </div>
+    <div class="notes">
+      <div class="card">
+        <h4>解决什么</h4>
+        <ul>
+          <li>回答“这条需求到底被什么实现、被什么验证”，不用在表里找三遍。</li>
+          <li>缺口直接长在链路上：缺设计、缺代码、缺用例一目了然。</li>
+        </ul>
+        <span class="cost">Avalonia 成本：低（现有卡片 + 列布局）</span>
+      </div>
+      <div class="card">
+        <h4>关键交互</h4>
+        <ul>
+          <li>顶部下拉或从表格/矩阵双击进入，保持上下文。</li>
+          <li>每个阶段可继续向右钻取，或用“打开条目”跳回 Markdown。</li>
+          <li>缺口节点提供“新建用例 / 关联已有用例”入口。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>与 A 的关系</h4>
+        <ul>
+          <li>A 是管理面（批量、筛选、编辑），C 是解释面（单条讲清楚）。</li>
+          <li>两者共用同一份关系数据，建议一起做。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  // ---------------- 数据 ----------------
+  const REQS = [
+    { id: "STKH-001", kind: "利益相关方需求", proc: "SYS.1", title: "Stakeholder requirement", depth: 0, mode: "inspection" },
+    { id: "SYSR-001", kind: "系统需求", proc: "SYS.2", title: "System requirement", depth: 1, links: ["SYSQ-001"] },
+    { id: "SYSA-001", kind: "系统架构", proc: "SYS.3", title: "System architecture", depth: 2, links: ["SYSIT-001"] },
+    { id: "SWER-001", kind: "软件需求", proc: "SWE.1", title: "Software requirement", depth: 3, links: ["SWEQ-001"] },
+    { id: "SWAR-001", kind: "软件架构", proc: "SWE.2", title: "Software architecture", depth: 3, links: ["SWIT-001"] },
+    { id: "SWDD-001", kind: "详细设计", proc: "SWE.3", title: "Detailed design", depth: 4, links: [] },
+    { id: "CODE-001", kind: "代码单元", proc: "SWE.3", title: "Code unit", depth: 4, links: ["UT-001"], suspect: true }
+  ];
+  const TESTS = [
+    { id: "UT-001", level: "单元", proc: "SWE.4" },
+    { id: "SWIT-001", level: "软件集成", proc: "SWE.5" },
+    { id: "SWEQ-001", level: "软件合格性", proc: "SWE.5" },
+    { id: "SYSIT-001", level: "系统集成", proc: "SYS.4" },
+    { id: "SYSQ-001", level: "系统合格性", proc: "SYS.5" }
+  ];
+  const testById = Object.fromEntries(TESTS.map(t => [t.id, t]));
+  const reqById = Object.fromEntries(REQS.map(r => [r.id, r]));
+
+  const CHAINS = {
+    "SYSR-001": {
+      stages: [
+        { name: "系统需求", items: [{ id: "SYSR-001", kind: "SystemRequirement", state: "ok" }] },
+        { name: "系统架构", items: [{ id: "SYSA-001", kind: "SystemArchitecture", state: "ok" }] },
+        { name: "软件需求", items: [{ id: "SWER-001", kind: "SoftwareRequirement", state: "ok" }] },
+        { name: "详细设计", items: [{ id: "SWDD-001", kind: "SoftwareDetailedDesign", state: "suspect" }] },
+        { name: "代码", items: [{ id: "CODE-001", kind: "CodeUnit", state: "suspect" }] },
+        { name: "验证用例", items: [{ id: "SYSQ-001", kind: "SystemQualificationTest", state: "ok" }, { id: "UT-001", kind: "UnitTest", state: "suspect" }] }
+      ],
+      note: "链路完整，但 CODE-001 在上次验证后有新提交：UT-001 已标记为存疑，需要复核或重跑。"
+    },
+    "SWER-001": {
+      stages: [
+        { name: "系统需求", items: [{ id: "SYSR-001", kind: "SystemRequirement", state: "ok" }] },
+        { name: "软件需求", items: [{ id: "SWER-001", kind: "SoftwareRequirement", state: "ok" }] },
+        { name: "详细设计", items: [{ id: "SWDD-001", kind: "SoftwareDetailedDesign", state: "suspect" }] },
+        { name: "代码", items: [{ id: "CODE-001", kind: "CodeUnit", state: "suspect" }] },
+        { name: "验证用例", items: [{ id: "SWEQ-001", kind: "SoftwareQualificationTest", state: "ok" }] },
+        { name: "回归", items: [{ id: "—", kind: "无回归用例", state: "missing" }] }
+      ],
+      note: "有合格性用例，但缺少与代码修订绑定的单元/回归用例；建议补一条 UT 或在 SWEQ-001 上标注证据。"
+    },
+    "SWDD-001": {
+      stages: [
+        { name: "系统需求", items: [{ id: "SYSR-001", kind: "SystemRequirement", state: "ok" }] },
+        { name: "软件需求", items: [{ id: "SWER-001", kind: "SoftwareRequirement", state: "ok" }] },
+        { name: "详细设计", items: [{ id: "SWDD-001", kind: "SoftwareDetailedDesign", state: "ok" }] },
+        { name: "代码", items: [{ id: "CODE-001", kind: "CodeUnit", state: "ok" }] },
+        { name: "验证用例", items: [{ id: "—", kind: "无用例", state: "gap" }] },
+        { name: "回归", items: [{ id: "—", kind: "无用例", state: "gap" }] }
+      ],
+      note: "设计已被实现，但没有任何用例验证它：这是当前最该处理的红色缺口。"
+    }
+  };
+
+  // ---------------- 主题 ----------------
+  const themeButton = document.getElementById("theme");
+  themeButton.addEventListener("click", () => {
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    themeButton.textContent = dark ? "切换深色" : "切换浅色";
+  });
+
+  // ---------------- Tab ----------------
+  document.querySelectorAll(".tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t === tab)));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + tab.dataset.view));
+    });
+  });
+
+  // ---------------- A. 矩阵 ----------------
+  const stateOf = req => {
+    if (req.mode === "inspection") return { cls: "info", label: "审查" };
+    if (!req.links || req.links.length === 0) return { cls: "bad", label: "无用例" };
+    if (req.suspect) return { cls: "warn", label: "存疑" };
+    return { cls: "ok", label: "已验证" };
+  };
+
+  function renderMatrix(onlyGaps) {
+    const table = document.getElementById("matrix");
+    const rows = REQS.filter(r => !onlyGaps || ["bad", "warn"].includes(stateOf(r).cls));
+    const head = `
+      <thead>
+        <tr>
+          <th class="req">需求（按过程分组）</th>
+          ${TESTS.map(t => `<th title="${t.proc} · ${t.level}">${t.id}<br><span style="font-weight:400">${t.level}</span></th>`).join("")}
+          <th class="state">状态</th>
+        </tr>
+      </thead>`;
+    const body = rows.map(r => {
+      const st = stateOf(r);
+      const cells = TESTS.map(t => {
+        const hit = (r.links || []).includes(t.id);
+        const cls = !hit ? "empty" : (r.suspect ? "suspect" : "covered");
+        const mark = !hit ? "·" : (r.suspect ? "◐" : "✓");
+        return `<td><div class="cell ${cls}" data-req="${r.id}" data-test="${t.id}" title="${r.id} → ${t.id}">${mark}</div></td>`;
+      }).join("");
+      const depth = Math.min(r.depth, 3);
+      return `<tr data-row="${r.id}">
+        <td class="req-cell">
+          <div class="req-line tree-${depth}">
+            <span class="proc">${r.proc}</span>
+            <span class="id">${r.id}</span>
+            <span class="title">${r.title}</span>
+          </div>
+          <div class="bar">
+            ${TESTS.map(t => `<i class="${(r.links || []).includes(t.id) ? (r.suspect ? "sus" : "on") : ""}"></i>`).join("")}
+          </div>
+        </td>
+        ${cells}
+        <td class="state-cell"><span class="state-pill ${st.cls}">${st.label}</span></td>
+      </tr>`;
+    }).join("");
+    table.innerHTML = head + `<tbody>${body || `<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--muted)">没有缺口，全部覆盖。</td></tr>`}</tbody>`;
+
+    table.querySelectorAll("td").forEach(td => {
+      td.addEventListener("mouseenter", () => {
+        const tr = td.closest("tr");
+        if (tr) tr.style.boxShadow = "inset 3px 0 0 var(--accent)";
+      });
+      td.addEventListener("mouseleave", () => {
+        const tr = td.closest("tr");
+        if (tr) tr.style.boxShadow = "";
+      });
+    });
+
+    table.querySelectorAll(".cell").forEach(cell => {
+      cell.addEventListener("click", () => {
+        table.querySelectorAll(".cell.selected").forEach(c => c.classList.remove("selected"));
+        cell.classList.add("selected");
+        selectCell(cell.dataset.req, cell.dataset.test);
+      });
+    });
+  }
+
+  function selectCell(reqId, testId) {
+    const r = reqById[reqId];
+    const t = testById[testId];
+    const rail = document.getElementById("matrix-rail");
+    const linked = (r.links || []).includes(testId);
+    const isSuspect = linked && r.suspect;
+    const status = !linked
+      ? `<div class="note bad">这条需求在该层级没有用例。评审时这是红色缺口。</div>`
+      : isSuspect
+        ? `<div class="note">链接存在，但用例验证后条目发生了修订（代码有新提交）。当前关系被标记为存疑。</div>`
+        : `<div class="note ok">链接有效：用例的修订与条目的修订一致。</div>`;
+    rail.innerHTML = `
+      <h3>关系详情</h3>
+      <div class="big">${reqId} <span style="color:var(--muted);font-weight:400">→</span> ${testId}</div>
+      <span class="state-pill ${!linked ? "bad" : isSuspect ? "warn" : "ok"}">${!linked ? "未关联" : isSuspect ? "存疑" : "已验证"}</span>
+      <dl class="kv">
+        <dt>关系</dt><dd>verified_by</dd>
+        <dt>用例层级</dt><dd>${t.level} · ${t.proc}</dd>
+        <dt>条目过程</dt><dd>${r.proc}</dd>
+        <dt>来源</dt><dd class="meta">04-tests.md · 第 12 行</dd>
+        <dt>修订</dt><dd class="meta">${isSuspect ? "rev 9f3c41a8（代码） / rev 7d2a（用例）" : "两边一致 · rev 7d2a"}</dd>
+      </dl>
+      ${status}
+      <div class="actions">
+        <button class="btn primary">${linked ? "标记为已复核" : "关联这个用例"}</button>
+        <button class="btn">在条表中打开 ${reqId}</button>
+        <button class="btn ghost" ${!linked ? "disabled" : ""}>解除关联</button>
+      </div>
+      <div class="meta">演示按钮：真实实现会写入 Markdown 的 verified_by，并刷新修订与覆盖统计。</div>
+    `;
+  }
+
+  document.getElementById("gap-filter").addEventListener("click", e => {
+    const pressed = e.currentTarget.getAttribute("aria-pressed") === "true";
+    e.currentTarget.setAttribute("aria-pressed", String(!pressed));
+    renderMatrix(!pressed);
+    const first = document.querySelector("#matrix .cell.covered, #matrix .cell.suspect");
+    if (first) first.click();
+  });
+
+  renderMatrix(false);
+  selectCell("CODE-001", "UT-001");
+
+  // ---------------- B. 地图 ----------------
+  const MAP_LEFT = [
+    { id: "STKH-001", y: 46, kind: "inspection" },
+    { id: "SYSR-001", y: 112, kind: "req" },
+    { id: "SYSA-001", y: 178, kind: "req" },
+    { id: "SWER-001", y: 244, kind: "req" },
+    { id: "SWAR-001", y: 300, kind: "req" },
+    { id: "SWDD-001", y: 356, kind: "gap" },
+    { id: "CODE-001", y: 412, kind: "suspect" }
+  ];
+  const MAP_RIGHT = [
+    { id: "SYSQ-001", y: 112 },
+    { id: "SYSIT-001", y: 178 },
+    { id: "SWEQ-001", y: 244 },
+    { id: "SWIT-001", y: 300 },
+    { id: "UT-001", y: 412 }
+  ];
+  const MAP_EDGES = [
+    { from: "SYSR-001", to: "SYSQ-001", state: "ok" },
+    { from: "SYSA-001", to: "SYSIT-001", state: "ok" },
+    { from: "SWER-001", to: "SWEQ-001", state: "ok" },
+    { from: "SWAR-001", to: "SWIT-001", state: "ok" },
+    { from: "CODE-001", to: "UT-001", state: "suspect" }
+  ];
+
+  function renderMap() {
+    const svg = document.getElementById("map");
+    const leftX = 40, leftW = 210, rightX = 700, rightW = 200;
+    const parts = [];
+    parts.push(`<text class="group-label" x="${leftX}" y="20">需求 / 设计 / 代码</text>`);
+    parts.push(`<text class="group-label" x="${rightX}" y="20">验证用例</text>`);
+
+    for (const e of MAP_EDGES) {
+      const l = MAP_LEFT.find(n => n.id === e.from);
+      const r = MAP_RIGHT.find(n => n.id === e.to);
+      if (!l || !r) continue;
+      const x1 = leftX + leftW, y1 = l.y;
+      const x2 = rightX, y2 = r.y;
+      const mx = (x1 + x2) / 2;
+      const d = `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+      parts.push(`<path class="link ${e.state}" data-from="${e.from}" data-to="${e.to}" d="${d}" />`);
+    }
+
+    for (const n of MAP_LEFT) {
+      const req = reqById[n.id];
+      const cls = n.kind === "gap" ? "gap" : n.kind === "suspect" ? "suspect" : n.kind === "inspection" ? "" : "ok";
+      parts.push(`<g class="node ${cls}" data-id="${n.id}" data-side="left">
+        <rect x="${leftX}" y="${n.y - 17}" width="${leftW}" height="34" rx="6" />
+        <text class="node-label" x="${leftX + 10}" y="${n.y - 3}">${n.id}</text>
+        <text class="node-sub" x="${leftX + 10}" y="${n.y + 9}">${req.proc} · ${req.kind}${n.kind === "gap" ? " · 无用例" : ""}</text>
+      </g>`);
+    }
+
+    for (const n of MAP_RIGHT) {
+      const t = testById[n.id];
+      parts.push(`<g class="node ok" data-id="${n.id}" data-side="right">
+        <rect x="${rightX}" y="${n.y - 17}" width="${rightW}" height="34" rx="6" />
+        <text class="node-label" x="${rightX + 10}" y="${n.y - 3}">${n.id}</text>
+        <text class="node-sub" x="${rightX + 10}" y="${n.y + 9}">${t.proc} · ${t.level}</text>
+      </g>`);
+    }
+
+    svg.innerHTML = parts.join("");
+    svg.querySelectorAll(".node").forEach(node => {
+      node.addEventListener("mouseenter", () => focusMap(node.dataset.id));
+      node.addEventListener("mouseleave", () => clearMapFocus());
+      node.addEventListener("click", () => selectMapNode(node.dataset.id, node.dataset.side));
+    });
+    selectMapNode("CODE-001", "left");
+  }
+
+  function focusMap(id) {
+    const svg = document.getElementById("map");
+    const related = new Set([id]);
+    MAP_EDGES.forEach(e => {
+      if (e.from === id) related.add(e.to);
+      if (e.to === id) related.add(e.from);
+    });
+    svg.querySelectorAll(".node").forEach(n => n.classList.toggle("dimmer", !related.has(n.dataset.id)));
+    svg.querySelectorAll(".link").forEach(l => l.classList.toggle("dimmer", l.dataset.from !== id && l.dataset.to !== id));
+  }
+
+  function clearMapFocus() {
+    const svg = document.getElementById("map");
+    svg.querySelectorAll(".dimmer").forEach(n => n.classList.remove("dimmer"));
+  }
+
+  function selectMapNode(id, side) {
+    const rail = document.getElementById("map-rail");
+    if (side === "right") {
+      const t = testById[id];
+      const owners = REQS.filter(r => (r.links || []).includes(id));
+      rail.innerHTML = `
+        <h3>用例</h3>
+        <div class="big">${id}</div>
+        <dl class="kv">
+          <dt>层级</dt><dd>${t.level} · ${t.proc}</dd>
+          <dt>验证</dt><dd>${owners.map(o => o.id).join("、") || "未验证任何条目"}</dd>
+          <dt>来源</dt><dd class="meta">04-tests.md</dd>
+        </dl>
+        <div class="note ok">这条用例覆盖 ${owners.length} 个条目，没有悬空引用。</div>
+        <div class="actions"><button class="btn">打开用例</button></div>`;
+      return;
+    }
+
+    const r = reqById[id];
+    const st = stateOf(r);
+    const targets = (r.links || []);
+    rail.innerHTML = `
+      <h3>条目</h3>
+      <div class="big">${id}</div>
+      <span class="state-pill ${st.cls}">${st.label}</span>
+      <dl class="kv">
+        <dt>过程</dt><dd>${r.proc}</dd>
+        <dt>类型</dt><dd>${r.kind}</dd>
+        <dt>验证</dt><dd>${targets.length ? targets.join("、") : "无"}</dd>
+      </dl>
+      ${targets.length === 0
+        ? `<div class="note bad">没有任何验证用例。这是地图上唯一一段“断流”。</div>`
+        : st.cls === "warn"
+          ? `<div class="note">用例存在，但条目在上次验证后发生了修订。</div>`
+          : `<div class="note ok">验证链完整。</div>`}
+      <div class="actions">
+        <button class="btn primary">${targets.length ? "复核这条链" : "关联用例"}</button>
+        <button class="btn">在条表中打开</button>
+      </div>`;
+  }
+
+  renderMap();
+
+  // ---------------- C. 聚焦 ----------------
+  const pick = document.getElementById("focus-pick");
+  Object.keys(CHAINS).forEach((id, i) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = id;
+    b.setAttribute("aria-pressed", String(i === 0));
+    b.addEventListener("click", () => {
+      pick.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", String(c === b)));
+      renderFocus(id);
+    });
+    pick.appendChild(b);
+  });
+
+  function renderFocus(id) {
+    const chain = CHAINS[id];
+    const stages = document.getElementById("focus-stages");
+    stages.innerHTML = chain.stages.map(stage => `
+      <div class="stage">
+        <h4>${stage.name}</h4>
+        ${stage.items.map(item => `
+          <div class="node-card ${item.state}">
+            <span class="id">${item.id}</span>
+            <span class="kind">${item.kind}</span>
+          </div>`).join("")}
+      </div>`).join("");
+
+    const band = document.getElementById("focus-band");
+    const all = chain.stages.flatMap(s => s.items);
+    const gapCount = all.filter(i => i.state === "gap" || i.state === "missing").length;
+    const suspectCount = all.filter(i => i.state === "suspect").length;
+    band.innerHTML = `
+      <div>条目<b>${id}</b></div>
+      <div>链路阶段<b>${chain.stages.length}</b></div>
+      <div>缺口<b style="color:${gapCount ? "var(--bad)" : "var(--text)"}">${gapCount}</b></div>
+      <div>存疑<b style="color:${suspectCount ? "var(--warn)" : "var(--text)"}">${suspectCount}</b></div>
+      <div>用例<b>${all.filter(i => /TEST/.test(i.kind) || /Test$/.test(i.kind)).length}</b></div>
+      <div>过程<b>${REQS.find(r => r.id === id)?.proc || "—"}</b></div>`;
+
+    document.getElementById("focus-note").innerHTML =
+      `<div class="note ${gapCount ? "bad" : suspectCount ? "" : "ok"}">${chain.note}</div>`;
+  }
+
+  renderFocus("SYSR-001");
+</script>
+</body>
+</html>

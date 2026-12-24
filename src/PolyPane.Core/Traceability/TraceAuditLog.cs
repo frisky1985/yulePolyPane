@@ -22,6 +22,8 @@ public static class TraceAuditActions
     public const string FeishuDocs = "feishu.docs";
     public const string GitLabSync = "gitlab.sync";
     public const string GitLabReconcile = "gitlab.reconcile";
+    public const string TraceLink = "trace.link";
+    public const string TraceUnlink = "trace.unlink";
 }
 
 public sealed record TraceAuditEntry

@@ -122,6 +122,24 @@ public sealed class TraceabilityTests
     }
 
     [Fact]
+    public async Task A_relation_recorded_after_the_upstream_change_is_not_suspect()
+    {
+        using var temp = new TempDirectory();
+        temp.WriteFile("trace.md", Block(
+            Node("SYS-001", "SystemRequirement"),
+            Node("SWE-001", "SoftwareRequirement")));
+        var first = await ScanAsync(temp);
+
+        temp.WriteFile("trace.md", Block(
+            Node("SYS-001", "SystemRequirement", title: "Revised allocation", links: Links(("allocated_to", "SWE-001"))),
+            Node("SWE-001", "SoftwareRequirement")));
+        var second = await ScanAsync(temp);
+        var reconciled = TraceReconciler.Reconcile(first, second);
+
+        Assert.Equal(TraceLinkStatus.Active, Assert.Single(reconciled.Relations).Status);
+    }
+
+    [Fact]
     public async Task Validation_reports_duplicate_ids_dangling_targets_missing_links_and_isolated_nodes()
     {
         using var temp = new TempDirectory();

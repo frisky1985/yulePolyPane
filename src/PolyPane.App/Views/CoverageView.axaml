@@ -1,0 +1,324 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyPane.App.ViewModels"
+             x:Class="PolyPane.App.Views.CoverageView"
+             x:DataType="vm:TraceTestCoverageViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.cell">
+      <Setter Property="Width" Value="92" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Button.chip">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Button.chip.on">
+      <Setter Property="Background" Value="#1F0067C0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel Spacing="10">
+    <!-- KPI strip -->
+    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*" ColumnSpacing="12">
+      <Border Padding="10,6" CornerRadius="6" Background="#1F107C10" BorderBrush="#55107C10" BorderThickness="1">
+        <StackPanel Spacing="0">
+          <TextBlock Text="{Binding VerifiedText}" FontSize="18" FontWeight="SemiBold" Foreground="#107C10" />
+          <TextBlock Classes="eyebrow" Text="VERIFIED" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="1" Padding="10,6" CornerRadius="6" Background="#1F9A6700" BorderBrush="#559A6700" BorderThickness="1">
+        <StackPanel Spacing="0">
+          <TextBlock Text="{Binding SuspectText}" FontSize="18" FontWeight="SemiBold" Foreground="#9A6700" />
+          <TextBlock Classes="eyebrow" Text="SUSPECT" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Padding="10,6" CornerRadius="6" Background="#1FC42B1C" BorderBrush="#55C42B1C" BorderThickness="1">
+        <StackPanel Spacing="0">
+          <TextBlock Text="{Binding MissingText}" FontSize="18" FontWeight="SemiBold" Foreground="#C42B1C" />
+          <TextBlock Classes="eyebrow" Text="NO TEST" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="3" Padding="10,6" CornerRadius="6" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+        <StackPanel Spacing="0">
+          <TextBlock Text="{Binding TestCountText}" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Classes="eyebrow" Text="TESTS" />
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="4" Padding="10,6" CornerRadius="6" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+        <StackPanel Spacing="0">
+          <TextBlock Text="{Binding CoverageText}" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Classes="eyebrow" Text="COVERAGE" />
+        </StackPanel>
+      </Border>
+      <StackPanel Grid.Column="5"
+                  Orientation="Horizontal"
+                  Spacing="8"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center">
+        <ToggleButton Content="Edit links"
+                      IsChecked="{Binding EditingEnabled, Mode=TwoWay}"
+                      FontSize="11"
+                      Padding="9,5"
+                      ToolTip.Tip="Write or remove verified_by links in the requirement's Markdown block" />
+        <ToggleButton Content="Only gaps &amp; suspect"
+                      IsChecked="{Binding OnlyIssues, Mode=TwoWay}"
+                      FontSize="11"
+                      Padding="9,5" />
+      </StackPanel>
+    </Grid>
+
+    <TextBlock FontSize="9.5"
+               Foreground="{DynamicResource MutedTextBrush}"
+               TextWrapping="Wrap"
+               Text="✓ verified: both revisions agree   ·   ◐ suspect: the item changed after the test was recorded   ·   ⊘ retracted: the link was removed   ·   ○ no test   ·   coverage counts testable items only" />
+
+    <TextBlock IsVisible="{Binding IsEmpty}"
+               Text="No declarations yet. Add polypane blocks, or import a document, to build the coverage matrix."
+               FontSize="11"
+               Foreground="{DynamicResource MutedTextBrush}" />
+
+    <Grid ColumnDefinitions="*,280" ColumnSpacing="12">
+      <!-- Matrix -->
+      <Border Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="10">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="300,*,66" ColumnSpacing="4">
+            <TextBlock Classes="eyebrow" Text="REQUIREMENT (BY PROCESS)" VerticalAlignment="Center" />
+            <ItemsControl Grid.Column="1" ItemsSource="{Binding Columns}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceTestCoverageColumnViewModel">
+                  <StackPanel Width="92" Spacing="0" ToolTip.Tip="{Binding ProcessText}">
+                    <TextBlock Text="{Binding TestId}" FontSize="10.5" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding LevelText}" FontSize="9"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Grid.Column="2" Classes="eyebrow" Text="STATUS"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Grid>
+          <Border Height="1" Background="{DynamicResource BorderBrush}" />
+          <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceTestCoverageRowViewModel">
+                  <Grid ColumnDefinitions="300,*,66" ColumnSpacing="4" Margin="0,5">
+                    <StackPanel Margin="{Binding Indent}" Spacing="1">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Border Background="{DynamicResource SurfaceAltBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="4,0"
+                                MinWidth="34"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="{Binding ProcessText}" FontSize="9"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                        </Border>
+                        <TextBlock Text="{Binding Id}" FontSize="11.5" FontWeight="SemiBold" FontFamily="Consolas, Menlo, monospace" />
+                        <TextBlock Text="{Binding KindText}" FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding Title}" FontSize="10"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="0">
+                      <ItemsControl ItemsSource="{Binding Cells}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TraceTestCoverageCellViewModel">
+                            <Button Classes="cell"
+                                    Content="{Binding Glyph}"
+                                    Foreground="{Binding Foreground}"
+                                    Background="{Binding Background}"
+                                    ToolTip.Tip="{Binding ToolTip}"
+                                    Command="{Binding SelectCommand}"
+                                    CommandParameter="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                    <Border Grid.Column="2"
+                            Background="{Binding StatusBackground}"
+                            CornerRadius="999"
+                            Padding="6,2"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding StatusText}"
+                                 FontSize="9.5"
+                                 FontWeight="SemiBold"
+                                 Foreground="{Binding StatusForeground}" />
+                    </Border>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <TextBlock Text="No mapped requirement in this graph."
+                     IsVisible="{Binding !HasRows}"
+                     FontSize="11"
+                     Foreground="{DynamicResource MutedTextBrush}"
+                     Margin="0,8,0,4" />
+        </StackPanel>
+      </Border>
+
+      <!-- Detail rail -->
+      <Border Grid.Column="1"
+              Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="eyebrow" Text="RELATION" />
+          <StackPanel IsVisible="{Binding !HasSelection}" Spacing="4">
+            <TextBlock Text="No cell selected." FontSize="11.5" />
+            <TextBlock Text="Click any cell to inspect the verified_by link, its source and its state."
+                       FontSize="10.5"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding HasSelection}" Spacing="8">
+            <TextBlock Text="{Binding SelectionTitle}" FontSize="12" FontWeight="SemiBold" FontFamily="Consolas, Menlo, monospace" TextWrapping="Wrap" />
+            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="999" Padding="8,3" HorizontalAlignment="Left">
+              <TextBlock Text="{Binding SelectionStatusText}" FontSize="10.5" FontWeight="SemiBold"
+                         Foreground="{Binding SelectionStatusForeground}" />
+            </Border>
+            <Grid ColumnDefinitions="70,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
+              <TextBlock Classes="eyebrow" Text="TYPE" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding SelectionRelationText}" FontSize="11" FontFamily="Consolas, Menlo, monospace" />
+              <TextBlock Grid.Row="1" Classes="eyebrow" Text="ENDPOINTS" VerticalAlignment="Center" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectionPathText}" FontSize="10.5" TextWrapping="Wrap" />
+            </Grid>
+            <Border BorderThickness="3,0,0,0" BorderBrush="{Binding SelectionNoteForeground}" Background="{DynamicResource SurfaceAltBrush}" Padding="8,6" CornerRadius="0,4,4,0">
+              <TextBlock Text="{Binding SelectionNote}" FontSize="10.5" TextWrapping="Wrap" />
+            </Border>
+            <TextBlock Text="Turn on 'Edit links' to write or remove verified_by in the Markdown block."
+                       FontSize="9.5"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       TextWrapping="Wrap"
+                       IsVisible="{Binding !EditingEnabled}" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="primary"
+                      Content="Link"
+                      IsVisible="{Binding CanLinkSelection}"
+                      IsEnabled="{Binding EditingEnabled}"
+                      Command="{Binding LinkSelectedCommand}"
+                      FontSize="11"
+                      ToolTip.Tip="Append verified_by to the requirement's polypane block" />
+              <Button Content="Unlink"
+                      IsVisible="{Binding CanUnlinkSelection}"
+                      IsEnabled="{Binding EditingEnabled}"
+                      Command="{Binding UnlinkSelectedCommand}"
+                      FontSize="11"
+                      ToolTip.Tip="Remove the verified_by link from the requirement's polypane block" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Focus chain -->
+    <Border Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="12">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <TextBlock Classes="eyebrow" Text="FOCUSED CHAIN" VerticalAlignment="Center" />
+          <ItemsControl Grid.Column="1" ItemsSource="{Binding FocusOptions}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TraceTestCoverageFocusOptionViewModel">
+                <Button Classes="chip"
+                        Classes.on="{Binding IsSelected}"
+                        Content="{Binding Id}"
+                        Command="{Binding SelectCommand}"
+                        ToolTip.Tip="{Binding Title}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Grid.Column="2" Text="{Binding FocusNote}" FontSize="10.5" MaxWidth="360"
+                     TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding FocusStages}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TraceTestCoverageStageViewModel">
+              <StackPanel Width="176" Spacing="4">
+                <TextBlock Text="{Binding Name}" FontSize="9.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ItemsControl ItemsSource="{Binding Items}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceTestCoverageChainCardViewModel">
+                      <Border BorderThickness="3,1,1,1"
+                              BorderBrush="{Binding BorderColor}"
+                              Background="{Binding Background}"
+                              CornerRadius="4"
+                              Padding="7,5"
+                              Margin="0,0,0,4">
+                        <StackPanel Spacing="1">
+                          <TextBlock Text="{Binding Id}" FontSize="11" FontWeight="SemiBold"
+                                     FontFamily="Consolas, Menlo, monospace" />
+                          <TextBlock Text="{Binding KindText}" FontSize="9.5"
+                                     Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding StateText}" FontSize="9"
+                                     Foreground="{Binding BorderColor}" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

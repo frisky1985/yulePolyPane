@@ -310,6 +310,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
+        Coverage.EditLink = EditCoverageLinkAsync;
 
         TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
         foreach (var kind in Enum.GetValues<TraceNodeKind>())
@@ -341,6 +342,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     public VModelViewModel VModel { get; }
+
+    /// <summary>Prototype of the requirement-by-test matrix and its focused chain.</summary>
+    public TraceTestCoverageViewModel Coverage { get; } = new();
 
     /// <summary>
     /// A pinned project root keeps the Process view on one folder while Files
@@ -394,10 +398,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OnPropertyChanged(nameof(IsLinkSelected));
             OnPropertyChanged(nameof(IsGridSelected));
             OnPropertyChanged(nameof(IsTraceMatrixSelected));
+            OnPropertyChanged(nameof(IsCoverageSelected));
         }
     }
 
-    public bool ShowAssessmentViews => AssuranceView != AssuranceViewMode.Grid;
+    public bool ShowAssessmentViews => AssuranceView is not (AssuranceViewMode.Grid or AssuranceViewMode.Coverage);
 
     public bool ShowAssessmentGrid => AssuranceView == AssuranceViewMode.Grid;
 
@@ -412,6 +417,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsGridSelected => AssuranceView == AssuranceViewMode.Grid;
 
     public bool IsTraceMatrixSelected => AssuranceView == AssuranceViewMode.TraceMatrix;
+
+    public bool IsCoverageSelected => AssuranceView == AssuranceViewMode.Coverage;
 
     partial void OnPinnedPathChanged(string value)
     {
@@ -1796,6 +1803,64 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         if (_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var node))
         {
             SelectNode(node);
+        }
+    }
+
+    /// <summary>
+    /// Writes one verified_by relation through the shared link editor, then rescans so the
+    /// matrix, the chain and the suspect state all come from the same new graph.
+    /// </summary>
+    private async Task EditCoverageLinkAsync(
+        TraceTestCoverageRowViewModel row,
+        TraceRelationKind relation,
+        string testId,
+        bool remove)
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        if (!_nodesById.TryGetValue(TraceIdentity.CreateKey(row.Id), out var node))
+        {
+            StatusText = $"'{row.Id}' is no longer in the graph; rescan before editing it.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        if (!File.Exists(node.SourcePath))
+        {
+            StatusText = $"'{row.Id}' comes from {node.SourceText}, which is not a Markdown file this surface can edit.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        try
+        {
+            var result = remove
+                ? await TraceLinkEditor.RemoveAsync(node.SourcePath, node.Node.Id, relation, testId)
+                : await TraceLinkEditor.AddAsync(node.SourcePath, node.Node.Id, relation, testId);
+            if (result.Changed)
+            {
+                await new TraceAuditLog(root).AppendAsync(
+                    remove ? TraceAuditActions.TraceUnlink : TraceAuditActions.TraceLink,
+                    Path.GetRelativePath(root, result.FilePath),
+                    $"{result.NodeId} {result.Relation.ToDeclarationName()} {result.Target}",
+                    DateTimeOffset.UtcNow);
+                await ScanAsync(root);
+                Coverage.SelectCellById(row.Id, testId);
+            }
+
+            StatusText = result.Message;
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or ArgumentException
+                                             or System.Text.Json.JsonException)
+        {
+            StatusText = exception.Message;
+            _reportStatus(StatusText);
         }
     }
 
@@ -3649,6 +3714,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     {
         var previousSelectionId = _selectedNode?.Id;
         _graph = graph;
+        Coverage.Load(graph);
         _tableSource = TraceTable.Build(graph);
         _nodesById.Clear();
         Groups.Clear();

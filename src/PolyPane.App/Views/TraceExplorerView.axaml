@@ -359,6 +359,7 @@
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsDrillSelected}" Content="Drill" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Drill" ToolTip.Tip="Expand a process into nodes, evidence and findings" />
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsLinkSelected}" Content="Links" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Link" ToolTip.Tip="Trace link graph layered by process" />
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsGridSelected}" Content="Grid" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Grid" ToolTip.Tip="The original four-column assessment grid" />
+                <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsCoverageSelected}" Content="Coverage" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Coverage" ToolTip.Tip="Requirements by verification tests, with a focused chain" />
               </WrapPanel>
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <TextBlock Text="{Binding VModel.DocumentsText}"
@@ -374,6 +375,9 @@
               <Border IsVisible="{Binding ShowAssessmentViews}">
               <views:VModelView DataContext="{Binding VModel}" />
             </Border>
+              <Border IsVisible="{Binding IsCoverageSelected}">
+                <views:CoverageView DataContext="{Binding Coverage}" />
+              </Border>
               <ItemsControl ItemsSource="{Binding Assessments}" IsVisible="{Binding ShowAssessmentGrid}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>

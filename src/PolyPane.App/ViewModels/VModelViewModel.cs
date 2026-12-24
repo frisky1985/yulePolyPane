@@ -14,7 +14,8 @@ public enum AssuranceViewMode
     Drill,
     Link,
     Grid,
-    TraceMatrix
+    TraceMatrix,
+    Coverage
 }
 
 public enum VModelStationState

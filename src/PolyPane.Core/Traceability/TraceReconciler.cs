@@ -19,14 +19,22 @@ public static class TraceReconciler
         var diagnostics = new List<TraceDiagnostic>(current.StructuralDiagnostics);
         var relations = new List<TraceRelation>();
         var currentKeys = new HashSet<TraceGraphBuilder.RelationKey>();
+        var previousKeys = new HashSet<TraceGraphBuilder.RelationKey>(
+            previous.Relations
+                .Where(relation => relation.Status != TraceLinkStatus.Retracted)
+                .Select(TraceGraphBuilder.RelationKey.From));
 
         foreach (var relation in current.Relations)
         {
-            currentKeys.Add(TraceGraphBuilder.RelationKey.From(relation));
+            var key = TraceGraphBuilder.RelationKey.From(relation);
+            currentKeys.Add(key);
             var status = relation.Status;
             if (relation.Status != TraceLinkStatus.Retracted)
             {
-                var upstreamChanged = previous.TryGetNode(relation.From, out var previousUpstream) &&
+                // A relation that only appears in this scan was recorded against the
+                // current revisions, so an upstream edit cannot have invalidated it.
+                var upstreamChanged = previousKeys.Contains(key) &&
+                                      previous.TryGetNode(relation.From, out var previousUpstream) &&
                                       current.TryGetNode(relation.From, out var currentUpstream) &&
                                       !string.Equals(previousUpstream.Revision, currentUpstream.Revision, StringComparison.Ordinal);
                 var observedChanged = current.TryGetNode(relation.From, out var observedUpstream) &&
