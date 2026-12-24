@@ -153,6 +153,40 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private TraceGraph? _impactGraph;
     private TraceGraph? _impactSourceGraph;
 
+    private IReadOnlyList<TraceBaseline> _baselineOptions = [];
+    private TraceBaselineDiff? _baselineDiff;
+    private bool _auditUnavailable;
+
+    [ObservableProperty]
+    private bool _isBaselineDiffVisible;
+
+    [ObservableProperty]
+    private string _baselineDiffHeader = "Baseline diff (0)";
+
+    [ObservableProperty]
+    private string _baselineDiffSummary = string.Empty;
+
+    [ObservableProperty]
+    private TraceBaselineOptionViewModel? _selectedDiffLeft;
+
+    [ObservableProperty]
+    private TraceBaselineOptionViewModel? _selectedDiffRight;
+
+    [ObservableProperty]
+    private string _diffExportText = string.Empty;
+
+    [ObservableProperty]
+    private string _diffPathText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDiffExport;
+
+    [ObservableProperty]
+    private string _auditStatusText = "No activity recorded yet.";
+
+    [ObservableProperty]
+    private bool _hasAuditEntries;
+
     [ObservableProperty]
     private string _documentsHeader = "DOCUMENTS (0)";
 
@@ -911,6 +945,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<TraceDiagnosticViewModel> Diagnostics { get; } = [];
     public ObservableCollection<ProcessAssessmentViewModel> Assessments { get; } = [];
     public ObservableCollection<TraceImpactItemViewModel> Impacts { get; } = [];
+    public ObservableCollection<TraceDiffRowViewModel> DiffRows { get; } = [];
+    public ObservableCollection<TraceBaselineOptionViewModel> BaselineDiffChoices { get; } = [];
+    public ObservableCollection<TraceAuditRowViewModel> AuditEntries { get; } = [];
     public ObservableCollection<SupDocumentViewModel> Documents { get; } = [];
     public ObservableCollection<TraceReferenceViewModel> References { get; } = [];
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
@@ -1249,6 +1286,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             BaselineStatusText = $"Frozen {_baseline!.BaselineId}.";
             _reportStatus($"Baseline frozen. {BaselineStatusText}");
             ShowImpactCommand.NotifyCanExecuteChanged();
+            await TryAuditAsync(
+                TraceAuditActions.BaselineFreeze,
+                _baseline.BaselineId,
+                $"{_baseline.NodeCount} item(s) · {_baseline.RelationCount} link(s)");
+            await RefreshAuditAsync();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or InvalidDataException)
@@ -1309,6 +1351,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             ExportPathText = result.DirectoryPath;
             HasExport = true;
             _reportStatus($"Review package exported to {result.DirectoryPath}");
+            await TryAuditAsync(
+                TraceAuditActions.ReviewExport,
+                result.BaselineId,
+                string.Join(", ", result.Files.Select(file => file.Name)));
+            await RefreshAuditAsync();
         }
         catch (Exception exception)
         {
@@ -1393,7 +1440,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private bool CanShowImpact() => _baseline is not null && !_graph.IsEmpty;
     [RelayCommand(CanExecute = nameof(CanShowImpact))]
-    private void ShowImpact()
+    private async Task ShowImpactAsync()
     {
         if (_baseline is null)
         {
@@ -1450,6 +1497,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         VModel.SetImpactOverlay(TraceImpactOverlayBuilder.Build(_baseline, compared));
         ExportImpactCommand.NotifyCanExecuteChanged();
         _reportStatus($"Impact since {_baseline.BaselineId}: {report.Summary}");
+        await TryAuditAsync(TraceAuditActions.ImpactCompare, _baseline.BaselineId, report.Summary);
+        await RefreshAuditAsync();
     }
 
     private bool CanExportImpact() =>
@@ -1477,6 +1526,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             ImpactPathText = result.DirectoryPath;
             HasImpactExport = true;
             _reportStatus($"Impact attachment exported to {result.DirectoryPath}");
+            await TryAuditAsync(
+                TraceAuditActions.ImpactExport,
+                result.BaselineId,
+                string.Join(", ", result.Files.Select(file => file.Name)));
+            await RefreshAuditAsync();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or InvalidDataException
@@ -1495,6 +1549,240 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         if (HasImpactExport && Directory.Exists(ImpactPathText))
         {
             await _openSource(ImpactPathText);
+        }
+    }
+
+    /// <summary>
+    /// Loads every stored baseline and preselects the chained pair so a reviewer
+    /// sees "what changed between the last two freezes" in one click.
+    /// </summary>
+    [RelayCommand]
+    private async Task CompareBaselinesAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            _reportStatus("Scan a folder before comparing baselines.");
+            return;
+        }
+
+        try
+        {
+            var baselines = (await new TraceBaselineStore(_scannedRoot).LoadAllAsync())
+                .OrderBy(baseline => baseline.FrozenAt)
+                .ToList();
+            if (baselines.Count < 2)
+            {
+                IsBaselineDiffVisible = false;
+                _reportStatus("Two frozen baselines are required before comparing.");
+                return;
+            }
+
+            _baselineOptions = baselines;
+            BaselineDiffChoices.Clear();
+            foreach (var baseline in baselines)
+            {
+                BaselineDiffChoices.Add(new TraceBaselineOptionViewModel(baseline));
+            }
+
+            var right = BaselineDiffChoices[^1];
+            var left = BaselineDiffChoices[^2];
+            var chained = BaselineDiffChoices.FirstOrDefault(option => option.Id == baselines[^1].PreviousBaselineId);
+            if (chained is not null)
+            {
+                left = chained;
+            }
+
+            SelectedDiffLeft = left;
+            SelectedDiffRight = right;
+            IsBaselineDiffVisible = true;
+            RebuildBaselineDiff();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or InvalidDataException)
+        {
+            IsBaselineDiffVisible = false;
+            _reportStatus($"Baseline comparison failed: {exception.Message}");
+        }
+    }
+
+    partial void OnSelectedDiffLeftChanged(TraceBaselineOptionViewModel? value) => RebuildBaselineDiff();
+
+    partial void OnSelectedDiffRightChanged(TraceBaselineOptionViewModel? value) => RebuildBaselineDiff();
+
+    private void RebuildBaselineDiff()
+    {
+        DiffRows.Clear();
+        _baselineDiff = null;
+        DiffExportText = string.Empty;
+        DiffPathText = string.Empty;
+        HasDiffExport = false;
+        ExportBaselineDiffCommand.NotifyCanExecuteChanged();
+        if (!IsBaselineDiffVisible || SelectedDiffLeft is null || SelectedDiffRight is null)
+        {
+            return;
+        }
+
+        if (SelectedDiffLeft.Id == SelectedDiffRight.Id)
+        {
+            BaselineDiffHeader = "Baseline diff (0)";
+            BaselineDiffSummary = "Select two different baselines.";
+            return;
+        }
+
+        var left = _baselineOptions.FirstOrDefault(baseline => baseline.BaselineId == SelectedDiffLeft.Id);
+        var right = _baselineOptions.FirstOrDefault(baseline => baseline.BaselineId == SelectedDiffRight.Id);
+        if (left is null || right is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _baselineDiff = TraceBaselineDiffBuilder.Between(
+                left.FrozenAt <= right.FrozenAt ? left : right,
+                left.FrozenAt <= right.FrozenAt ? right : left);
+        }
+        catch (InvalidDataException exception)
+        {
+            BaselineDiffHeader = "Baseline diff (0)";
+            BaselineDiffSummary = exception.Message;
+            _reportStatus($"Baseline comparison failed: {exception.Message}");
+            return;
+        }
+
+        foreach (var node in _baselineDiff.ChangedNodes.Take(200))
+        {
+            DiffRows.Add(new TraceDiffRowViewModel(node, node.Right is null ? null : CreateSelection(node.Id)));
+        }
+
+        BaselineDiffHeader = $"Baseline diff ({_baselineDiff.ChangedNodes.Count})";
+        BaselineDiffSummary = _baselineDiff.Summary;
+        ExportBaselineDiffCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanExportBaselineDiff() => _baselineDiff is not null && _scannedRoot.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(CanExportBaselineDiff))]
+    private async Task ExportBaselineDiffAsync()
+    {
+        if (_baselineDiff is null)
+        {
+            DiffExportText = "Compare two baselines first.";
+            _reportStatus(DiffExportText);
+            return;
+        }
+
+        DiffExportText = "Exporting baseline diff...";
+        try
+        {
+            var result = await new TraceBaselineDiffExporter(_scannedRoot).ExportAsync(
+                _baselineDiff,
+                [TraceExportFormat.Html, TraceExportFormat.Pdf],
+                DateTimeOffset.Now);
+            DiffExportText = $"{result.Files.Count} format(s) · {result.LeftId} → {result.RightId}";
+            DiffPathText = result.DirectoryPath;
+            HasDiffExport = true;
+            _reportStatus($"Baseline diff exported to {result.DirectoryPath}");
+            await TryAuditAsync(
+                TraceAuditActions.DiffExport,
+                $"{result.LeftId}..{result.RightId}",
+                result.DirectoryPath);
+            await RefreshAuditAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or InvalidDataException
+                                             or ArgumentException)
+        {
+            DiffExportText = $"Diff export failed: {exception.Message}";
+            DiffPathText = string.Empty;
+            HasDiffExport = false;
+            _reportStatus(DiffExportText);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenDiffAsync()
+    {
+        if (HasDiffExport && Directory.Exists(DiffPathText))
+        {
+            await _openSource(DiffPathText);
+        }
+    }
+
+    [RelayCommand]
+    private void CloseBaselineDiff()
+    {
+        IsBaselineDiffVisible = false;
+        DiffRows.Clear();
+        _baselineDiff = null;
+        ExportBaselineDiffCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand]
+    private async Task OpenAuditLogAsync()
+    {
+        if (_scannedRoot.Length > 0)
+        {
+            await _openSource(new TraceAuditLog(_scannedRoot).FilePath);
+        }
+    }
+
+    /// <summary>
+    /// Appends an activity entry. An unavailable log is surfaced once and never
+    /// blocks the operation that produced it.
+    /// </summary>
+    private async Task TryAuditAsync(string action, string target, string detail)
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await new TraceAuditLog(_scannedRoot).AppendAsync(action, target, detail, DateTimeOffset.Now);
+            _auditUnavailable = false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            if (!_auditUnavailable)
+            {
+                _auditUnavailable = true;
+                AuditStatusText = $"Audit log unavailable: {exception.Message}";
+                _reportStatus(AuditStatusText);
+            }
+        }
+    }
+
+    private async Task RefreshAuditAsync()
+    {
+        AuditEntries.Clear();
+        if (_scannedRoot.Length == 0)
+        {
+            HasAuditEntries = false;
+            AuditStatusText = "No activity recorded yet.";
+            return;
+        }
+
+        try
+        {
+            var log = new TraceAuditLog(_scannedRoot);
+            var entries = await log.ReadAsync(8);
+            var verification = await log.VerifyAsync();
+            foreach (var entry in entries)
+            {
+                AuditEntries.Add(new TraceAuditRowViewModel(entry));
+            }
+
+            HasAuditEntries = entries.Count > 0;
+            AuditStatusText = verification.IsValid
+                ? $"chain verified · {verification.Count} entries"
+                : $"chain broken at #{verification.BrokenSequence}: {verification.Problem}";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            HasAuditEntries = false;
+            AuditStatusText = $"Audit log unavailable: {exception.Message}";
         }
     }
 
@@ -1575,6 +1863,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         ShowImpactCommand.NotifyCanExecuteChanged();
         UpdateConfigurationSummary();
         RefreshAssurance(_graph);
+        await RefreshAuditAsync();
     }
 
     /// <summary>The overlay and its list describe one graph; a rescan invalidates both.</summary>
@@ -2122,6 +2411,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         DocumentEditStatus =
             $"Saved {Path.GetFileName(path)}. The baseline and impact analysis must be checked again.";
         _reportStatus(DocumentEditStatus);
+        await TryAuditAsync(
+            TraceAuditActions.DocumentSave,
+            Path.GetFileName(path),
+            $"{DocumentSourceText.Length} character(s)");
+        await RefreshAuditAsync();
     }
 
     /// <summary>A direct edit may only touch Markdown inside the scanned project.</summary>
@@ -2560,6 +2854,70 @@ public sealed class TraceImpactItemViewModel
     public bool IsSuspect { get; }
     public string SuspectBadge => IsSuspect ? "suspect" : string.Empty;
     public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class TraceBaselineOptionViewModel
+{
+    public TraceBaselineOptionViewModel(TraceBaseline baseline)
+    {
+        Id = baseline.BaselineId;
+        Label = $"{baseline.BaselineId} · {baseline.FrozenAt.ToLocalTime():yyyy-MM-dd HH:mm}";
+    }
+
+    public string Id { get; }
+
+    public string Label { get; }
+
+    public override string ToString() => Label;
+}
+
+public sealed class TraceDiffRowViewModel
+{
+    public TraceDiffRowViewModel(TraceDiffNode node, Action? select)
+    {
+        Id = node.Id;
+        Label = $"{node.Id} · {TraceNodeViewModel.FormatKind(node.Kind)}";
+        var state = node.State switch
+        {
+            TraceDiffState.Added => "added",
+            TraceDiffState.Removed => "removed",
+            _ => "changed"
+        };
+        var revisions = node.Left is null
+            ? $"rev {TraceNodeViewModel.ShortRevision(node.Right!.Revision)}"
+            : node.Right is null
+                ? $"rev {TraceNodeViewModel.ShortRevision(node.Left.Revision)}"
+                : $"rev {TraceNodeViewModel.ShortRevision(node.Left.Revision)} → {TraceNodeViewModel.ShortRevision(node.Right.Revision)}";
+        Detail = $"{state} · {revisions}";
+        IsAdded = node.State == TraceDiffState.Added;
+        IsRemoved = node.State == TraceDiffState.Removed;
+        IsChanged = node.State == TraceDiffState.Changed;
+        SelectCommand = new RelayCommand(() => select?.Invoke());
+    }
+
+    public string Id { get; }
+    public string Label { get; }
+    public string Detail { get; }
+    public bool IsAdded { get; }
+    public bool IsRemoved { get; }
+    public bool IsChanged { get; }
+    public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class TraceAuditRowViewModel
+{
+    public TraceAuditRowViewModel(TraceAuditEntry entry)
+    {
+        TimeText = entry.At.ToLocalTime().ToString("MM-dd HH:mm");
+        ActionText = entry.Action;
+        TargetText = entry.Target;
+        Detail = entry.Detail;
+    }
+
+    public string TimeText { get; }
+    public string ActionText { get; }
+    public string TargetText { get; }
+    public string Detail { get; }
 }
 
 public sealed class SupDocumentViewModel

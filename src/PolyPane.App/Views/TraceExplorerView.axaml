@@ -864,7 +864,7 @@
                            FontSize="11"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto" Margin="0,2,0,0">
+                <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" Margin="0,2,0,0">
                   <Button Grid.Row="0"
                           Grid.Column="0"
                           Classes="primary"
@@ -883,6 +883,13 @@
                           Content="Verify from Git"
                           Command="{Binding VerifyFromGitCommand}"
                           ToolTip.Tip="Re-export the baseline commit with git archive and compare the rebuilt graph" />
+                  <Button Grid.Row="2"
+                          Grid.Column="0"
+                          Grid.ColumnSpan="2"
+                          Content="Compare baselines"
+                          Margin="0,4,0,0"
+                          Command="{Binding CompareBaselinesCommand}"
+                          ToolTip.Tip="Compare two frozen baselines and export the difference as HTML and PDF" />
                 </Grid>
                 <TextBlock Text="{Binding BaselineStatusText}"
                            FontSize="11"
@@ -1050,6 +1057,136 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </ScrollViewer>
+              </StackPanel>
+            </Border>
+
+            <Border IsVisible="{Binding IsBaselineDiffVisible}"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding BaselineDiffHeader}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding BaselineDiffSummary}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Classes="eyebrow" Text="FROM" Margin="0,4,0,0" />
+                <ComboBox ItemsSource="{Binding BaselineDiffChoices}"
+                          SelectedItem="{Binding SelectedDiffLeft}"
+                          HorizontalAlignment="Stretch">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceBaselineOptionViewModel">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Classes="eyebrow" Text="TO" />
+                <ComboBox ItemsSource="{Binding BaselineDiffChoices}"
+                          SelectedItem="{Binding SelectedDiffRight}"
+                          HorizontalAlignment="Stretch">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceBaselineOptionViewModel">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,2">
+                  <Button Classes="primary"
+                          Content="Export diff"
+                          Command="{Binding ExportBaselineDiffCommand}"
+                          ToolTip.Tip="Write the baseline diff as HTML and PDF, recording both baseline hashes" />
+                  <Button Content="Locate"
+                          Command="{Binding OpenDiffCommand}"
+                          IsEnabled="{Binding HasDiffExport}"
+                          ToolTip.Tip="Show the exported diff attachment in the Files view" />
+                  <Button Content="Close"
+                          Command="{Binding CloseBaselineDiffCommand}" />
+                </StackPanel>
+                <TextBlock Text="{Binding DiffExportText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding DiffPathText}"
+                           FontSize="10"
+                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding DiffRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceDiffRowViewModel">
+                        <Button Classes="trace-link" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding Detail}">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Spacing="1">
+                              <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="added"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SuccessBrush}"
+                                       IsVisible="{Binding IsAdded}" />
+                            <TextBlock Grid.Column="1"
+                                       Text="changed"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource WarningBrush}"
+                                       IsVisible="{Binding IsChanged}" />
+                            <TextBlock Grid.Column="1"
+                                       Text="removed"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ErrorBrush}"
+                                       IsVisible="{Binding IsRemoved}" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+
+            <Border IsVisible="{Binding HasAuditEntries}"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="eyebrow" Text="ACTIVITY" />
+                <ItemsControl ItemsSource="{Binding AuditEntries}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceAuditRowViewModel">
+                      <Grid ColumnDefinitions="Auto,*" Margin="0,1">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding TimeText}"
+                                   FontSize="10"
+                                   Margin="0,0,8,0"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Top" />
+                        <StackPanel Grid.Column="1" Spacing="0">
+                          <TextBlock Text="{Binding ActionText}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding TargetText}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding AuditStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <Button Content="Open log"
+                        HorizontalAlignment="Left"
+                        Command="{Binding OpenAuditLogCommand}"
+                        ToolTip.Tip="Show .polypane/trace/audit.jsonl in the Files view" />
               </StackPanel>
             </Border>
           </StackPanel>
