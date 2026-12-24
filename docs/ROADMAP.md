@@ -9,6 +9,7 @@
 - [x] M2 扩展: 变更影响可视化——链路图叠加基线/当前状态（Changed/Added/Removed 占位与下游闭包）、Impact 列表联动、独立 HTML/PDF 影响附件（含基线标识与哈希）（C，v1.6.0）。
 - [x] M2 扩展: 文档就地编辑——DOCUMENT 面板 Source 模式可编辑，脏标记、保存/重载、原子写、BOM 与换行保留、外部改动冲突检测，保存后自动重扫（v1.6.0）。
 - [x] M2 扩展: 基线间差异与操作留痕——两次冻结之间的条目/关系/文档差异（界面 + HTML/PDF 附件，记录双侧哈希）；`.polypane/trace/audit.jsonl` 哈希链留痕与 ACTIVITY 视图（v1.7.0，见 `docs/staging/specs/2026-12-24-industry-benchmark.md`）。
+- [x] M2 扩展: 交换与裁剪——ReqIF 1.2 导出（条目/属性/关系、ID 映射 CSV、manifest 哈希与回读自校验）；项目级规则裁剪与严重度覆盖（`.polypane/trace/config.json`、RULES 卡片、恢复默认）（v1.8.0，见同文档第 8 节）。
 - [ ] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。
 - [ ] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。
 

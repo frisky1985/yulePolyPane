@@ -156,6 +156,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private IReadOnlyList<TraceBaseline> _baselineOptions = [];
     private TraceBaselineDiff? _baselineDiff;
     private bool _auditUnavailable;
+    private TraceRuleConfiguration _ruleConfiguration = TraceRuleConfiguration.Default;
+    private TraceGraph? _ruleSourceGraph;
 
     [ObservableProperty]
     private bool _isBaselineDiffVisible;
@@ -186,6 +188,24 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasAuditEntries;
+
+    [ObservableProperty]
+    private string _ruleSummary = "Rules not loaded";
+
+    [ObservableProperty]
+    private string _ruleStatusText = "Built-in ASPICE rule set.";
+
+    [ObservableProperty]
+    private string _reqifTitle = "No ReqIF export yet";
+
+    [ObservableProperty]
+    private string _reqifStatusText = "Freeze a baseline before exporting the ReqIF exchange file.";
+
+    [ObservableProperty]
+    private string _reqifPathText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasReqifExport;
 
     [ObservableProperty]
     private string _documentsHeader = "DOCUMENTS (0)";
@@ -299,6 +319,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         SelectedTemplateKind = TemplateKinds.First(option => option.Kind == TraceNodeKind.SystemRequirement);
+        RebuildRuleRows();
     }
 
     public VModelViewModel VModel { get; }
@@ -953,6 +974,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
     public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
     public ObservableCollection<TraceTableRowViewModel> TableRows { get; } = [];
+    public ObservableCollection<TraceRuleRowViewModel> RuleRows { get; } = [];
     public ObservableCollection<TraceTableKindOption> TableKinds { get; } = [];
     public ObservableCollection<string> TableProcesses { get; } = [];
     public ObservableCollection<string> StatusOptions { get; } = [.. TraceAttributeNames.StatusValues];
@@ -1123,8 +1145,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
             _scannedRoot = scan.RootPath;
             OnPropertyChanged(nameof(ProjectName));
+            await LoadRuleConfigurationAsync(scan.RootPath, cancellation.Token);
+            _ruleSourceGraph = graph;
             _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(scan.RootPath, cancellation.Token);
-            ApplyGraph(graph);
+            ApplyGraph(TraceRuleTailoring.Apply(graph, _ruleConfiguration));
             _lastScanRevision = scan.Revision;
             RevisionText = $"Revision {TraceNodeViewModel.ShortRevision(scan.Revision)}";
             await RefreshDocumentsAsync(scan.RootPath, cancellation.Token);
@@ -1227,7 +1251,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             var importer = new FeishuTraceImporter(client, secrets);
             var result = await importer.ImportAsync(config);
             var remote = TraceGraphBuilder.Build(result.Scan);
-            ApplyGraph(_graph.IsEmpty ? remote : TraceGraphMerger.Merge(_graph, remote));
+            var primary = _ruleSourceGraph ?? _graph;
+            var merged = primary.IsEmpty ? remote : TraceGraphMerger.Merge(primary, remote);
+            _ruleSourceGraph = merged;
+            ApplyGraph(TraceRuleTailoring.Apply(merged, _ruleConfiguration));
             StatusText = $"Feishu sync: {remote.Nodes.Count} item(s), {remote.Relations.Count} link(s) from {result.TableCount} table(s).";
             _reportStatus(StatusText);
         }
@@ -1374,6 +1401,160 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             await _openSource(ExportPathText);
         }
     }
+
+    [RelayCommand]
+    private async Task ExportReqifAsync()
+    {
+        if (_baseline is null || _scannedRoot.Length == 0)
+        {
+            ReqifTitle = "No ReqIF export yet";
+            ReqifStatusText = "Freeze a baseline before exporting the ReqIF exchange file.";
+            _reportStatus(ReqifStatusText);
+            return;
+        }
+
+        ReqifTitle = "Exporting ReqIF...";
+        ReqifStatusText = "Writing trace.reqif, the ID mapping and the manifest.";
+        HasReqifExport = false;
+        try
+        {
+            var result = await new TraceReqifExporter(_scannedRoot).ExportAsync(
+                _baseline,
+                DateTimeOffset.Now);
+            ReqifTitle = $"{result.ItemCount} items · {result.RelationCount} links · self-check passed";
+            ReqifStatusText = result.SkippedRelationCount == 0
+                ? "trace.reqif · reqif-mapping.csv · manifest"
+                : $"trace.reqif · reqif-mapping.csv · manifest · {result.SkippedRelationCount} dangling link(s) skipped";
+            ReqifPathText = result.DirectoryPath;
+            HasReqifExport = true;
+            _reportStatus($"ReqIF exported to {result.DirectoryPath}");
+            await TryAuditAsync(
+                TraceAuditActions.ReqifExport,
+                result.BaselineId,
+                $"{result.ItemCount} item(s) · {result.RelationCount} link(s) · self-check passed");
+            await RefreshAuditAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or InvalidDataException
+                                             or ArgumentException)
+        {
+            ReqifTitle = "ReqIF export failed";
+            ReqifStatusText = exception.Message;
+            ReqifPathText = string.Empty;
+            HasReqifExport = false;
+            _reportStatus($"ReqIF export failed: {exception.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenReqifAsync()
+    {
+        if (HasReqifExport && Directory.Exists(ReqifPathText))
+        {
+            await _openSource(ReqifPathText);
+        }
+    }
+
+    private async Task LoadRuleConfigurationAsync(string root, CancellationToken cancellationToken)
+    {
+        try
+        {
+            _ruleConfiguration = await new TraceRuleConfigurationStore(root).LoadAsync(cancellationToken);
+            RuleStatusText = _ruleConfiguration.HasOverrides
+                ? "Project overrides loaded from .polypane/trace/config.json."
+                : "Built-in rule set.";
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException
+                                             or UnauthorizedAccessException)
+        {
+            _ruleConfiguration = TraceRuleConfiguration.Default;
+            RuleStatusText = $"Rule configuration ignored: {exception.Message}";
+            _reportStatus(RuleStatusText);
+        }
+
+        RebuildRuleRows();
+    }
+
+    private void RebuildRuleRows()
+    {
+        RuleRows.Clear();
+        foreach (var definition in TraceRuleCatalog.All)
+        {
+            RuleRows.Add(new TraceRuleRowViewModel(definition, _ruleConfiguration, OnRuleChanged));
+        }
+
+        UpdateRuleSummary();
+    }
+
+    /// <summary>
+    /// A toggle or severity change is saved to the project configuration and the
+    /// graph is rebuilt from the untailored scan, so findings always stay derived.
+    /// </summary>
+    private void OnRuleChanged(TraceRuleRowViewModel row)
+    {
+        try
+        {
+            _ruleConfiguration = _ruleConfiguration.With(row.Code, row.IsEnabled, row.Severity.Severity);
+        }
+        catch (ArgumentException exception)
+        {
+            RuleStatusText = exception.Message;
+            return;
+        }
+
+        _ = PersistRuleConfigurationAsync();
+        ReapplyRules();
+    }
+
+    private async Task PersistRuleConfigurationAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await new TraceRuleConfigurationStore(_scannedRoot).SaveAsync(_ruleConfiguration);
+            RuleStatusText = _ruleConfiguration.HasOverrides
+                ? "Saved to .polypane/trace/config.json."
+                : "Built-in rule set; the override file was removed.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            RuleStatusText = $"Rule configuration could not be saved: {exception.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ResetRulesAsync()
+    {
+        _ruleConfiguration = TraceRuleConfiguration.Default;
+        RebuildRuleRows();
+        ReapplyRules();
+        _reportStatus("Rule tailoring reset to the built-in set.");
+        await PersistRuleConfigurationAsync();
+    }
+
+    private void ReapplyRules()
+    {
+        UpdateRuleSummary();
+        if (_ruleSourceGraph is null)
+        {
+            return;
+        }
+
+        ApplyGraph(TraceRuleTailoring.Apply(_ruleSourceGraph, _ruleConfiguration));
+    }
+
+    private void UpdateRuleSummary()
+    {
+        var total = TraceRuleCatalog.All.Count;
+        RuleSummary = _ruleConfiguration.HasOverrides
+            ? $"{_ruleConfiguration.EnabledCount}/{total} active · {_ruleConfiguration.Settings.Count} override(s)"
+            : $"{total}/{total} active · defaults";
+    }
+
 
     [RelayCommand]
     private async Task ScanDocumentsAsync()
@@ -2066,6 +2247,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         RefreshAssurance(graph);
         RefreshTable();
         UpdateConfigurationSummary();
+        UpdateRuleSummary();
 
         TraceNodeViewModel? selection = null;
         if (previousSelectionId is not null)
@@ -2919,6 +3101,73 @@ public sealed class TraceAuditRowViewModel
     public string TargetText { get; }
     public string Detail { get; }
 }
+
+public sealed record TraceRuleSeverityOption(TraceDiagnosticSeverity? Severity, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>One tailorable rule. Toggles and severity changes flow back to the view model.</summary>
+public sealed class TraceRuleRowViewModel : ObservableObject
+{
+    public static IReadOnlyList<TraceRuleSeverityOption> SeverityOptions { get; } =
+    [
+        new(null, "Default"),
+        new(TraceDiagnosticSeverity.Info, "Info"),
+        new(TraceDiagnosticSeverity.Warning, "Warning"),
+        new(TraceDiagnosticSeverity.Error, "Error")
+    ];
+
+    private readonly Action<TraceRuleRowViewModel> _changed;
+    private bool _isEnabled;
+    private TraceRuleSeverityOption _severity;
+
+    public TraceRuleRowViewModel(
+        TraceRuleDefinition definition,
+        TraceRuleConfiguration configuration,
+        Action<TraceRuleRowViewModel> changed)
+    {
+        _changed = changed;
+        Code = definition.Code;
+        Label = definition.Label;
+        Description = definition.Description;
+        DefaultSeverity = definition.DefaultSeverity;
+        _isEnabled = configuration.IsEnabled(definition.Code);
+        _severity = SeverityOptions.First(option =>
+            option.Severity == configuration.SeverityFor(definition.Code));
+    }
+
+    public TraceDiagnosticCode Code { get; }
+    public string Label { get; }
+    public string Description { get; }
+    public TraceDiagnosticSeverity DefaultSeverity { get; }
+    public IReadOnlyList<TraceRuleSeverityOption> Severities => SeverityOptions;
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (SetProperty(ref _isEnabled, value))
+            {
+                _changed(this);
+            }
+        }
+    }
+
+    public TraceRuleSeverityOption Severity
+    {
+        get => _severity;
+        set
+        {
+            if (SetProperty(ref _severity, value))
+            {
+                _changed(this);
+            }
+        }
+    }
+}
+
 
 public sealed class SupDocumentViewModel
 {

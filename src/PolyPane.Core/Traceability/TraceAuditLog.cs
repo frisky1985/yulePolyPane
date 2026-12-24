@@ -11,6 +11,7 @@ public static class TraceAuditActions
     public const string ImpactCompare = "impact.compare";
     public const string ImpactExport = "impact.export";
     public const string DiffExport = "diff.export";
+    public const string ReqifExport = "reqif.export";
     public const string DocumentSave = "document.save";
 }
 

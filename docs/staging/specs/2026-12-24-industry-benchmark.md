@@ -115,3 +115,38 @@
 - 全量 `dotnet test PolyPane.slnx -c Release` 与 `dotnet build PolyPane.slnx -c Release` 0 警告。
 - 虚拟显示验收：连续两次冻结后比较、导出，核对 manifest 哈希与界面计数；审计卡片显示冻结/导出记录。
 - 已知边界：审计链只能发现"写后篡改/删行"，无法防御有写权限者的整体重写；基线数量多时比较会全量读取，性能优化归入 v1.9。
+
+## 8. v1.8 交付内容
+
+### 8.1 ReqIF 1.2 导出
+
+`TraceReqifExport.cs`：
+
+- 输入必须是校验通过的冻结基线；任何哈希不符直接拒绝，不产生导出目录。
+- 输出写入 `exports/reqif/reqif-<基线 ID>-<时间>/`，含 `trace.reqif`、`reqif-mapping.csv`、`manifest.json`。
+- `trace.reqif`：`REQ-IF` 1.2 命名空间；`REQ-IF-HEADER` 记录创建时间、工具 `PolyPane`、版本 `1.2` 与标题；每种条目 kind 一个 `SPEC-OBJECT-TYPE`（含 Title/Kind/Processes/Revision/Owner/Status/Verification 与项目自定义属性定义），SPEC.1–5/SWE.1–6 关系 kind 一个 `SPEC-RELATION-TYPE`；每个条目一个 `SPEC-OBJECT`（`SO-<条目 ID>`，`LONG-NAME` = 标题，属性值含声明属性与自定义属性）；每条关系一个 `SPEC-RELATION`（SOURCE/TARGET 指向 spec object）；另含平铺 `SPECIFICATION` 便于外部工具导入。
+- 标识符规则：替换非 ASCII 字母/数字/-/_/. 字符，首字符非字母时加下划线；冲突加 `-2` 序号，保证 xsd:ID 唯一。
+- `reqif-mapping.csv`：`kind,item_id,spec_object_id,title`，按条目 ID 排序，含逗号/引号转义，用于核对"条目 ↔ SpecObject"映射。
+- `manifest.json`：基线 ID 与内容哈希、源修订、冻结/导出时间、工具与版本、条目/关系计数、被跳过的关系数（指向基线外条目的悬空关系）、文件大小与 SHA-256、`selfVerified`。
+- 自校验：写盘后用 `XDocument` 回读，核对版本、SpecObject 数量、ID 唯一性、每个映射目标存在、标题一致、关系数量与端点存在且属于本次导出、SpecHierarchy 数量；任一不符抛 `InvalidDataException` 并清理临时目录。
+
+界面：REVIEW EXPORTS 下的 `REQIF 1.2` 段提供 `Export ReqIF`、`Locate ReqIF`，显示条目/关系计数、自检结果、跳过数与包路径；导出写入 `reqif.export` 审计动作。
+
+### 8.2 项目级规则裁剪
+
+`TraceRuleTailoring.cs`：
+
+- `TraceRuleCatalog` 列出 10 个可裁剪规则（悬空目标、孤立条目、缺少分配/实现/验证/细化/影响、缺少上游、意外过程、可疑关系），带显示名、说明与内置严重度。
+- `TraceRuleConfiguration`：`enabled` 关闭规则后其发现不再产生；`severity` 覆盖内置严重度（Info/Warning/Error）。配置只接受规则代码；未知代码、未知设置或非法严重度抛出 `InvalidDataException`，界面提示后按内置规则运行，不静默改写配置。
+- `TraceRuleConfigurationStore` 读写 `.polypane/trace/config.json`（`{"rules":{"MissingVerification":{"enabled":true,"severity":"Error"}}}`）；无覆盖时删除文件；原子写。
+- `TraceGraph` 构造时应用配置：禁用规则的发现不进入 `Diagnostics`，覆盖后的严重度进入过程评估、界面计数、评审导出与冻结门禁（警告被提升为错误时会阻止冻结）。
+- 应用顺序：扫描 → 重建/迁移关系 → 评审决策 → 规则裁剪；裁剪基于未裁剪图重复应用，保证多次切换不累积。
+
+界面：RULES 卡片列出每条规则的启用开关与严重度选择（Default/Info/Warning/Error），显示 `n/10 active · m override(s)` 与配置文件状态，`Reset rules` 恢复内置规则并删除覆盖文件。
+
+### 8.3 验证与边界
+
+- 单测：规则开关（仅移除对应发现、保留结构诊断）、严重度覆盖（发现与过程状态转为 Blocked）、配置往返与删除、未知代码/非法严重度/未知设置/损坏文件的拒绝；ReqIF 计数/ID/属性/关系/映射/manifest 哈希/重复导出编号/篡改拒绝/标识符清洗与 CSV 转义。
+- 全量 `dotnet test PolyPane.slnx -c Release` 221 项全绿，`dotnet build PolyPane.slnx -c Release` 0 警告。
+- 虚拟显示验收：演示项目冻结后导出 ReqIF 并核对界面与磁盘 manifest（12 条目 / 12 关系 / 自检通过）；关闭孤立条目规则、将缺少验证提升为 Error，确认配置写盘、重启后加载与 `Reset rules` 删除覆盖（截图见 `artifacts/v1.8/`）。
+- 已知边界：ReqIF 仅导出，不做导入；不写 ReqIF 扩展与关系组；规则裁剪写入基线时只体现评估结果，不在基线内单独记录开关（差异比较仍按评估计数）；悬空关系在 ReqIF 中跳过并在 manifest 计数。

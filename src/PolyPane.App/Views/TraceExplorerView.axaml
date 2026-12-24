@@ -927,6 +927,84 @@
                            FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
+                <Separator Margin="0,4" />
+                <TextBlock Classes="eyebrow" Text="REQIF 1.2" />
+                <TextBlock Text="Exports the frozen baseline as an exchange file. The mapping CSV shows each item id and its spec object id; relations that point outside the baseline are skipped."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="Export ReqIF"
+                          Command="{Binding ExportReqifCommand}"
+                          ToolTip.Tip="Write trace.reqif, reqif-mapping.csv and a SHA-256 manifest under exports/reqif/" />
+                  <Button Content="Locate ReqIF"
+                          Command="{Binding OpenReqifCommand}"
+                          IsEnabled="{Binding HasReqifExport}"
+                          ToolTip.Tip="Show the exported ReqIF package and its mapping in the Files view" />
+                </StackPanel>
+                <TextBlock Text="{Binding ReqifTitle}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ReqifStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ReqifPathText}"
+                           FontSize="10"
+                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="eyebrow" Text="RULES" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding RuleSummary}"
+                             FontSize="11"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                </Grid>
+                <TextBlock Text="Project-level tailoring saved to .polypane/trace/config.json. Disabled rules stop producing findings; a severity override changes the assessment and every review export."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="210" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding RuleRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TraceRuleRowViewModel">
+                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,1">
+                          <CheckBox Grid.Column="0"
+                                    IsChecked="{Binding IsEnabled}"
+                                    Margin="0,0,6,0"
+                                    ToolTip.Tip="{Binding Description}" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding Label}"
+                                     FontSize="12"
+                                     VerticalAlignment="Center"
+                                     ToolTip.Tip="{Binding Description}" />
+                          <ComboBox Grid.Column="2"
+                                    ItemsSource="{Binding Severities}"
+                                    SelectedItem="{Binding Severity}"
+                                    MinWidth="92"
+                                    FontSize="11"
+                                    ToolTip.Tip="Override how findings of this rule are graded" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Text="{Binding RuleStatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <Button Content="Reset rules"
+                        HorizontalAlignment="Left"
+                        Command="{Binding ResetRulesCommand}"
+                        ToolTip.Tip="Remove all project overrides and return to the built-in rule set" />
               </StackPanel>
             </Border>
 

@@ -13,7 +13,8 @@ public sealed class TraceGraph
         IEnumerable<TraceNode> nodes,
         IEnumerable<TraceRelation> relations,
         IEnumerable<TraceDiagnostic>? diagnostics = null,
-        IEnumerable<TraceInlineReference>? inlineReferences = null)
+        IEnumerable<TraceInlineReference>? inlineReferences = null,
+        TraceRuleConfiguration? ruleConfiguration = null)
     {
         var nodeList = new List<TraceNode>();
         _nodesByKey = new Dictionary<string, TraceNode>(StringComparer.Ordinal);
@@ -43,7 +44,14 @@ public sealed class TraceGraph
             .ThenBy(reference => reference.Source.Line)];
         _diagnostics = [.. diagnostics ?? []];
         StructuralDiagnostics = [.. _diagnostics];
-        _diagnostics.AddRange(TraceRules.Evaluate(nodeList, _relations, _outgoing, _incoming));
+        foreach (var diagnostic in TraceRules.Evaluate(nodeList, _relations, _outgoing, _incoming))
+        {
+            var tailored = ruleConfiguration is null ? diagnostic : ruleConfiguration.Apply(diagnostic);
+            if (tailored is not null)
+            {
+                _diagnostics.Add(tailored);
+            }
+        }
         Diagnostics = [.. _diagnostics
             .OrderByDescending(item => item.Severity)
             .ThenBy(item => item.Code)
