@@ -320,10 +320,33 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private DateTimeOffset? _lastTeamPushAt;
     private string _lastTeamPushRevision = string.Empty;
     private int _lastTeamPushNodes;
+    private TeamRole _teamRole = TeamRole.Admin;
+    private IReadOnlyList<ApprovalRequest> _approvals = [];
 
     public bool HasTeamResult => TeamResultText.Length > 0;
 
     partial void OnTeamResultTextChanged(string value) => OnPropertyChanged(nameof(HasTeamResult));
+
+    [ObservableProperty]
+    private string _teamRoleText = "Role: admin (POLYPANE_TEAM_ROLE)";
+
+    [ObservableProperty]
+    private string _approvalSummaryText = "Refresh to read the approval requests of this project.";
+
+    [ObservableProperty]
+    private bool _hasApprovals;
+
+    [ObservableProperty]
+    private bool _isApprovalBusy;
+
+    [ObservableProperty]
+    private string _approvalResultText = string.Empty;
+
+    public bool HasApprovalResult => ApprovalResultText.Length > 0;
+
+    partial void OnApprovalResultTextChanged(string value) => OnPropertyChanged(nameof(HasApprovalResult));
+
+    public ObservableCollection<TraceApprovalRowViewModel> ApprovalRows { get; } = [];
 
     public TraceExplorerViewModel(
         Func<string> getActivePath,
@@ -2365,6 +2388,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             return;
         }
 
+        var gate = await CheckApprovalAsync(ApprovalKind.BaselineFreeze);
+        if (!gate.Allowed)
+        {
+            BaselineStatusText = $"Blocked: {gate.Reason}";
+            _reportStatus(BaselineStatusText);
+            return;
+        }
+
         BaselineStatusText = "Freezing...";
         try
         {
@@ -2482,6 +2513,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             ReqifTitle = "No ReqIF export yet";
             ReqifStatusText = "Freeze a baseline before exporting the ReqIF exchange file.";
             _reportStatus(ReqifStatusText);
+            return;
+        }
+
+        var gate = await CheckApprovalAsync(ApprovalKind.ReqifExport);
+        if (!gate.Allowed)
+        {
+            ReqifTitle = "ReqIF export blocked";
+            ReqifStatusText = gate.Reason;
+            _reportStatus($"ReqIF export blocked: {gate.Reason}");
             return;
         }
 
@@ -3735,6 +3775,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private void RefreshTeamState()
     {
+        _teamRole = TeamRoles.Parse(Environment.GetEnvironmentVariable("POLYPANE_TEAM_ROLE"));
+        TeamRoleText = $"Role: {TeamRoles.ToHeaderValue(_teamRole)} (POLYPANE_TEAM_ROLE)";
         var server = Environment.GetEnvironmentVariable("POLYPANE_TEAM_SERVER");
         HasTeam = !string.IsNullOrWhiteSpace(server);
         if (!HasTeam)
@@ -3748,6 +3790,277 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         TeamSummaryText = _lastTeamPushAt is { } pushedAt
             ? $"Pushed revision {(_lastTeamPushRevision.Length <= 8 ? _lastTeamPushRevision : _lastTeamPushRevision[..8])} at {pushedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {_lastTeamPushNodes} item(s)."
             : "No snapshot pushed from this session.";
+    }
+
+    [RelayCommand]
+    private async Task RefreshApprovalsAsync()
+    {
+        if (IsApprovalBusy)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            ApprovalResultText = "Set POLYPANE_TEAM_SERVER to read approvals.";
+            return;
+        }
+
+        var projectId = CurrentTeamProjectId();
+        if (projectId.Length == 0)
+        {
+            ApprovalResultText = "Scan a folder before reading approvals.";
+            return;
+        }
+
+        IsApprovalBusy = true;
+        try
+        {
+            await LoadApprovalsAsync(client, projectId);
+            ApprovalResultText = ApprovalSummaryText;
+            _reportStatus(ApprovalResultText);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            ApprovalResultText = $"Approval refresh failed: {exception.Message}";
+            _reportStatus(ApprovalResultText);
+        }
+        finally
+        {
+            IsApprovalBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task RequestFreezeApprovalAsync() => SubmitApprovalAsync(ApprovalKind.BaselineFreeze);
+
+    [RelayCommand]
+    private Task RequestReqifApprovalAsync() => SubmitApprovalAsync(ApprovalKind.ReqifExport);
+
+    private async Task SubmitApprovalAsync(ApprovalKind kind)
+    {
+        if (IsApprovalBusy)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            ApprovalResultText = "Set POLYPANE_TEAM_SERVER to request an approval.";
+            return;
+        }
+
+        var projectId = CurrentTeamProjectId();
+        if (projectId.Length == 0)
+        {
+            ApprovalResultText = "Scan a folder before requesting an approval.";
+            return;
+        }
+
+        var actor = CurrentTeamActor();
+        var submission = new ApprovalSubmission
+        {
+            ProjectId = projectId,
+            Kind = kind,
+            Title = ApprovalKinds.Describe(kind),
+            SubmittedBy = actor,
+            Detail = $"{_graph.Nodes.Count} item(s) · revision {TraceNodeViewModel.ShortRevision(_lastScanRevision)}",
+            Revision = _lastScanRevision
+        };
+
+        IsApprovalBusy = true;
+        try
+        {
+            var result = await client.SubmitApprovalAsync(submission);
+            ApprovalResultText = result.Message;
+            _reportStatus(result.Message);
+            if (result.Success)
+            {
+                await TryAuditAsync(
+                    TraceAuditActions.ApprovalSubmit,
+                    result.Request?.Id ?? projectId,
+                    $"{kind} · revision {TraceNodeViewModel.ShortRevision(_lastScanRevision)}");
+                await LoadApprovalsAsync(client, projectId);
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            ApprovalResultText = $"Approval request failed: {exception.Message}";
+            _reportStatus(ApprovalResultText);
+        }
+        finally
+        {
+            IsApprovalBusy = false;
+        }
+    }
+
+    private async Task DecideApprovalAsync(string id, bool approve)
+    {
+        if (IsApprovalBusy)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            ApprovalResultText = "Set POLYPANE_TEAM_SERVER to decide approvals.";
+            return;
+        }
+
+        var actor = CurrentTeamActor();
+        IsApprovalBusy = true;
+        try
+        {
+            var result = await client.DecideApprovalAsync(id, approve, actor);
+            ApprovalResultText = result.Message;
+            _reportStatus(result.Message);
+            if (result.Success)
+            {
+                await TryAuditAsync(
+                    TraceAuditActions.ApprovalDecide,
+                    id,
+                    approve ? $"approved by {actor}" : $"rejected by {actor}");
+                await LoadApprovalsAsync(client, CurrentTeamProjectId());
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            ApprovalResultText = $"Approval decision failed: {exception.Message}";
+            _reportStatus(ApprovalResultText);
+        }
+        finally
+        {
+            IsApprovalBusy = false;
+        }
+    }
+
+    private async Task WithdrawApprovalAsync(string id)
+    {
+        if (IsApprovalBusy)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            ApprovalResultText = "Set POLYPANE_TEAM_SERVER to withdraw approvals.";
+            return;
+        }
+
+        var actor = CurrentTeamActor();
+        IsApprovalBusy = true;
+        try
+        {
+            var result = await client.WithdrawApprovalAsync(id, actor);
+            ApprovalResultText = result.Message;
+            _reportStatus(result.Message);
+            if (result.Success)
+            {
+                await TryAuditAsync(TraceAuditActions.ApprovalWithdraw, id, $"withdrawn by {actor}");
+                await LoadApprovalsAsync(client, CurrentTeamProjectId());
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            ApprovalResultText = $"Approval withdrawal failed: {exception.Message}";
+            _reportStatus(ApprovalResultText);
+        }
+        finally
+        {
+            IsApprovalBusy = false;
+        }
+    }
+
+    private async Task LoadApprovalsAsync(TeamServerClient client, string projectId)
+    {
+        var approvals = await client.ListApprovalsAsync(projectId);
+        _approvals = approvals;
+        var actor = CurrentTeamActor();
+        ApprovalRows.Clear();
+        foreach (var request in approvals)
+        {
+            var pending = request.State == ApprovalState.Pending;
+            ApprovalRows.Add(new TraceApprovalRowViewModel(
+                request,
+                canDecide: pending &&
+                           TeamPermissions.CanDecideApproval(_teamRole) &&
+                           !string.Equals(actor, request.SubmittedBy, StringComparison.OrdinalIgnoreCase),
+                canWithdraw: pending && string.Equals(actor, request.SubmittedBy, StringComparison.Ordinal),
+                (id, approve) => DecideApprovalAsync(id, approve),
+                WithdrawApprovalAsync));
+        }
+
+        var pendingCount = approvals.Count(request => request.State == ApprovalState.Pending);
+        var approvedCount = approvals.Count(request => request.State == ApprovalState.Approved);
+        ApprovalSummaryText = approvals.Count == 0
+            ? $"No approval requests for {projectId}."
+            : $"{approvals.Count} request(s) · {pendingCount} pending · {approvedCount} approved";
+        HasApprovals = ApprovalRows.Count > 0;
+    }
+
+    /// <summary>
+    /// Returns whether a gated action may run. The gate is off unless
+    /// <c>POLYPANE_TEAM_APPROVALS=required</c>, and when it is on it fails closed: an unreachable
+    /// approval service blocks the action instead of silently allowing it.
+    /// </summary>
+    private async Task<(bool Allowed, string Reason)> CheckApprovalAsync(ApprovalKind kind)
+    {
+        var mode = Environment.GetEnvironmentVariable("POLYPANE_TEAM_APPROVALS");
+        if (!string.Equals(mode?.Trim(), "required", StringComparison.OrdinalIgnoreCase))
+        {
+            return (true, string.Empty);
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            return (false, "POLYPANE_TEAM_APPROVALS=required needs POLYPANE_TEAM_SERVER.");
+        }
+
+        var projectId = CurrentTeamProjectId();
+        if (projectId.Length == 0)
+        {
+            return (false, "Scan a folder before checking approvals.");
+        }
+
+        try
+        {
+            var approvals = await client.ListApprovalsAsync(projectId);
+            _approvals = approvals;
+            var gate = ApprovalGate.Evaluate(kind, projectId, _lastScanRevision, approvals);
+            return (gate.Allowed, gate.Reason);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            return (false, $"The approval service is unreachable: {exception.Message}");
+        }
+    }
+
+    private string CurrentTeamProjectId()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        return root.Length == 0 ? string.Empty : TeamSnapshotBuilder.SuggestProjectId(root);
+    }
+
+    private static string CurrentTeamActor()
+    {
+        var actor = Environment.GetEnvironmentVariable("POLYPANE_TEAM_ACTOR");
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            return actor.Trim();
+        }
+
+        var user = Environment.UserName;
+        return string.IsNullOrWhiteSpace(user) ? "unknown" : user;
     }
 
     [RelayCommand]
@@ -4899,6 +5212,73 @@ public sealed class TraceGitLabDiffRowViewModel
     public string ToolTip { get; }
 
     public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One approval row of the APPROVALS section in the TEAM card.</summary>
+public sealed class TraceApprovalRowViewModel
+{
+    public TraceApprovalRowViewModel(
+        ApprovalRequest request,
+        bool canDecide,
+        bool canWithdraw,
+        Func<string, bool, Task> decide,
+        Func<string, Task> withdraw)
+    {
+        Id = request.Id;
+        Title = $"{ApprovalKinds.Describe(request.Kind)} · {request.ProjectId}";
+        StateText = request.State.ToString();
+        Detail = Describe(request);
+        CanDecide = canDecide;
+        CanWithdraw = canWithdraw;
+        ApproveCommand = new AsyncRelayCommand(() => decide(Id, true));
+        RejectCommand = new AsyncRelayCommand(() => decide(Id, false));
+        WithdrawCommand = new AsyncRelayCommand(() => withdraw(Id));
+    }
+
+    public string Id { get; }
+
+    public string Title { get; }
+
+    public string StateText { get; }
+
+    public string Detail { get; }
+
+    public bool CanDecide { get; }
+
+    public bool CanWithdraw { get; }
+
+    public IAsyncRelayCommand ApproveCommand { get; }
+
+    public IAsyncRelayCommand RejectCommand { get; }
+
+    public IAsyncRelayCommand WithdrawCommand { get; }
+
+    private static string Describe(ApprovalRequest request)
+    {
+        var parts = new List<string> { request.Id };
+        if (request.Revision.Length > 0)
+        {
+            parts.Add($"rev {TraceNodeViewModel.ShortRevision(request.Revision)}");
+        }
+
+        if (request.Detail.Length > 0)
+        {
+            parts.Add(request.Detail);
+        }
+
+        parts.Add($"by {request.SubmittedBy}");
+        if (request.DecidedBy.Length > 0)
+        {
+            parts.Add($"decided by {request.DecidedBy}");
+        }
+
+        if (request.Note.Length > 0)
+        {
+            parts.Add(request.Note);
+        }
+
+        return string.Join(" · ", parts);
+    }
 }
 
 /// <summary>One cloud document row of the FEISHU card.</summary>

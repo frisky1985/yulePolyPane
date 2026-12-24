@@ -22,6 +22,7 @@
 - [x] M3 扩展: 中转收口——飞书 `encrypt` 载荷解密（AES-256-CBC，密钥为 encryptKey 的 SHA256、前 16 字节为 IV、PKCS7 填充；顺序固定为先验签再解密，解密后与明文事件同走一条分支，失败 400 且不落盘）与 systemd 用户单元常驻部署（`deploy/polypane-relay.service`，凭据走 `EnvironmentFile`）（v2.5.0，见 `docs/staging/specs/2026-12-25-event-relay.md`）。
 - [x] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。（M3.1 多维表格同步、M3.2 云文档读取、M3.3 GitLab 连接器、事件中转、飞书加密载荷解密与 systemd 常驻部署已完成，v2.5.0 收口）
 - [x] M4 扩展: 团队服务与 PostgreSQL——`PolyPane.Server` 最小 API（`/health`、`/api/projects`、`/api/projects/{id}`、`POST /api/projects/{id}/snapshots`），共享令牌鉴权、路由 id 与体积 id 一致性校验、快照版本门禁；PostgreSQL `team_projects` 单表 upsert（`counts`/`snapshot` 存 jsonb）与内存实现；桌面端 `TEAM` 卡片（服务器地址、会话内最后推送摘要、`Push snapshot`）与 `team.push` 审计；快照只搬运桌面已算好的数字，不在服务端重算覆盖率（v2.6.0，见 `docs/staging/specs/2026-12-25-team-service.md`）。
+- [x] M4 扩展: 角色权限与审批流——`X-PolyPane-Role` 三种角色（viewer 只读、reviewer/admin 可推送与审批），共享令牌之上的 `POST /api/approvals`、`/decide`、`/withdraw` 与按项目/状态过滤的列表；`ApprovalWorkflow` 状态机（Draft→Pending→Approved/Rejected/Withdrawn）含四眼规则（提交人不能批自己的请求），决策用状态 CAS 防止双批；桌面端 TEAM 卡片 `APPROVALS` 区域（计数、提交、批准/驳回/撤回）与 `approval.*` 审计；`POLYPANE_TEAM_APPROVALS=required` 时冻结基线与 ReqIF 导出按项目/动作/修订校验审批，服务不可达即失败关闭（v2.7.0，见 `docs/staging/specs/2026-12-25-roles-and-approvals.md`）。
 - [ ] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。

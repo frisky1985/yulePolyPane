@@ -797,10 +797,116 @@
                            FontSize="10"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding TeamRoleText}"
+                           FontSize="10"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
                 <TextBlock Text="{Binding TeamResultText}"
                            IsVisible="{Binding HasTeamResult}"
                            FontSize="10"
                            TextWrapping="Wrap" />
+                <Border Background="Transparent"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="8"
+                        Margin="0,2,0,0">
+                  <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                      <TextBlock Classes="eyebrow" Text="APPROVALS" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding ApprovalSummaryText}"
+                                 Margin="8,0"
+                                 FontSize="10"
+                                 VerticalAlignment="Center"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                      <Button Grid.Column="2"
+                              Content="Refresh"
+                              Command="{Binding RefreshApprovalsCommand}"
+                              IsEnabled="{Binding !IsApprovalBusy}"
+                              FontSize="10"
+                              Padding="8,2"
+                              ToolTip.Tip="Read the approval requests of this project from the team server" />
+                      <Button Grid.Column="3"
+                              Content="Request freeze"
+                              Command="{Binding RequestFreezeApprovalCommand}"
+                              IsEnabled="{Binding !IsApprovalBusy}"
+                              FontSize="10"
+                              Padding="8,2"
+                              Margin="4,0,0,0"
+                              ToolTip.Tip="Ask a reviewer to approve freezing a baseline at the current revision" />
+                      <Button Grid.Column="4"
+                              Content="Request ReqIF"
+                              Command="{Binding RequestReqifApprovalCommand}"
+                              IsEnabled="{Binding !IsApprovalBusy}"
+                              FontSize="10"
+                              Padding="8,2"
+                              Margin="4,0,0,0"
+                              ToolTip.Tip="Ask a reviewer to approve exporting the ReqIF exchange file" />
+                    </Grid>
+                    <TextBlock Text="{Binding ApprovalResultText}"
+                               IsVisible="{Binding HasApprovalResult}"
+                               FontSize="10"
+                               TextWrapping="Wrap" />
+                    <ScrollViewer MaxHeight="160"
+                                  VerticalScrollBarVisibility="Auto"
+                                  IsVisible="{Binding HasApprovals}">
+                      <ItemsControl ItemsSource="{Binding ApprovalRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TraceApprovalRowViewModel">
+                            <Border Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="8,5"
+                                    Margin="0,0,0,3">
+                              <StackPanel Spacing="3">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                                  <TextBlock Text="{Binding StateText}"
+                                             FontSize="10"
+                                             FontWeight="SemiBold"
+                                             Foreground="{DynamicResource AccentBrush}"
+                                             VerticalAlignment="Center" />
+                                  <TextBlock Grid.Column="1"
+                                             Text="{Binding Title}"
+                                             FontSize="11"
+                                             Margin="8,0"
+                                             VerticalAlignment="Center"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <Button Grid.Column="2"
+                                          Content="Approve"
+                                          Command="{Binding ApproveCommand}"
+                                          IsVisible="{Binding CanDecide}"
+                                          FontSize="10"
+                                          Padding="8,2" />
+                                  <Button Grid.Column="3"
+                                          Content="Reject"
+                                          Command="{Binding RejectCommand}"
+                                          IsVisible="{Binding CanDecide}"
+                                          FontSize="10"
+                                          Padding="8,2"
+                                          Margin="4,0,0,0" />
+                                  <Button Grid.Column="4"
+                                          Content="Withdraw"
+                                          Command="{Binding WithdrawCommand}"
+                                          IsVisible="{Binding CanWithdraw}"
+                                          FontSize="10"
+                                          Padding="8,2"
+                                          Margin="4,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="{Binding Detail}"
+                                           FontSize="10"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                              </StackPanel>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </StackPanel>
+                </Border>
               </StackPanel>
             </Border>
             <Border Background="{DynamicResource SurfaceBrush}"
