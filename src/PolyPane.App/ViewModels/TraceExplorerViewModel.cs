@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DocumentFormat.OpenXml.Packaging;
+using PolyPane.Core.Team;
 using PolyPane.Core.Traceability;
 using PolyPane.Core.Traceability.Relay;
 
@@ -298,6 +299,32 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private AssuranceViewMode _assuranceView = AssuranceViewMode.VModel;
 
+    [ObservableProperty]
+    private string _teamStatusText = "Team server not configured.";
+
+    [ObservableProperty]
+    private string _teamSummaryText = "Set POLYPANE_TEAM_SERVER to push a read-only snapshot.";
+
+    [ObservableProperty]
+    private string _teamResultText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasTeam;
+
+    [ObservableProperty]
+    private bool _isTeamPushing;
+
+    [ObservableProperty]
+    private string _teamPushLabel = "Push snapshot";
+
+    private DateTimeOffset? _lastTeamPushAt;
+    private string _lastTeamPushRevision = string.Empty;
+    private int _lastTeamPushNodes;
+
+    public bool HasTeamResult => TeamResultText.Length > 0;
+
+    partial void OnTeamResultTextChanged(string value) => OnPropertyChanged(nameof(HasTeamResult));
+
     public TraceExplorerViewModel(
         Func<string> getActivePath,
         Func<string, Task> openSource,
@@ -344,6 +371,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         RebuildRuleRows();
         SelectedCommentKind = CommentKindOptions[0];
         SelectedOutcome = ReviewOutcomeOptions[0];
+        RefreshTeamState();
     }
 
     public VModelViewModel VModel { get; }
@@ -3630,6 +3658,96 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         DiffRows.Clear();
         _baselineDiff = null;
         ExportBaselineDiffCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand]
+    private async Task PushTeamSnapshotAsync()
+    {
+        if (IsTeamPushing)
+        {
+            return;
+        }
+
+        using var client = TeamServerClient.TryCreateFromEnvironment();
+        if (client is null)
+        {
+            TeamResultText = "Set POLYPANE_TEAM_SERVER (for example http://localhost:5290) and restart.";
+            return;
+        }
+
+        var root = _scannedRoot;
+        if (root.Length == 0)
+        {
+            root = _getActivePath();
+        }
+
+        if (root.Length == 0)
+        {
+            TeamResultText = "Scan a folder before pushing a snapshot.";
+            return;
+        }
+
+        var revision = RevisionText.StartsWith("Revision ", StringComparison.Ordinal)
+            ? RevisionText["Revision ".Length..]
+            : RevisionText;
+        var snapshot = TeamSnapshotBuilder.Build(
+            TeamSnapshotBuilder.SuggestProjectId(root),
+            Path.GetFileName(Path.TrimEndingDirectorySeparator(root)),
+            revision,
+            _baseline?.BaselineId ?? string.Empty,
+            _graph,
+            _assurance,
+            _documents.Count,
+            DateTimeOffset.UtcNow);
+
+        IsTeamPushing = true;
+        TeamPushLabel = "Pushing…";
+        try
+        {
+            var result = await client.PushAsync(snapshot);
+            TeamResultText = result.Message;
+            if (result.Success)
+            {
+                _lastTeamPushAt = snapshot.PushedAt;
+                _lastTeamPushRevision = snapshot.Revision;
+                _lastTeamPushNodes = snapshot.Counts.Nodes;
+                await TryAuditAsync(
+                    TraceAuditActions.TeamPush,
+                    snapshot.ProjectId,
+                    $"{snapshot.Counts.Nodes} item(s) · revision {snapshot.Revision}");
+            }
+
+            _reportStatus(result.Message);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
+                                             or InvalidOperationException or UriFormatException)
+        {
+            TeamResultText = $"Push failed: {exception.Message}";
+            _reportStatus(TeamResultText);
+        }
+        finally
+        {
+            IsTeamPushing = false;
+            TeamPushLabel = "Push snapshot";
+            RefreshTeamState();
+        }
+    }
+
+    private void RefreshTeamState()
+    {
+        var server = Environment.GetEnvironmentVariable("POLYPANE_TEAM_SERVER");
+        HasTeam = !string.IsNullOrWhiteSpace(server);
+        if (!HasTeam)
+        {
+            TeamStatusText = "Team server not configured.";
+            TeamSummaryText = "Set POLYPANE_TEAM_SERVER (and POLYPANE_TEAM_TOKEN) to push a read-only snapshot.";
+            return;
+        }
+
+        TeamStatusText = $"Team server: {server}";
+        TeamSummaryText = _lastTeamPushAt is { } pushedAt
+            ? $"Pushed revision {(_lastTeamPushRevision.Length <= 8 ? _lastTeamPushRevision : _lastTeamPushRevision[..8])} at {pushedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {_lastTeamPushNodes} item(s)."
+            : "No snapshot pushed from this session.";
     }
 
     [RelayCommand]

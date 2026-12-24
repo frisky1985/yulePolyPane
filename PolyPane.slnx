@@ -3,6 +3,7 @@
     <Project Path="src/PolyPane.App/PolyPane.App.csproj" />
     <Project Path="src/PolyPane.Core/PolyPane.Core.csproj" />
     <Project Path="src/PolyPane.Relay/PolyPane.Relay.csproj" />
+    <Project Path="src/PolyPane.Server/PolyPane.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PolyPane.Core.Tests/PolyPane.Core.Tests.csproj" />

@@ -25,6 +25,7 @@ public static class TraceAuditActions
     public const string TraceLink = "trace.link";
     public const string TraceUnlink = "trace.unlink";
     public const string TraceUndo = "trace.undo";
+    public const string TeamPush = "team.push";
 }
 
 public sealed record TraceAuditEntry

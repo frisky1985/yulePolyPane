@@ -775,6 +775,38 @@
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
                     CornerRadius="6"
+                    Padding="12">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <TextBlock Classes="eyebrow" Text="TEAM" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding TeamStatusText}"
+                             Margin="10,0,8,0"
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                  <Button Grid.Column="2"
+                          Content="{Binding TeamPushLabel}"
+                          Command="{Binding PushTeamSnapshotCommand}"
+                          IsEnabled="{Binding !IsTeamPushing}"
+                          FontSize="11"
+                          ToolTip.Tip="Push the current graph summary to POLYPANE_TEAM_SERVER. Read-only: nothing is written back." />
+                </Grid>
+                <TextBlock Text="{Binding TeamSummaryText}"
+                           FontSize="10"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding TeamResultText}"
+                           IsVisible="{Binding HasTeamResult}"
+                           FontSize="10"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
                     Padding="14">
               <StackPanel Spacing="5">
                 <TextBlock Classes="eyebrow" Text="SELECTED ITEM" />
