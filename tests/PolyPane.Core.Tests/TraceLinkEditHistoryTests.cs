@@ -91,4 +91,88 @@ public sealed class TraceLinkEditHistoryTests
             (TraceLinkEditHistory.MaxEntries + 4).ToString(),
             entries[^1].Id);
     }
+
+    [Fact]
+    public async Task List_returns_the_newest_snapshot_first()
+    {
+        using var temp = new TempDirectory();
+        var path = TraceLinkEditHistory.GetPath(temp.Root);
+        foreach (var id in new[] { "first", "second", "third" })
+        {
+            await TraceLinkEditHistory.AppendAsync(path, new TraceLinkEditSnapshot
+            {
+                Id = id,
+                At = DateTimeOffset.UnixEpoch,
+                NodeId = "SWER-001",
+                Relation = "verified_by",
+                Target = "SWEQ-001",
+                BeforeText = id,
+                AfterText = id
+            });
+        }
+
+        var entries = await TraceLinkEditHistory.ListAsync(temp.Root);
+
+        Assert.Equal(new[] { "third", "second", "first" }, entries.Select(entry => entry.Id));
+    }
+
+    [Fact]
+    public async Task Undo_by_id_restores_the_named_snapshot()
+    {
+        using var temp = new TempDirectory();
+        var file = Path.Combine(temp.Root, "requirements.md");
+        var before = """
+            ```polypane
+            {"id":"SWER-001","kind":"SoftwareRequirement","links":[]}
+            ```
+            """;
+        await File.WriteAllTextAsync(file, before);
+        var result = await TraceLinkEditor.AddAsync(file, "SWER-001", TraceRelationKind.VerifiedBy, "SWEQ-001");
+        var snapshot = await TraceLinkEditHistory.AppendAsync(
+            TraceLinkEditHistory.GetPath(temp.Root),
+            TraceLinkEditSnapshot.From(result, DateTimeOffset.UtcNow));
+
+        var undo = await TraceLinkEditHistory.UndoAsync(temp.Root, snapshot.Id);
+
+        Assert.True(undo.Restored);
+        Assert.Equal(before, await File.ReadAllTextAsync(file));
+        Assert.Empty(await TraceLinkEditHistory.ListAsync(temp.Root));
+    }
+
+    [Fact]
+    public async Task Undo_by_id_refuses_an_older_edit_of_the_same_file()
+    {
+        using var temp = new TempDirectory();
+        var file = Path.Combine(temp.Root, "requirements.md");
+        await File.WriteAllTextAsync(file, """
+            ```polypane
+            {"id":"SWER-001","kind":"SoftwareRequirement","links":[]}
+            ```
+            """);
+        var first = await TraceLinkEditor.AddAsync(file, "SWER-001", TraceRelationKind.VerifiedBy, "SWEQ-001");
+        var firstSnapshot = await TraceLinkEditHistory.AppendAsync(
+            TraceLinkEditHistory.GetPath(temp.Root),
+            TraceLinkEditSnapshot.From(first, DateTimeOffset.UtcNow));
+        var second = await TraceLinkEditor.AddAsync(file, "SWER-001", TraceRelationKind.VerifiedBy, "SWIT-001");
+        await TraceLinkEditHistory.AppendAsync(
+            TraceLinkEditHistory.GetPath(temp.Root),
+            TraceLinkEditSnapshot.From(second, DateTimeOffset.UtcNow));
+
+        var undo = await TraceLinkEditHistory.UndoAsync(temp.Root, firstSnapshot.Id);
+
+        Assert.False(undo.Restored);
+        Assert.Contains("newer edit", undo.Message, StringComparison.Ordinal);
+        Assert.Contains("SWIT-001", await File.ReadAllTextAsync(file));
+    }
+
+    [Fact]
+    public async Task Undo_by_id_with_an_unknown_snapshot_reports_it()
+    {
+        using var temp = new TempDirectory();
+
+        var undo = await TraceLinkEditHistory.UndoAsync(temp.Root, "missing");
+
+        Assert.False(undo.Restored);
+        Assert.Contains("no longer in the history", undo.Message, StringComparison.Ordinal);
+    }
 }

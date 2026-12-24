@@ -105,17 +105,58 @@ public static class TraceLinkEditHistory
         string projectRoot,
         CancellationToken cancellationToken = default)
     {
+        var entries = await LoadAsync(GetPath(projectRoot), cancellationToken).ConfigureAwait(false);
+        return entries.Count == 0
+            ? new TraceLinkUndoResult(false, "There is no link edit to undo.", null)
+            : await UndoAsync(projectRoot, entries[^1].Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<bool> CanUndoAsync(string projectRoot, CancellationToken cancellationToken = default)
+    {
+        var entries = await LoadAsync(GetPath(projectRoot), cancellationToken).ConfigureAwait(false);
+        return entries.Count > 0;
+    }
+
+    /// <summary>Snapshots newest first, which is the order the history list shows.</summary>
+    public static async Task<IReadOnlyList<TraceLinkEditSnapshot>> ListAsync(
+        string projectRoot,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await LoadAsync(GetPath(projectRoot), cancellationToken).ConfigureAwait(false);
+        return [.. Enumerable.Reverse(entries)];
+    }
+
+    /// <summary>
+    /// Restores one named snapshot. Only the newest snapshot of a file can be rolled back:
+    /// an older one no longer matches the file that later edits produced.
+    /// </summary>
+    public static async Task<TraceLinkUndoResult> UndoAsync(
+        string projectRoot,
+        string entryId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryId);
         var path = GetPath(projectRoot);
         var entries = new List<TraceLinkEditSnapshot>(await LoadAsync(path, cancellationToken).ConfigureAwait(false));
-        if (entries.Count == 0)
+        var index = entries.FindIndex(entry => string.Equals(entry.Id, entryId, StringComparison.Ordinal));
+        if (index < 0)
         {
-            return new TraceLinkUndoResult(false, "There is no link edit to undo.", null);
+            return new TraceLinkUndoResult(false, "That link edit is no longer in the history.", null);
         }
 
-        var entry = entries[^1];
+        var entry = entries[index];
+        if (entries.Skip(index + 1).Any(later =>
+                string.Equals(later.FilePath, entry.FilePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new TraceLinkUndoResult(
+                false,
+                $"A newer edit to {Path.GetFileName(entry.FilePath)} exists; roll that one back first.",
+                entry);
+        }
+
         if (!File.Exists(entry.FilePath))
         {
-            entries.RemoveAt(entries.Count - 1);
+            entries.RemoveAt(index);
             await SaveAsync(path, entries, cancellationToken).ConfigureAwait(false);
             return new TraceLinkUndoResult(
                 false,
@@ -133,18 +174,12 @@ public static class TraceLinkEditHistory
         }
 
         await WriteAsync(entry.FilePath, entry.BeforeText, cancellationToken).ConfigureAwait(false);
-        entries.RemoveAt(entries.Count - 1);
+        entries.RemoveAt(index);
         await SaveAsync(path, entries, cancellationToken).ConfigureAwait(false);
         return new TraceLinkUndoResult(
             true,
             $"Rolled back {entry.Relation} from '{entry.NodeId}' to '{entry.Target}' in {Path.GetFileName(entry.FilePath)}.",
             entry);
-    }
-
-    public static async Task<bool> CanUndoAsync(string projectRoot, CancellationToken cancellationToken = default)
-    {
-        var entries = await LoadAsync(GetPath(projectRoot), cancellationToken).ConfigureAwait(false);
-        return entries.Count > 0;
     }
 
     private static async Task SaveAsync(

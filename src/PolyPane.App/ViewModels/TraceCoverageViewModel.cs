@@ -77,6 +77,16 @@ public sealed class TraceTestCoverageStageViewModel
     public required ObservableCollection<TraceTestCoverageChainCardViewModel> Items { get; init; }
 }
 
+public sealed class TraceLinkHistoryEntryViewModel
+{
+    public required string Id { get; init; }
+    public required string Summary { get; init; }
+    public required string Detail { get; init; }
+    public required bool CanUndo { get; init; }
+    public required string UndoToolTip { get; init; }
+    public required IRelayCommand UndoCommand { get; init; }
+}
+
 /// <summary>
 /// Prototype of the "requirements by verification tests" surface: a matrix that shows
 /// every verified_by relation as a cell, plus a focused chain for the selected
@@ -105,6 +115,13 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
 
     /// <summary>Set by the explorer; restores the newest snapshotted file text.</summary>
     public Func<Task>? UndoEdit { get; set; }
+
+    /// <summary>Set by the explorer; the argument is the id of the snapshot to restore.</summary>
+    public Func<string, Task>? UndoEditEntry { get; set; }
+
+    public ObservableCollection<TraceLinkHistoryEntryViewModel> History { get; } = [];
+
+    public bool HasHistory => History.Count > 0;
 
     public ObservableCollection<TraceTestCoverageRowViewModel> Rows { get; } = [];
 
@@ -193,6 +210,41 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
         {
             await UndoEdit();
         }
+    }
+
+    /// <summary>
+    /// Rebuilds the history list. Only the newest snapshot of a file can be restored:
+    /// an older one no longer matches the text that later edits produced.
+    /// </summary>
+    public void SetHistory(IReadOnlyList<TraceLinkEditSnapshot> newestFirst)
+    {
+        History.Clear();
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in newestFirst.Take(3))
+        {
+            var file = Path.GetFileName(entry.FilePath);
+            var undoable = seenFiles.Add(entry.FilePath);
+            var action = entry.Remove ? "removed" : "added";
+            History.Add(new TraceLinkHistoryEntryViewModel
+            {
+                Id = entry.Id,
+                Summary = $"{entry.NodeId} --{entry.Relation}--> {entry.Target}",
+                Detail = $"{action} · {file} · {entry.At.ToLocalTime():yyyy-MM-dd HH:mm}",
+                CanUndo = undoable,
+                UndoToolTip = undoable
+                    ? $"Restore {file} to the text before this edit"
+                    : $"An older edit to {file}; roll back the newer one first",
+                UndoCommand = new AsyncRelayCommand(async () =>
+                {
+                    if (UndoEditEntry is not null)
+                    {
+                        await UndoEditEntry(entry.Id);
+                    }
+                })
+            });
+        }
+
+        OnPropertyChanged(nameof(HasHistory));
     }
 
     public bool HasRows => Rows.Count > 0;
@@ -608,7 +660,7 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
                 {
                     Id = node.Id,
                     KindText = FormatKind(node.Kind),
-                    StateText = isSuspect ? "Suspect" : "Linked",
+                    StateText = isSuspect ? "Suspect link" : "Linked",
                     BorderColor = isSuspect ? SuspectBrush : VerifiedBrush,
                     Background = isSuspect ? SuspectTint : TransparentBrush
                 });

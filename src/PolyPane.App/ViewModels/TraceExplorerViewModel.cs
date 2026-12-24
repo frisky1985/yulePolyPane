@@ -312,6 +312,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
         Coverage.EditLink = EditCoverageLinkAsync;
         Coverage.UndoEdit = UndoCoverageEditAsync;
+        Coverage.UndoEditEntry = UndoCoverageEntryAsync;
 
         TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
         foreach (var kind in Enum.GetValues<TraceNodeKind>())
@@ -1755,10 +1756,19 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         var state = await FeishuSyncState.LoadAsync(FeishuSyncState.GetPath(root));
-        FeishuSummaryText = state.Records.Count == 0
-            ? "Never synced."
-            : $"Last sync {state.Records.Max(record => record.LastSeenAt).ToLocalTime():yyyy-MM-dd HH:mm} · " +
-              $"{state.Records.Count} record(s) in the snapshot";
+        if (state.Records.Count == 0)
+        {
+            FeishuSummaryText = "Never synced.";
+        }
+        else
+        {
+            var lastSeen = state.Records.Max(record => record.LastSeenAt);
+            var stale = TraceSyncFreshness.IsStale(lastSeen, DateTimeOffset.UtcNow, TraceSyncFreshness.DefaultThreshold)
+                ? "Stale · "
+                : string.Empty;
+            FeishuSummaryText = $"{stale}Last sync {lastSeen.ToLocalTime():yyyy-MM-dd HH:mm} · " +
+                                $"{state.Records.Count} record(s) in the snapshot";
+        }
 
         await RefreshFeishuDocsAsync(root, config);
 
@@ -1911,26 +1921,67 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    /// <summary>Restores one snapshot chosen from the history list.</summary>
+    private async Task UndoCoverageEntryAsync(string entryId)
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await TraceLinkEditHistory.UndoAsync(root, entryId);
+            if (result.Restored && result.Entry is { } entry)
+            {
+                await new TraceAuditLog(root).AppendAsync(
+                    TraceAuditActions.TraceUndo,
+                    Path.GetRelativePath(root, entry.FilePath),
+                    $"{entry.NodeId} {entry.Relation} {entry.Target}",
+                    DateTimeOffset.UtcNow);
+                await ScanAsync(root);
+            }
+            else
+            {
+                await RefreshCoverageUndoAsync();
+            }
+
+            StatusText = result.Message;
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or ArgumentException
+                                             or System.Text.Json.JsonException)
+        {
+            StatusText = exception.Message;
+            _reportStatus(StatusText);
+        }
+    }
+
     private async Task RefreshCoverageUndoAsync()
     {
         var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
         if (string.IsNullOrWhiteSpace(root))
         {
             Coverage.SetUndoState(false, string.Empty);
+            Coverage.SetHistory([]);
             return;
         }
 
-        var entries = await TraceLinkEditHistory.LoadAsync(TraceLinkEditHistory.GetPath(root));
+        var entries = await TraceLinkEditHistory.ListAsync(root);
         if (entries.Count == 0)
         {
             Coverage.SetUndoState(false, string.Empty);
+            Coverage.SetHistory([]);
             return;
         }
 
-        var last = entries[^1];
+        var last = entries[0];
         Coverage.SetUndoState(
             true,
             $"Restore {Path.GetFileName(last.FilePath)} to the text before '{last.NodeId} {last.Relation} {last.Target}'.");
+        Coverage.SetHistory(entries);
     }
 
     private static string DescribeGitLabResult(GitLabSyncResult result)
@@ -2033,11 +2084,22 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         var state = await GitLabSyncState.LoadAsync(GitLabSyncState.GetPath(root));
-        GitLabSummaryText = state.LastSyncAt is null
-            ? "Never synced."
-            : $"Last sync {state.LastSyncAt.Value.ToLocalTime():yyyy-MM-dd HH:mm} · " +
-              $"{state.Issues.Count(record => record.ItemId.Length > 0)} issue(s) · " +
-              $"{state.MergeRequests.Count(request => request.IsMerged)} merged MR(s)";
+        if (state.LastSyncAt is null)
+        {
+            GitLabSummaryText = "Never synced.";
+        }
+        else
+        {
+            var stale = TraceSyncFreshness.IsStale(
+                    state.LastSyncAt,
+                    DateTimeOffset.UtcNow,
+                    TraceSyncFreshness.DefaultThreshold)
+                ? "Stale · "
+                : string.Empty;
+            GitLabSummaryText = $"{stale}Last sync {state.LastSyncAt.Value.ToLocalTime():yyyy-MM-dd HH:mm} · " +
+                                $"{state.Issues.Count(record => record.ItemId.Length > 0)} issue(s) · " +
+                                $"{state.MergeRequests.Count(request => request.IsMerged)} merged MR(s)";
+        }
 
         var reportPath = GitLabReconciliationStore.GetPath(root);
         var report = await GitLabReconciliationStore.LoadAsync(reportPath);
