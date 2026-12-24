@@ -503,6 +503,21 @@ public sealed partial class MarkdownTraceScanner
                 continue;
             }
 
+            if (name == TraceAttributeNames.Environment &&
+                value.Length > TraceAttributeNames.EnvironmentMaxLength)
+            {
+                value = value[..TraceAttributeNames.EnvironmentMaxLength];
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.InvalidAttributeValue,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = TraceIdentity.Normalize(id),
+                    Source = source,
+                    Message = $"Node '{id}' attribute 'environment' was trimmed to " +
+                              $"{TraceAttributeNames.EnvironmentMaxLength} characters."
+                });
+            }
+
             if (!TraceAttributeNames.IsKnownValue(name, value))
             {
                 diagnostics.Add(new TraceDiagnostic

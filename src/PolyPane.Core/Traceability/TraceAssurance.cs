@@ -17,7 +17,7 @@ public sealed record TraceProcessAssessment
 
     public int GapCount => Findings.Count(finding =>
         finding.Severity == TraceDiagnosticSeverity.Warning &&
-        finding.Code != TraceDiagnosticCode.SuspectRelation);
+        finding.Code is not (TraceDiagnosticCode.SuspectRelation or TraceDiagnosticCode.MissingTestResult));
 
     public int SuspectCount => Findings.Count(finding =>
         finding.Code == TraceDiagnosticCode.SuspectRelation);
@@ -144,7 +144,11 @@ public static class TraceAssurance
                 .ThenBy(finding => finding.Message, StringComparer.Ordinal)
                 .ToList();
             var errors = findings.Count(finding => finding.Severity == TraceDiagnosticSeverity.Error);
-            var openWarnings = findings.Count(finding => finding.Severity == TraceDiagnosticSeverity.Warning);
+            // A missing test result is a separate fact, reported as its own warning;
+            // it does not turn a fully linked process into "in progress".
+            var openWarnings = findings.Count(finding =>
+                finding.Severity == TraceDiagnosticSeverity.Warning &&
+                finding.Code != TraceDiagnosticCode.MissingTestResult);
             var processStatus = nodeCount == 0
                 ? TraceAssessmentStatus.NotStarted
                 : errors > 0

@@ -21,6 +21,13 @@ public sealed record TraceExportFile(
 
 public sealed record TraceReviewExportReview(string Id, string Sha256);
 
+public sealed record TraceReviewExportCoverage(
+    int Covered,
+    int Failed,
+    int Blocked,
+    int NotRun,
+    int Uncovered);
+
 public sealed record TraceReviewExportManifest
 {
     public required string BaselineId { get; init; }
@@ -30,6 +37,7 @@ public sealed record TraceReviewExportManifest
     public required string ApprovalSummary { get; init; }
     public required IReadOnlyList<TraceExportFile> Files { get; init; }
     public IReadOnlyList<TraceReviewExportReview> Reviews { get; init; } = [];
+    public TraceReviewExportCoverage? Coverage { get; init; }
 }
 
 public sealed record TraceReviewExportResult(
@@ -181,7 +189,8 @@ public sealed class TraceReviewExporter
                 ExportedAt = exportedAt,
                 ApprovalSummary = package.ApprovalSummary,
                 Files = files,
-                Reviews = reviewRefs
+                Reviews = reviewRefs,
+                Coverage = CreateCoverageSummary(TraceReviewContent.Coverage(package))
             };
             var manifestPath = Path.Combine(temporary, "manifest.json");
             await File.WriteAllTextAsync(
@@ -207,6 +216,13 @@ public sealed class TraceReviewExporter
             throw;
         }
     }
+
+    private static TraceReviewExportCoverage CreateCoverageSummary(TraceTestCoverage coverage) => new(
+        coverage.Covered,
+        coverage.Failed,
+        coverage.Blocked,
+        coverage.NotRun,
+        coverage.Uncovered);
 
     private static string CreatePackageName(string baselineId, DateTimeOffset exportedAt)
     {
@@ -372,8 +388,44 @@ internal static class TraceReviewContent
                 process.ErrorCount.ToString()
             ])];
 
-    internal static IReadOnlyList<IReadOnlyList<string>> ReviewCommentRows(TraceReviewSession review) =>
-        [.. review.Comments.Select(comment => (IReadOnlyList<string>)
+    /// <summary>Coverage is recomputed from the frozen baseline, never stored.</summary>
+    internal static TraceTestCoverage Coverage(TraceReviewPackage package) =>
+        TraceTestCoverage.Build(package.Baseline.ToGraph());
+
+    internal static string CoverageSummary(TraceTestCoverage coverage) =>
+        $"{coverage.Covered} covered · {coverage.Failed} failed · {coverage.Blocked} blocked · " +
+        $"{coverage.NotRun} not run · {coverage.Uncovered} uncovered";
+
+    internal static string CoverageStateLabel(TraceCoverageState state) => state switch
+    {
+        TraceCoverageState.Covered => "covered",
+        TraceCoverageState.Failed => "failed",
+        TraceCoverageState.Blocked => "blocked",
+        TraceCoverageState.NotRun => "not run",
+        _ => "uncovered"
+    };
+
+    internal static IReadOnlyList<IReadOnlyList<string>> CoverageRows(TraceReviewPackage package) =>
+        [.. Coverage(package).Entries.Select(entry => (IReadOnlyList<string>)
+        [
+            entry.RequirementId,
+            CoverageStateLabel(entry.State),
+            string.Join(", ", entry.TestIds)
+        ])];
+
+    internal static IReadOnlyList<(string Label, string Value)> CoverageMetadata(TraceReviewPackage package)
+    {
+        var coverage = Coverage(package);
+        return
+        [
+            ("Baseline", package.Baseline.BaselineId),
+            ("Counts", CoverageSummary(coverage)),
+            ("Generated (UTC)", package.ExportedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")),
+            ("Reading", "Fact counts of recorded test results; no score, ranking or gate is applied.")
+        ];
+    }
+
+    internal static IReadOnlyList<IReadOnlyList<string>> ReviewCommentRows(TraceReviewSession review) =>        [.. review.Comments.Select(comment => (IReadOnlyList<string>)
         [
             comment.At.ToString("yyyy-MM-dd HH:mm"),
             comment.Author,
@@ -475,6 +527,7 @@ internal static class TraceReviewHtml
 
         html.AppendLine("</dl>");
         AppendTable(html, "Process assurance", ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"], TraceReviewContent.ProcessRows(package));
+        AppendCoverage(html, package);
         AppendTable(html, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package));
         AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
         AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
@@ -530,6 +583,25 @@ internal static class TraceReviewHtml
         }
 
         html.AppendLine("</tbody></table>");
+    }
+
+    private static void AppendCoverage(StringBuilder html, TraceReviewPackage package)
+    {
+        var coverage = TraceReviewContent.Coverage(package);
+        html.AppendLine("<h2>Test coverage</h2>");
+        html.AppendLine("<p class=\"muted\">Requirements counted by the result their verification tests recorded. This page lists facts only; no score, ranking or gate is applied.</p>");
+        html.AppendLine($"<p><strong>{Encode(TraceReviewContent.CoverageSummary(coverage))}</strong></p>");
+        if (coverage.Entries.Count == 0)
+        {
+            html.AppendLine("<p class=\"muted\">No requirement items in this baseline.</p>");
+            return;
+        }
+
+        AppendTable(
+            html,
+            "Requirements",
+            ["Requirement", "State", "Verification tests"],
+            TraceReviewContent.CoverageRows(package));
     }
 
     private static void AppendMatrix(StringBuilder html, TraceReviewPackage package)

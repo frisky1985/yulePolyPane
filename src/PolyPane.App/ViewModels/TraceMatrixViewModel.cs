@@ -12,8 +12,15 @@ namespace PolyPane.App.ViewModels;
 /// </summary>
 public sealed partial class TraceMatrixViewModel : ObservableObject
 {
+    /// <summary>Height of one matrix row, mirrored by the fixed row styles in the view.</summary>
+    public const double RowHeight = TraceMatrixWindowing.RowHeight;
+
+    private const int ViewportOverscan = 6;
+
     private readonly Action<string> _selectItem;
     private TraceMatrix _matrix = TraceMatrix.Build(TraceGraph.Empty);
+    private double _viewportOffset;
+    private double _viewportHeight = 430;
 
     public TraceMatrixViewModel(Action<string> selectItem)
     {
@@ -23,6 +30,15 @@ public sealed partial class TraceMatrixViewModel : ObservableObject
     public ObservableCollection<TraceMatrixColumnViewModel> Columns { get; } = [];
 
     public ObservableCollection<TraceMatrixRowViewModel> Rows { get; } = [];
+
+    /// <summary>The rows inside the viewport; only these are realised by the view.</summary>
+    public ObservableCollection<TraceMatrixRowViewModel> VisibleRows { get; } = [];
+
+    [ObservableProperty]
+    private double _topSpacerHeight;
+
+    [ObservableProperty]
+    private double _bottomSpacerHeight;
 
     [ObservableProperty]
     private bool _showAllProcesses;
@@ -40,6 +56,18 @@ public sealed partial class TraceMatrixViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(graph);
         _matrix = TraceMatrix.Build(graph);
         Rebuild();
+    }
+
+    /// <summary>Called by the view whenever the matrix body scrolls or resizes.</summary>
+    public void SetViewport(double verticalOffset, double viewportHeight)
+    {
+        _viewportOffset = Math.Max(0, verticalOffset);
+        if (viewportHeight > 0)
+        {
+            _viewportHeight = viewportHeight;
+        }
+
+        UpdateWindow();
     }
 
     partial void OnShowAllProcessesChanged(bool value) => Rebuild();
@@ -75,6 +103,46 @@ public sealed partial class TraceMatrixViewModel : ObservableObject
             : $"{Rows.Count}{shown} item(s) · {processes.Count}/{_matrix.Processes.Count} process columns · " +
               $"{gapCells} gap cell(s) · {suspectCells} suspect cell(s)";
         OnPropertyChanged(nameof(HasRows));
+        UpdateWindow();
+    }
+
+    /// <summary>Keeps only the rows the viewport can show, padded by an overscan band.</summary>
+    private void UpdateWindow()
+    {
+        var window = TraceMatrixWindowing.Compute(
+            Rows.Count,
+            _viewportOffset,
+            _viewportHeight,
+            ViewportOverscan);
+        var first = window.First;
+        var count = window.Count;
+
+        if (VisibleRows.Count == count && TopSpacerHeight == first * RowHeight)
+        {
+            var unchanged = true;
+            for (var index = 0; index < count; index++)
+            {
+                if (!ReferenceEquals(VisibleRows[index], Rows[first + index]))
+                {
+                    unchanged = false;
+                    break;
+                }
+            }
+
+            if (unchanged)
+            {
+                return;
+            }
+        }
+
+        VisibleRows.Clear();
+        for (var index = 0; index < count; index++)
+        {
+            VisibleRows.Add(Rows[first + index]);
+        }
+
+        TopSpacerHeight = first * RowHeight;
+        BottomSpacerHeight = Math.Max(0, (Rows.Count - first - count) * RowHeight);
     }
 }
 

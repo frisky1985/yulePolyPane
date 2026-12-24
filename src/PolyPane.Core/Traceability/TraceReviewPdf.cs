@@ -43,6 +43,26 @@ internal static class TraceReviewPdf
                     AddTable(column, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package), [3, 2, 3, 2, 2]);
 
                     column.Item().PageBreak();
+                    column.Item().Text("Test coverage").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
+                    column.Item().Text("Requirements counted by the result their verification tests recorded; the page lists facts only.")
+                        .FontSize(8)
+                        .FontColor(Colors.Grey.Darken1);
+                    AddTable(
+                        column,
+                        TraceReviewContent.CoverageSummary(TraceReviewContent.Coverage(package)),
+                        ["Field", "Value"],
+                        TraceReviewContent.CoverageMetadata(package)
+                            .Select(item => (IReadOnlyList<string>)[item.Label, item.Value])
+                            .ToList(),
+                        [1, 5]);
+                    AddTable(
+                        column,
+                        "Requirements",
+                        ["Requirement", "State", "Verification tests"],
+                        TraceReviewContent.CoverageRows(package),
+                        [3, 2, 6]);
+
+                    column.Item().PageBreak();
                     column.Item().Text("Traceability matrix").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
                     column.Item().Text("Rows are items, columns are the eleven processes. A cell records self, coverage, source, gaps and suspect links; no score is computed.")
                         .FontSize(8)

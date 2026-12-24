@@ -622,29 +622,34 @@
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Hidden"
                           PointerWheelChanged="OnMatrixItemWheel">
-              <ItemsControl ItemsSource="{Binding Rows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TraceMatrixRowViewModel">
-                    <Button Classes="tracerow"
-                            Command="{Binding SelectCommand}"
-                            ToolTip.Tip="{Binding ToolTip}">
-                      <Grid ColumnDefinitions="Auto,*">
-                        <TextBlock Text="{Binding Id}"
-                                   FontSize="10"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Title}"
-                                   FontSize="10"
-                                   Margin="6,0,0,0"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource MutedTextBrush}" />
-                      </Grid>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <!-- Only the rows inside the viewport are realised; spacers keep the extent. -->
+              <StackPanel>
+                <Border Height="{Binding TopSpacerHeight}" />
+                <ItemsControl ItemsSource="{Binding VisibleRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceMatrixRowViewModel">
+                      <Button Classes="tracerow"
+                              Command="{Binding SelectCommand}"
+                              ToolTip.Tip="{Binding ToolTip}">
+                        <Grid ColumnDefinitions="Auto,*">
+                          <TextBlock Text="{Binding Id}"
+                                     FontSize="10"
+                                     FontWeight="SemiBold"
+                                     VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding Title}"
+                                     FontSize="10"
+                                     Margin="6,0,0,0"
+                                     VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border Height="{Binding BottomSpacerHeight}" />
+              </StackPanel>
             </ScrollViewer>
             <!-- Process cells: the only pane that scrolls in both directions -->
             <ScrollViewer Grid.Row="1"
@@ -653,33 +658,37 @@
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Auto"
                           ScrollChanged="OnMatrixBodyScrollChanged">
-              <ItemsControl ItemsSource="{Binding Rows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TraceMatrixRowViewModel">
-                    <Border Classes="tracecellline">
-                      <ItemsControl ItemsSource="{Binding Cells}">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                          </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:TraceMatrixCellViewModel">
-                            <Button Classes="tracecell" ToolTip.Tip="{Binding ToolTip}">
-                              <TextBlock Classes="tracetext"
-                                         Classes.empty="{Binding IsEmpty}"
-                                         Classes.self="{Binding IsSelf}"
-                                         Classes.gap="{Binding HasGap}"
-                                         Classes.suspect="{Binding IsSuspect}"
-                                         Text="{Binding Text}" />
-                            </Button>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <StackPanel>
+                <Border Height="{Binding TopSpacerHeight}" />
+                <ItemsControl ItemsSource="{Binding VisibleRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceMatrixRowViewModel">
+                      <Border Classes="tracecellline">
+                        <ItemsControl ItemsSource="{Binding Cells}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TraceMatrixCellViewModel">
+                              <Button Classes="tracecell" ToolTip.Tip="{Binding ToolTip}">
+                                <TextBlock Classes="tracetext"
+                                           Classes.empty="{Binding IsEmpty}"
+                                           Classes.self="{Binding IsSelf}"
+                                           Classes.gap="{Binding HasGap}"
+                                           Classes.suspect="{Binding IsSuspect}"
+                                           Text="{Binding Text}" />
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Border Height="{Binding BottomSpacerHeight}" />
+              </StackPanel>
             </ScrollViewer>
           </Grid>
           <TextBlock Grid.Row="1"
@@ -823,6 +832,15 @@
                         Command="{Binding ClearLinkFocusCommand}"
                         IsVisible="{Binding HasLinkFocus}"
                         ToolTip.Tip="Clear the focus and show the whole graph" />
+                <ToggleButton Classes="chip"
+                              Content="Show all"
+                              IsVisible="{Binding ShowLinkScopeToggle}"
+                              IsChecked="{Binding ShowAllLinks, Mode=TwoWay}"
+                              ToolTip.Tip="Large graphs start on the selected item and its upstream and downstream closure" />
+                <TextBlock Text="{Binding LinkScopeText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
                 <TextBlock Text="hops"
                            FontSize="10"
                            VerticalAlignment="Center"

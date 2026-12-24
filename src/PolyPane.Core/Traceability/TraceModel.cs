@@ -72,7 +72,8 @@ public enum TraceDiagnosticCode
     MissingDocumentVersion,
     UnknownDocumentLink,
     UnapprovedDocument,
-    InvalidAttributeValue
+    InvalidAttributeValue,
+    MissingTestResult
 }
 
 /// <summary>
@@ -86,13 +87,31 @@ public static class TraceAttributeNames
     public const string Status = "status";
     public const string Verification = "verification";
 
-    public static readonly IReadOnlyList<string> All = [Owner, Status, Verification];
+    /// <summary>Recorded test result, one of <see cref="ResultValues"/>.</summary>
+    public const string Result = "result";
+
+    /// <summary>ISO-8601 date or date-time the test last ran.</summary>
+    public const string ExecutedAt = "executed_at";
+
+    /// <summary>Short label of the machine or bench the test ran on.</summary>
+    public const string Environment = "environment";
+
+    /// <summary>Identifier of the problem or change request the result points at.</summary>
+    public const string Defect = "defect";
+
+    public const int EnvironmentMaxLength = 120;
+
+    public static readonly IReadOnlyList<string> All =
+        [Owner, Status, Verification, Result, ExecutedAt, Environment, Defect];
 
     public static readonly IReadOnlyList<string> StatusValues =
         ["draft", "in_review", "approved", "rejected", "obsolete"];
 
     public static readonly IReadOnlyList<string> VerificationValues =
         ["analysis", "inspection", "test", "demonstration"];
+
+    public static readonly IReadOnlyList<string> ResultValues =
+        ["pass", "fail", "blocked", "not_run"];
 
     public static string Normalize(string? name) =>
         string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim().ToLowerInvariant();
@@ -102,6 +121,14 @@ public static class TraceAttributeNames
         Owner => value.Trim().Length > 0,
         Status => StatusValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase),
         Verification => VerificationValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase),
+        Result => ResultValues.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase),
+        ExecutedAt => DateTimeOffset.TryParse(
+            value.Trim(),
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AllowWhiteSpaces,
+            out _),
+        Environment => value.Trim().Length > 0 && value.Trim().Length <= EnvironmentMaxLength,
+        Defect => TraceIdentity.IsValid(value),
         _ => true
     };
 }

@@ -573,6 +573,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     public string TableStatusHeader => TableHeader("STATUS", TraceTableColumn.Status);
 
+    public string TableResultHeader => TableHeader("RESULT", TraceTableColumn.Result);
+
     public string TableVerificationHeader => TableHeader("VERIFICATION", TraceTableColumn.Verification);
 
     [RelayCommand]
@@ -622,6 +624,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         OnPropertyChanged(nameof(TableProcessHeader));
         OnPropertyChanged(nameof(TableOwnerHeader));
         OnPropertyChanged(nameof(TableStatusHeader));
+        OnPropertyChanged(nameof(TableResultHeader));
         OnPropertyChanged(nameof(TableVerificationHeader));
     }
 
@@ -638,15 +641,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             Descending = TableDescending
         });
 
-        TableRows.Clear();
-        foreach (var row in rows)
-        {
-            var viewModel = new TraceTableRowViewModel(row, SelectTableRow)
+        var key = TraceIdentity.CreateKey(selectedId);
+        TraceTableSync.Apply(
+            TableRows,
+            rows,
+            row => row.Key,
+            row => new TraceTableRowViewModel(row, SelectTableRow)
             {
                 IsSelected = selectedId is not null && TraceIdentity.IsSameId(row.Id, selectedId)
-            };
-            TableRows.Add(viewModel);
-        }
+            },
+            (row, source) => row.Update(source));
+
+        SyncSelectedTableRow(key);
 
         TableSummary = _tableSource.Count == 0
             ? "No items."
@@ -654,11 +660,108 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         OnPropertyChanged(nameof(ItemsHeader));
     }
 
+    /// <summary>Points the virtualized list selection at the row of the selected item.</summary>
+    private void SyncSelectedTableRow(string selectedKey)
+    {
+        _syncingTableSelection = true;
+        try
+        {
+            SelectedTableRow = selectedKey.Length == 0
+                ? null
+                : TableRows.FirstOrDefault(row => string.Equals(row.Key, selectedKey, StringComparison.Ordinal));
+        }
+        finally
+        {
+            _syncingTableSelection = false;
+        }
+    }
+
+    partial void OnSelectedTableRowChanged(TraceTableRowViewModel? value)
+    {
+        if (_syncingTableSelection || value is null)
+        {
+            return;
+        }
+
+        SelectTableRow(value);
+    }
+
     private void SelectTableRow(TraceTableRowViewModel row)
     {
         if (_nodesById.TryGetValue(TraceIdentity.CreateKey(row.Id), out var node))
         {
             SelectNode(node);
+        }
+    }
+
+    /// <summary>Counts requirements against the results their verification tests recorded.</summary>
+    private void RefreshCoverage(TraceGraph graph)
+    {
+        _coverage = TraceTestCoverage.Build(graph);
+        CoverageSummary = _coverage.Total == 0
+            ? "No requirement items to cover."
+            : $"{_coverage.Covered} covered · {_coverage.Failed} failed · {_coverage.Blocked} blocked · " +
+              $"{_coverage.NotRun} not run · {_coverage.Uncovered} uncovered";
+        RebuildCoverageRows();
+    }
+
+    partial void OnCoverageOnlyUncoveredChanged(bool value) => RebuildCoverageRows();
+
+    private void RebuildCoverageRows()
+    {
+        CoverageRows.Clear();
+        foreach (var entry in _coverage.Entries)
+        {
+            if (CoverageOnlyUncovered && entry.State != TraceCoverageState.Uncovered)
+            {
+                continue;
+            }
+
+            CoverageRows.Add(new TraceCoverageRowViewModel(entry, LocateCoverage));
+        }
+    }
+
+    private void LocateCoverage(TraceCoverageRowViewModel row)
+    {
+        if (_nodesById.TryGetValue(TraceIdentity.CreateKey(row.RequirementId), out var node))
+        {
+            SelectNode(node);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportCoverageAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            CoverageStatusText = "Scan a folder before exporting coverage.";
+            return;
+        }
+
+        try
+        {
+            var directory = Path.Combine(_scannedRoot, "exports");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(
+                directory,
+                $"{TraceCoverageExport.FileNamePrefix}{DateTimeOffset.Now:yyyyMMdd-HHmmss}.csv");
+            await File.WriteAllTextAsync(
+                path,
+                TraceCoverageExport.RenderCsv(_coverage),
+                new System.Text.UTF8Encoding(false));
+            CoveragePathText = path;
+            HasCoverageExport = true;
+            CoverageStatusText = $"Exported {_coverage.Total} requirement row(s).";
+            await TryAuditAsync(
+                TraceAuditActions.CoverageExport,
+                directory,
+                $"{_baseline?.BaselineId ?? "no baseline"} · {_coverage.Covered} covered · " +
+                $"{_coverage.Failed} failed · {_coverage.Blocked} blocked · {_coverage.NotRun} not run · " +
+                $"{_coverage.Uncovered} uncovered");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            CoverageStatusText = $"Coverage could not be exported: {exception.Message}";
         }
     }
 
@@ -976,6 +1079,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
     public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
     public ObservableCollection<TraceTableRowViewModel> TableRows { get; } = [];
+    public ObservableCollection<TraceCoverageRowViewModel> CoverageRows { get; } = [];
     public ObservableCollection<TraceRuleRowViewModel> RuleRows { get; } = [];
     public ObservableCollection<TraceTableKindOption> TableKinds { get; } = [];
     public ObservableCollection<string> TableProcesses { get; } = [];
@@ -987,6 +1091,28 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _authoringMode = string.Empty;
+
+    [ObservableProperty]
+    private TraceTableRowViewModel? _selectedTableRow;
+
+    private bool _syncingTableSelection;
+
+    private TraceTestCoverage _coverage = TraceTestCoverage.Build(TraceGraph.Empty);
+
+    [ObservableProperty]
+    private string _coverageSummary = "No requirement items to cover.";
+
+    [ObservableProperty]
+    private bool _coverageOnlyUncovered;
+
+    [ObservableProperty]
+    private string _coverageStatusText = "Export the requirement list as CSV.";
+
+    [ObservableProperty]
+    private string _coveragePathText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasCoverageExport;
 
     [ObservableProperty]
     private string _templateId = string.Empty;
@@ -1564,7 +1690,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     private TraceReviewSession? _activeReview;
-    private IReadOnlyList<TraceBaseline> _reviewBaselines = [];
+    private IReadOnlyList<TraceBaselineHeader> _reviewBaselines = [];
 
     [ObservableProperty]
     private string _reviewsHeader = "REVIEWS (0)";
@@ -1642,42 +1768,44 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         try
         {
-            _reviewBaselines = (await new TraceBaselineStore(_scannedRoot).LoadAllAsync(cancellationToken))
-                .OrderByDescending(baseline => baseline.FrozenAt)
+            _reviewBaselines = (await new TraceBaselineStore(_scannedRoot).LoadHeadersAsync(cancellationToken))
+                .OrderByDescending(header => header.FrozenAt)
                 .ToList();
             var previousBaseline = SelectedReviewBaseline?.Id;
-            foreach (var baseline in _reviewBaselines)
+            foreach (var header in _reviewBaselines)
             {
-                ReviewBaselineOptions.Add(new TraceBaselineOptionViewModel(baseline));
+                ReviewBaselineOptions.Add(new TraceBaselineOptionViewModel(header));
             }
 
             SelectedReviewBaseline = ReviewBaselineOptions.FirstOrDefault(option => option.Id == previousBaseline)
                                      ?? ReviewBaselineOptions.FirstOrDefault();
 
-            var catalog = await new TraceReviewStore(_scannedRoot).ListAsync(cancellationToken);
-            foreach (var session in catalog.Sessions)
+            var store = new TraceReviewStore(_scannedRoot);
+            var catalog = await store.ListSummariesAsync(cancellationToken);
+            foreach (var summary in catalog.Entries)
             {
-                ReviewRows.Add(new TraceReviewRowViewModel(session, OpenReview));
+                ReviewRows.Add(new TraceReviewRowViewModel(summary, OpenReview));
             }
 
-            ReviewsHeader = $"REVIEWS ({catalog.Sessions.Count})";
+            ReviewsHeader = $"REVIEWS ({catalog.Entries.Count})";
             ReviewStatusText = catalog.Problems.Count > 0
                 ? string.Join(" · ", catalog.Problems)
-                : catalog.Sessions.Count == 0
+                : catalog.Entries.Count == 0
                     ? "No review sessions yet. Reviews are anchored to a frozen baseline."
-                    : $"{catalog.Sessions.Count(session => session.IsOpen)} open · {catalog.Sessions.Count(session => !session.IsOpen)} closed";
+                    : $"{catalog.Entries.Count(entry => entry.IsOpen)} open · " +
+                      $"{catalog.Entries.Count(entry => !entry.IsOpen)} closed";
 
             if (_activeReview is not null)
             {
-                var refreshed = catalog.Sessions.FirstOrDefault(session => session.Id == _activeReview.Id);
-                if (refreshed is null)
+                var stillListed = catalog.Entries.Any(entry => entry.Id == _activeReview.Id);
+                if (!stillListed)
                 {
                     _activeReview = null;
                     HasActiveReview = false;
                 }
                 else
                 {
-                    _activeReview = refreshed;
+                    _activeReview = await store.LoadAsync(_activeReview.Id, cancellationToken);
                     MapActiveReview();
                 }
             }
@@ -1690,10 +1818,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
-    private void OpenReview(TraceReviewRowViewModel row)
+    /// <summary>The list only holds headers; the full session is parsed on demand.</summary>
+    private void OpenReview(TraceReviewRowViewModel row) => _ = OpenReviewAsync(row);
+
+    private async Task OpenReviewAsync(TraceReviewRowViewModel row)
     {
-        _activeReview = row.Session;
-        MapActiveReview();
+        try
+        {
+            _activeReview = await new TraceReviewStore(_scannedRoot).LoadAsync(row.Summary.Id);
+            MapActiveReview();
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException
+                                             or UnauthorizedAccessException)
+        {
+            ReviewStatusText = $"Review {row.Summary.Id} could not be opened: {exception.Message}";
+        }
     }
 
     private void MapActiveReview()
@@ -1756,7 +1895,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             var selected = SelectedReviewBaseline;
             var baseline = selected is null
                 ? _baseline
-                : _reviewBaselines.FirstOrDefault(item => item.BaselineId == selected.Id);
+                : await new TraceBaselineStore(_scannedRoot).LoadByIdAsync(selected.Id);
             if (baseline is null)
             {
                 ReviewStatusText = "Freeze a baseline before starting a review.";
@@ -1797,8 +1936,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         try
         {
-            var baseline = _reviewBaselines.FirstOrDefault(item =>
-                               string.Equals(item.ContentHash, review.BaselineContentHash, StringComparison.Ordinal))
+            var baseline = await new TraceBaselineStore(_scannedRoot).LoadByIdAsync(review.BaselineId)
                            ?? _baseline;
             if (baseline is null)
             {
@@ -2881,6 +3019,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         LoadDiagnostics(graph);
         RefreshAssurance(graph);
         RefreshTable();
+        RefreshCoverage(graph);
         UpdateConfigurationSummary();
         UpdateRuleSummary();
 
@@ -2978,6 +3117,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 row.IsSelected = false;
             }
 
+            SyncSelectedTableRow(string.Empty);
             OnPropertyChanged(nameof(SelectedNode));
             OpenSourceCommand.NotifyCanExecuteChanged();
             return;
@@ -3038,6 +3178,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasGaps = SelectionGaps.Count > 0;
         UpdateReferences(node);
         UpdateLinkTargets(node);
+        SyncSelectedTableRow(TraceIdentity.CreateKey(node.Id));
         _ = LoadDocumentAsync(node);
         OnPropertyChanged(nameof(SelectedNode));
         OpenSourceCommand.NotifyCanExecuteChanged();
@@ -3498,16 +3639,22 @@ public sealed partial class TraceTableRowViewModel : ObservableObject
     public TraceTableRowViewModel(TraceTableRow row, Action<TraceTableRowViewModel> select)
     {
         Row = row;
+        Key = row.Key;
         SelectCommand = new RelayCommand(() => select(this));
     }
 
-    public TraceTableRow Row { get; }
+    public TraceTableRow Row { get; private set; }
+
+    /// <summary>Normalized identity used to reuse this row across table refreshes.</summary>
+    public string Key { get; private set; }
+
     public string Id => Row.Id;
     public string KindText => TraceNodeViewModel.FormatKind(Row.Node.Kind);
     public string Title => Row.Title;
     public string ProcessText => Row.Processes;
     public string OwnerText => Display(Row.Owner);
     public string StatusText => Display(Row.Status);
+    public string ResultText => Display(Row.Result);
     public string VerificationText => Display(Row.Verification);
     public bool HasGaps => Row.GapCount > 0;
     public string GapBadge => Row.GapCount == 0 ? string.Empty : $"⚠ {Row.GapCount}";
@@ -3519,12 +3666,62 @@ public sealed partial class TraceTableRowViewModel : ObservableObject
         set => SetProperty(ref _isSelected, value);
     }
 
+    /// <summary>Refreshes the projected row after a rescan without replacing this instance.</summary>
+    public void Update(TraceTableRow row)
+    {
+        if (ReferenceEquals(Row, row))
+        {
+            return;
+        }
+
+        Row = row;
+        Key = row.Key;
+        OnPropertyChanged(nameof(Row));
+        OnPropertyChanged(nameof(Key));
+        OnPropertyChanged(nameof(Id));
+        OnPropertyChanged(nameof(KindText));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(ProcessText));
+        OnPropertyChanged(nameof(OwnerText));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(ResultText));
+        OnPropertyChanged(nameof(VerificationText));
+        OnPropertyChanged(nameof(HasGaps));
+        OnPropertyChanged(nameof(GapBadge));
+    }
+
     private static string Display(string value) => value.Length == 0 ? "—" : value;
 }
 
 public sealed record TraceTableKindOption(TraceNodeKind? Kind, string Label)
 {
     public override string ToString() => Label;
+}
+
+/// <summary>One requirement row of the COVERAGE card.</summary>
+public sealed class TraceCoverageRowViewModel
+{
+    public TraceCoverageRowViewModel(TraceCoverageEntry entry, Action<TraceCoverageRowViewModel> locate)
+    {
+        RequirementId = entry.RequirementId;
+        State = entry.State;
+        StateText = TraceCoverageExport.StateLabel(entry.State);
+        TestsText = entry.TestIds.Count == 0 ? "no verification test" : string.Join(", ", entry.TestIds);
+        ToolTip = $"{RequirementId} · {StateText} · {TestsText}";
+        LocateCommand = new RelayCommand(() => locate(this));
+    }
+
+    public string RequirementId { get; }
+
+    public TraceCoverageState State { get; }
+
+    public string StateText { get; }
+
+    public string TestsText { get; }
+
+    public string ToolTip { get; }
+
+    public IRelayCommand LocateCommand { get; }
 }
 
 public sealed class TraceLinkViewModel
@@ -3676,9 +3873,19 @@ public sealed class TraceImpactItemViewModel
 public sealed class TraceBaselineOptionViewModel
 {
     public TraceBaselineOptionViewModel(TraceBaseline baseline)
+        : this(baseline.BaselineId, baseline.FrozenAt)
     {
-        Id = baseline.BaselineId;
-        Label = $"{baseline.BaselineId} · {baseline.FrozenAt.ToLocalTime():yyyy-MM-dd HH:mm}";
+    }
+
+    public TraceBaselineOptionViewModel(TraceBaselineHeader header)
+        : this(header.BaselineId, header.FrozenAt)
+    {
+    }
+
+    private TraceBaselineOptionViewModel(string id, DateTimeOffset frozenAt)
+    {
+        Id = id;
+        Label = $"{id} · {frozenAt.ToLocalTime():yyyy-MM-dd HH:mm}";
     }
 
     public string Id { get; }
@@ -3772,19 +3979,19 @@ public sealed record TraceOutcomeOption(TraceReviewOutcome Outcome, string Label
 
 public sealed class TraceReviewRowViewModel
 {
-    public TraceReviewRowViewModel(TraceReviewSession session, Action<TraceReviewRowViewModel> open)
+    public TraceReviewRowViewModel(TraceReviewSummary summary, Action<TraceReviewRowViewModel> open)
     {
-        Session = session;
-        StatusText = session.IsOpen ? "open" : "closed";
-        Title = session.Title;
-        var stamp = session.ClosedAt ?? session.CreatedAt;
-        var scope = session.CoversWholeBaseline ? "whole baseline" : $"{session.ItemIds.Count} item(s)";
+        Summary = summary;
+        StatusText = summary.IsOpen ? "open" : "closed";
+        Title = summary.Title;
+        var stamp = summary.ClosedAt ?? summary.CreatedAt;
+        var scope = summary.ItemCount == 0 ? "whole baseline" : $"{summary.ItemCount} item(s)";
         Meta = $"{scope} · {stamp:MM-dd HH:mm}";
-        Detail = $"{session.BaselineId} · {scope} · {session.Comments.Count} comment(s) · {stamp:MM-dd HH:mm}";
+        Detail = $"{summary.BaselineId} · {scope} · {summary.CommentCount} comment(s) · {stamp:MM-dd HH:mm}";
         OpenCommand = new RelayCommand(() => open(this));
     }
 
-    public TraceReviewSession Session { get; }
+    public TraceReviewSummary Summary { get; }
     public string StatusText { get; }
     public string Title { get; }
     public string Meta { get; }

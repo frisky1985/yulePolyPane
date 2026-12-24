@@ -65,6 +65,11 @@ public static class TraceRuleCatalog
             TraceDiagnosticCode.SuspectRelation,
             "Suspect relation",
             "An upstream item changed after the relation was observed.",
+            TraceDiagnosticSeverity.Warning),
+        new(
+            TraceDiagnosticCode.MissingTestResult,
+            "Missing test result",
+            "A test item does not record the result of its last run.",
             TraceDiagnosticSeverity.Warning)
     ];
 

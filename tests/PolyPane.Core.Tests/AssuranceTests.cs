@@ -41,7 +41,13 @@ public sealed class AssuranceTests
         Assert.All(report.Processes, process => Assert.Equal(TraceAssessmentStatus.Ready, process.Status));
         Assert.Equal(0, report.GapCount);
         Assert.Equal(0, report.ErrorCount);
-        Assert.DoesNotContain(graph.Diagnostics, diagnostic => diagnostic.Severity != TraceDiagnosticSeverity.Info);
+
+        // The fixture records no test results, so every test item raises the missing
+        // result warning; that fact must not move a fully linked process off Ready.
+        Assert.Contains(graph.Diagnostics, diagnostic => diagnostic.Code == TraceDiagnosticCode.MissingTestResult);
+        Assert.DoesNotContain(graph.Diagnostics, diagnostic =>
+            diagnostic.Severity != TraceDiagnosticSeverity.Info &&
+            diagnostic.Code != TraceDiagnosticCode.MissingTestResult);
     }
 
     [Fact]

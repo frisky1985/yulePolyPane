@@ -311,7 +311,119 @@ public sealed class TraceReviewStore
 
     public string ReviewsRoot { get; }
 
+    /// <summary>Number of session files this store parsed end-to-end; used to verify the index path.</summary>
+    internal int FullParseCount { get; private set; }
+
+    internal void ResetStatistics() => FullParseCount = 0;
+
     public string GetPath(string reviewId) => Path.Combine(ReviewsRoot, $"{reviewId}.json");
+
+    /// <summary>
+    /// Lists review headers through <c>reviews/index.json</c>. A session file is parsed
+    /// only when its hash does not match the index, and the index is rewritten whenever
+    /// any entry was missing, stale, or unreadable.
+    /// </summary>
+    public async Task<TraceReviewSummaryCatalog> ListSummariesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(ReviewsRoot))
+        {
+            return new TraceReviewSummaryCatalog([], [], false);
+        }
+
+        var indexPath = TraceReviewIndex.GetPath(ReviewsRoot);
+        var cached = await TraceReviewIndex.ReadAsync(indexPath, cancellationToken).ConfigureAwait(false);
+        var cachedByFile = new Dictionary<string, TraceReviewSummary>(StringComparer.Ordinal);
+        foreach (var entry in cached ?? [])
+        {
+            cachedByFile.TryAdd(entry.File, entry);
+        }
+
+        var files = Directory.EnumerateFiles(ReviewsRoot, "*.json")
+            .Where(path => !string.Equals(
+                Path.GetFileName(path),
+                TraceReviewIndex.FileName,
+                StringComparison.OrdinalIgnoreCase))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+
+        var problems = new List<string>();
+        var entries = new List<TraceReviewSummary>(files.Count);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var dirty = cached is null || cached.Count != files.Count;
+
+        // One worker hop for the whole folder: awaiting a read per file costs more in
+        // scheduler churn than the reads themselves at a few hundred sessions.
+        await Task.Run(
+                () =>
+                {
+                    foreach (var file in files)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var name = Path.GetFileName(file);
+                        names.Add(name);
+                        byte[] bytes;
+                        try
+                        {
+                            bytes = File.ReadAllBytes(file);
+                        }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                        {
+                            problems.Add($"{name}: {exception.Message}");
+                            dirty = true;
+                            continue;
+                        }
+
+                        var sha = TraceBaselineHasher.ComputeSha256(bytes);
+                        if (cachedByFile.TryGetValue(name, out var entry) &&
+                            string.Equals(entry.FileSha256, sha, StringComparison.Ordinal))
+                        {
+                            entries.Add(entry);
+                            continue;
+                        }
+
+                        try
+                        {
+                            FullParseCount++;
+                            var session = JsonSerializer.Deserialize<TraceReviewSession>(bytes, CanonicalOptions) ??
+                                          throw new InvalidDataException("The review file is empty.");
+                            TraceReview.Validate(session);
+                            entries.Add(TraceReviewSummary.FromSession(name, sha, session));
+                        }
+                        catch (Exception exception) when (exception is JsonException or InvalidDataException)
+                        {
+                            problems.Add($"{name}: {exception.Message}");
+                        }
+
+                        dirty = true;
+                    }
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (cached is not null && cached.Any(entry => !names.Contains(entry.File)))
+        {
+            dirty = true;
+        }
+
+        if (dirty)
+        {
+            try
+            {
+                await TraceReviewIndex.WriteAsync(indexPath, entries, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"{TraceReviewIndex.FileName}: {exception.Message}");
+            }
+        }
+
+        var ordered = entries
+            .OrderByDescending(entry => entry.CreatedAt)
+            .ThenBy(entry => entry.Id, StringComparer.Ordinal)
+            .ToList();
+        return new TraceReviewSummaryCatalog(ordered, problems, dirty);
+    }
 
     public async Task<TraceReviewCatalog> ListAsync(CancellationToken cancellationToken = default)
     {
@@ -343,8 +455,12 @@ public sealed class TraceReviewStore
         return new TraceReviewCatalog(ordered, problems);
     }
 
-    public Task<TraceReviewSession> LoadAsync(string reviewId, CancellationToken cancellationToken = default) =>
-        LoadFileAsync(GetPath(reviewId), cancellationToken);
+    public async Task<TraceReviewSession> LoadAsync(string reviewId, CancellationToken cancellationToken = default)
+    {
+        var session = await LoadFileAsync(GetPath(reviewId), cancellationToken).ConfigureAwait(false);
+        FullParseCount++;
+        return session;
+    }
 
     public async Task SaveAsync(TraceReviewSession session, CancellationToken cancellationToken = default)
     {

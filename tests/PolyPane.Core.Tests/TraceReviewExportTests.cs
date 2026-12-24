@@ -109,6 +109,88 @@ public sealed class TraceReviewExportTests
         Assert.Equal("%PDF-"u8.ToArray(), pdf[..5]);
     }
 
+    [Fact]
+    public async Task Export_writes_the_coverage_page_sheet_and_manifest_counts()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+        var coverage = TraceTestCoverage.Build(baseline.ToGraph());
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html, TraceExportFormat.Xlsx],
+            new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero));
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        var section = SliceSection(html, "<h2>Test coverage</h2>", "<h2>Managed documents</h2>");
+        Assert.Contains(
+            System.Net.WebUtility.HtmlEncode(TraceReviewContent.CoverageSummary(coverage)),
+            section,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("%", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("pass rate", section, StringComparison.OrdinalIgnoreCase);
+
+        using var sheet = SpreadsheetDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.xlsx"), false);
+        var workbook = sheet.WorkbookPart!;
+        var coverageSheet = Assert.Single(
+            workbook.Workbook.Sheets!.Elements<S.Sheet>(),
+            item => string.Equals(item.Name?.Value, "Coverage", StringComparison.Ordinal));
+        var worksheet = ((WorksheetPart)workbook.GetPartById(coverageSheet.Id!)).Worksheet;
+        var text = worksheet.InnerText;
+        Assert.Contains("Requirement", text, StringComparison.Ordinal);
+        foreach (var entry in coverage.Entries)
+        {
+            Assert.Contains(entry.RequirementId, text, StringComparison.Ordinal);
+        }
+
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.ManifestPath));
+        var counts = manifest.RootElement.GetProperty("coverage");
+        Assert.Equal(coverage.Covered, counts.GetProperty("covered").GetInt32());
+        Assert.Equal(coverage.Failed, counts.GetProperty("failed").GetInt32());
+        Assert.Equal(coverage.Blocked, counts.GetProperty("blocked").GetInt32());
+        Assert.Equal(coverage.NotRun, counts.GetProperty("notRun").GetInt32());
+        Assert.Equal(coverage.Uncovered, counts.GetProperty("uncovered").GetInt32());
+    }
+
+    [Fact]
+    public void Coverage_csv_repeats_the_counts_and_lists_every_requirement()
+    {
+        var coverage = new TraceTestCoverage
+        {
+            Entries =
+            [
+                new TraceCoverageEntry
+                {
+                    RequirementId = "SYS-001",
+                    State = TraceCoverageState.Covered,
+                    TestIds = ["SYSQ-001"]
+                },
+                new TraceCoverageEntry { RequirementId = "SYS-002", State = TraceCoverageState.Uncovered }
+            ],
+            Covered = 1,
+            Uncovered = 1
+        };
+
+        var csv = TraceCoverageExport.RenderCsv(coverage);
+
+        Assert.Contains("# covered=1,failed=0,blocked=0,not_run=0,uncovered=1", csv, StringComparison.Ordinal);
+        Assert.Contains("Requirement,State,VerificationTests", csv, StringComparison.Ordinal);
+        Assert.Contains("SYS-001,covered,SYSQ-001", csv, StringComparison.Ordinal);
+        Assert.Contains("SYS-002,uncovered,", csv, StringComparison.Ordinal);
+    }
+
+    private static string SliceSection(string html, string start, string end)
+    {
+        var from = html.IndexOf(start, StringComparison.Ordinal);
+        if (from < 0)
+        {
+            return string.Empty;
+        }
+
+        var to = html.IndexOf(end, from, StringComparison.Ordinal);
+        return to < 0 ? html[from..] : html[from..to];
+    }
+
     private static string SliceMatrixSection(string html)
     {
         const string marker = "Traceability matrix";

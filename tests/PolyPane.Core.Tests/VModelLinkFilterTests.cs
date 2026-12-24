@@ -150,6 +150,25 @@ public sealed class VModelLinkFilterTests
         Assert.Equal(graph.Nodes.Count, map.Nodes.Count);
     }
 
+    [Fact]
+    public async Task An_unbounded_hop_radius_keeps_the_whole_upstream_and_downstream_closure()
+    {
+        using var temp = new TempDirectory();
+        var graph = await ScanDemoAsync(temp.Root);
+
+        var closure = VModelLinkLayout.Build(graph, 900, 360, new VModelLinkFilter
+        {
+            FocusId = "STKH-001",
+            Hops = int.MaxValue
+        });
+        var whole = VModelLinkLayout.Build(graph, 900, 360, VModelLinkFilter.All);
+
+        // The demo graph is a chain, so the closure of one end is the whole graph.
+        Assert.Equal(whole.Nodes.Count, closure.Nodes.Count);
+        Assert.Equal(whole.Edges.Count, closure.Edges.Count);
+        AssertOnlyVisibleEndpoints(closure);
+    }
+
     private static void AssertOnlyVisibleEndpoints(VModelLinkMap map)
     {
         var ids = map.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);

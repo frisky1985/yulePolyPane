@@ -11,6 +11,7 @@ public partial class VModelView : UserControl
     {
         InitializeComponent();
         Loaded += (_, _) => UpdateViewport(Bounds.Width);
+        MatrixBodyScroll.SizeChanged += (_, _) => SyncMatrixViewport();
     }
 
     private VModelViewModel? ViewModel => DataContext as VModelViewModel;
@@ -118,7 +119,12 @@ public partial class VModelView : UserControl
 
         MatrixHeaderScroll.Offset = new Vector(body.Offset.X, 0);
         MatrixItemScroll.Offset = new Vector(0, body.Offset.Y);
+        SyncMatrixViewport();
     }
+
+    /// <summary>Hands the visible band to the matrix so it only realises those rows.</summary>
+    private void SyncMatrixViewport() =>
+        ViewModel?.TraceMatrix.SetViewport(MatrixBodyScroll.Offset.Y, MatrixBodyScroll.Viewport.Height);
 
     private void OnMatrixItemWheel(object? sender, PointerWheelEventArgs e)
     {

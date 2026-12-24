@@ -68,25 +68,25 @@ public static class DemoTraceProject
                 ## System integration test
 
                 ```polypane
-                {"id":"SYSIT-001","kind":"SystemIntegrationTest","processes":["SYS.4"],"attributes":{"owner":"test-lead","status":"approved","verification":"test"}}
+                {"id":"SYSIT-001","kind":"SystemIntegrationTest","processes":["SYS.4"],"attributes":{"owner":"test-lead","status":"approved","verification":"test","result":"pass","executed_at":"2026-12-19","environment":"hil-bench"}}
                 ```
 
                 ## System qualification test
 
                 ```polypane
-                {"id":"SYSQ-001","kind":"SystemQualificationTest","processes":["SYS.5"],"attributes":{"owner":"test-lead","status":"approved","verification":"test"}}
+                {"id":"SYSQ-001","kind":"SystemQualificationTest","processes":["SYS.5"],"attributes":{"owner":"test-lead","status":"approved","verification":"test","result":"pass","executed_at":"2026-12-20","environment":"vehicle-bench"}}
                 ```
 
                 ## Unit test
 
                 ```polypane
-                {"id":"UT-001","kind":"UnitTest","processes":["SWE.4"],"attributes":{"owner":"developer","status":"approved","verification":"test"}}
+                {"id":"UT-001","kind":"UnitTest","processes":["SWE.4"],"attributes":{"owner":"developer","status":"approved","verification":"test","result":"fail","executed_at":"2026-12-18","environment":"ci-linux"}}
                 ```
 
                 ## Software integration test
 
                 ```polypane
-                {"id":"SWIT-001","kind":"SoftwareIntegrationTest","processes":["SWE.5"],"attributes":{"owner":"test-lead","status":"in_review","verification":"test"}}
+                {"id":"SWIT-001","kind":"SoftwareIntegrationTest","processes":["SWE.5"],"attributes":{"owner":"test-lead","status":"in_review","verification":"test","result":"blocked","executed_at":"2026-12-21","environment":"hil-bench"}}
                 ```
 
                 ## Software qualification test

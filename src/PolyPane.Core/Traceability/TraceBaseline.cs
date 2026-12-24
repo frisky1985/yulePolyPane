@@ -533,6 +533,72 @@ public sealed class TraceBaselineStore
         }
     }
 
+    /// <summary>
+    /// Reads the lightweight headers of every stored baseline. Node, relation, and
+    /// document payloads are counted but never materialized, so pickers do not pay
+    /// for the full history.
+    /// </summary>
+    public async Task<IReadOnlyList<TraceBaselineHeader>> LoadHeadersAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var headers = new List<TraceBaselineHeader>();
+            if (!Directory.Exists(DirectoryPath))
+            {
+                return headers;
+            }
+
+            var files = Directory.GetFiles(DirectoryPath, "baseline-*.json")
+                .OrderBy(value => value, StringComparer.Ordinal)
+                .ToList();
+            await Task.Run(
+                    () =>
+                    {
+                        foreach (var path in files)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var info = new FileInfo(path);
+                            var bytes = File.ReadAllBytes(path);
+                            headers.Add(TraceBaselineHeaderReader.Read(
+                                bytes,
+                                path,
+                                info.Length,
+                                new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero)));
+                        }
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return headers;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Loads one baseline on demand, for reviews anchored to a specific freeze.</summary>
+    public async Task<TraceBaseline?> LoadByIdAsync(
+        string baselineId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baselineId);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var path = Path.Combine(DirectoryPath, $"baseline-{baselineId}.json");
+            return File.Exists(path)
+                ? await TryReadAsync(path, cancellationToken).ConfigureAwait(false)
+                : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<TraceBaselineChainResult> VerifyChainAsync(CancellationToken cancellationToken = default)
     {
         var baselines = await LoadAllAsync(cancellationToken).ConfigureAwait(false);

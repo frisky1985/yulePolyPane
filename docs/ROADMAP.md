@@ -11,6 +11,7 @@
 - [x] M2 扩展: 基线间差异与操作留痕——两次冻结之间的条目/关系/文档差异（界面 + HTML/PDF 附件，记录双侧哈希）；`.polypane/trace/audit.jsonl` 哈希链留痕与 ACTIVITY 视图（v1.7.0，见 `docs/staging/specs/2026-12-24-industry-benchmark.md`）。
 - [x] M2 扩展: 交换与裁剪——ReqIF 1.2 导出（条目/属性/关系、ID 映射 CSV、manifest 哈希与回读自校验）；项目级规则裁剪与严重度覆盖（`.polypane/trace/config.json`、RULES 卡片、恢复默认）（v1.8.0，见同文档第 8 节）。
 - [x] M2 扩展: 评审与效率——基线锚定评审会话、评论与结论、关闭完整性哈希、评审包 Reviews 附页；保存视图、全局搜索与命令面板；Markdown 增量扫描缓存（v1.9.0，见同文档第 10 节）。
+- [x] M2 扩展: 覆盖与规模——表格行复用与 `ListBox` 虚拟化、矩阵窗口化与链路图阈值收窄、评审索引与基线头部读取、测试结果属性与覆盖清单（COVERAGE 卡片、覆盖 CSV、评审包 Coverage 页与 XLSX 工作表）（v2.0.0，见 `docs/staging/specs/2026-12-24-v2.0-performance-and-test-coverage.md`）。
 - [ ] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。
 - [ ] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。
 

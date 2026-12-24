@@ -1,5 +1,37 @@
 namespace PolyPane.Core.Traceability;
 
+/// <summary>The slice of rows a virtualized matrix should realise.</summary>
+public readonly record struct TraceMatrixWindow(int First, int Count);
+
+/// <summary>
+/// Maps a scroll offset to the visible rows of the item-by-process matrix. The view
+/// keeps the row height fixed, so the window is pure arithmetic and stays testable
+/// without a UI.
+/// </summary>
+public static class TraceMatrixWindowing
+{
+    public const double RowHeight = 26;
+
+    public static TraceMatrixWindow Compute(
+        int totalRows,
+        double verticalOffset,
+        double viewportHeight,
+        int overscan = 6)
+    {
+        if (totalRows <= 0)
+        {
+            return new TraceMatrixWindow(0, 0);
+        }
+
+        var offset = Math.Max(0, verticalOffset);
+        var height = Math.Max(0, viewportHeight);
+        var first = Math.Max(0, (int)Math.Floor(offset / RowHeight) - overscan);
+        var capacity = (int)Math.Ceiling(height / RowHeight) + (overscan * 2) + 1;
+        var count = Math.Min(Math.Max(capacity, 1), totalRows - first);
+        return new TraceMatrixWindow(first, count);
+    }
+}
+
 /// <summary>
 /// One item-to-process alignment. A cell holds at most three kinds of facts:
 /// the relation kinds that connect the row item to the process, the gaps the
@@ -126,29 +158,52 @@ public sealed class TraceMatrix
 
             foreach (var process in TraceProcessValues.All)
             {
-                var coverageRelations = outgoing
-                    .Where(relation => Targets(processSets, relation.To, process))
-                    .ToList();
-                var sourceRelations = incoming
-                    .Where(relation => Targets(processSets, relation.From, process))
-                    .ToList();
-                var relations = coverageRelations.Concat(sourceRelations).ToList();
+                // Count the alignments with plain loops: the previous Where/Concat/ToList
+                // chain allocated three lists per cell and dominated the build time.
+                var kinds = new List<TraceRelationKind>(4);
+                var coverage = false;
+                var source = false;
+                var suspect = false;
+                foreach (var relation in outgoing)
+                {
+                    if (!Targets(processSets, relation.To, process))
+                    {
+                        continue;
+                    }
 
+                    coverage = true;
+                    suspect |= relation.Status == TraceLinkStatus.Suspect;
+                    if (!kinds.Contains(relation.Kind))
+                    {
+                        kinds.Add(relation.Kind);
+                    }
+                }
+
+                foreach (var relation in incoming)
+                {
+                    if (!Targets(processSets, relation.From, process))
+                    {
+                        continue;
+                    }
+
+                    source = true;
+                    suspect |= relation.Status == TraceLinkStatus.Suspect;
+                    if (!kinds.Contains(relation.Kind))
+                    {
+                        kinds.Add(relation.Kind);
+                    }
+                }
+
+                kinds.Sort();
                 cells.Add(new TraceMatrixCell
                 {
                     Process = process,
                     IsSelf = self.Contains(process),
-                    IsCoverage = coverageRelations.Count > 0,
-                    IsSource = sourceRelations.Count > 0,
-                    RelationKinds =
-                    [
-                        .. relations
-                            .Select(relation => relation.Kind)
-                            .Distinct()
-                            .OrderBy(kind => kind)
-                    ],
+                    IsCoverage = coverage,
+                    IsSource = source,
+                    RelationKinds = kinds,
                     Gaps = GapCodesFor(gaps, self, process),
-                    IsSuspect = relations.Any(relation => relation.Status == TraceLinkStatus.Suspect)
+                    IsSuspect = suspect
                 });
             }
 

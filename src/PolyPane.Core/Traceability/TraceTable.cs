@@ -8,14 +8,25 @@ public enum TraceTableColumn
     Process,
     Owner,
     Status,
+    Result,
     Verification
 }
 
 /// <summary>One row of the module-style item table.</summary>
 public sealed record TraceTableRow
 {
+    private string? _key;
+    private string? _searchText;
+
     public required TraceNode Node { get; init; }
     public int GapCount { get; init; }
+
+    /// <summary>Normalized identity used to match rows across refreshes.</summary>
+    public string Key => _key ??= TraceIdentity.CreateKey(Node.Id);
+
+    /// <summary>Cached filter haystack: rebuilding it on every keystroke dominated filtering.</summary>
+    internal string SearchText => _searchText ??=
+        $"{Node.Id}\n{Node.DisplayTitle}\n{Node.Kind}\n{Node.ProcessSummary}\n{Owner}\n{Status}\n{Result}\n{Verification}";
 
     public string Id => Node.Id;
     public string Title => Node.DisplayTitle;
@@ -24,8 +35,10 @@ public sealed record TraceTableRow
     public string Status => Node.GetAttribute(TraceAttributeNames.Status) ?? string.Empty;
     public string Verification => Node.GetAttribute(TraceAttributeNames.Verification) ?? string.Empty;
 
-    internal string SearchText =>
-        $"{Node.Id}\n{Node.DisplayTitle}\n{Node.Kind}\n{Node.ProcessSummary}\n{Owner}\n{Status}\n{Verification}";
+    /// <summary>The recorded test result; empty for items that are not tests.</summary>
+    public string Result => TraceTestCoverage.IsTestKind(Node.Kind)
+        ? Node.GetAttribute(TraceAttributeNames.Result) ?? string.Empty
+        : string.Empty;
 }
 
 public sealed record TraceTableQuery
@@ -46,15 +59,27 @@ public static class TraceTable
     public static IReadOnlyList<TraceTableRow> Build(TraceGraph graph)
     {
         ArgumentNullException.ThrowIfNull(graph);
+
+        // Group the gap diagnostics once; scanning every diagnostic per row turned
+        // table builds into an O(items x diagnostics) pass.
+        var gapsByNode = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var diagnostic in graph.Diagnostics)
+        {
+            if (diagnostic.NodeId is null || !TraceGapCodes.IsGap(diagnostic.Code))
+            {
+                continue;
+            }
+
+            var key = TraceIdentity.CreateKey(diagnostic.NodeId);
+            gapsByNode[key] = gapsByNode.GetValueOrDefault(key) + 1;
+        }
+
         return
         [
             .. graph.Nodes.Select(node => new TraceTableRow
             {
                 Node = node,
-                GapCount = graph.Diagnostics.Count(diagnostic =>
-                    diagnostic.NodeId is not null &&
-                    TraceIdentity.IsSameId(diagnostic.NodeId, node.Id) &&
-                    TraceGapCodes.IsGap(diagnostic.Code))
+                GapCount = gapsByNode.GetValueOrDefault(TraceIdentity.CreateKey(node.Id))
             })
         ];
     }
@@ -93,6 +118,7 @@ public static class TraceTable
             TraceTableColumn.Process => row => row.Processes,
             TraceTableColumn.Owner => row => row.Owner,
             TraceTableColumn.Status => row => row.Status,
+            TraceTableColumn.Result => row => row.Result,
             TraceTableColumn.Verification => row => row.Verification,
             _ => row => row.Id
         };

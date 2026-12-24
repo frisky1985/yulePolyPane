@@ -12,7 +12,8 @@ internal static class TraceRules
         TraceDiagnosticCode.MissingImpact or
         TraceDiagnosticCode.MissingUpstreamTrace or
         TraceDiagnosticCode.UnexpectedProcessAssignment or
-        TraceDiagnosticCode.SuspectRelation;
+        TraceDiagnosticCode.SuspectRelation or
+        TraceDiagnosticCode.MissingTestResult;
 
     public static IEnumerable<TraceDiagnostic> Evaluate(
         IReadOnlyList<TraceNode> nodes,
@@ -100,6 +101,34 @@ internal static class TraceRules
                     NodeId = node.Id,
                     Source = node.Source,
                     Message = $"'{node.Id}' has no 'affects' link to the item it changes."
+                };
+            }
+
+            // A test without a recorded result is an incomplete record, not a
+            // verdict: the rule only says the result was never written down.
+            if (TraceTestCoverage.IsTestKind(node.Kind) &&
+                node.GetAttribute(TraceAttributeNames.Result) is null)
+            {
+                yield return new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.MissingTestResult,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = node.Id,
+                    Source = node.Source,
+                    Message = $"'{node.Id}' is a test item without a recorded 'result'."
+                };
+            }
+
+            if (node.GetAttribute(TraceAttributeNames.Defect) is { } defect &&
+                Resolve(defect) is null)
+            {
+                yield return new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.DanglingTarget,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = node.Id,
+                    Source = node.Source,
+                    Message = $"'{node.Id}' names defect '{defect}', which is not part of this graph."
                 };
             }
         }

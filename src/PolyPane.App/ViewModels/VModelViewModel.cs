@@ -35,6 +35,12 @@ public sealed partial class VModelViewModel : ObservableObject
     public const double CanvasHeight = 440;
     public const double LinkCanvasHeight = 420;
 
+    /// <summary>
+    /// Graphs larger than this start focused on the selected item and its upstream and
+    /// downstream closure. The threshold is a rendering guard, not a quality judgement.
+    /// </summary>
+    public const int LinkAutoFocusThreshold = 200;
+
     private readonly Action<string> _selectProcess;
     private readonly Action<string>? _selectItem;
     private readonly Func<string?>? _getSelectedItemId;
@@ -67,6 +73,9 @@ public sealed partial class VModelViewModel : ObservableObject
     private bool _showImpactOverlay;
     private string? _linkFocusId;
     private int _linkHops = 2;
+    private string? _linkAutoFocusId;
+    private string _linkScopeText = string.Empty;
+    private bool _showAllLinks;
     private double _linkZoom = 1;
     private double _linkPanX;
     private double _linkPanY;
@@ -259,6 +268,30 @@ public sealed partial class VModelViewModel : ObservableObject
 
     public int LinkHops => _linkHops;
 
+    /// <summary>True while a large graph is drawn as the selected item's closure.</summary>
+    public bool IsLinkAutoFocused => _linkAutoFocusId is not null;
+
+    /// <summary>The "show everything" switch only appears when the graph is large.</summary>
+    public bool ShowLinkScopeToggle => _graph.Nodes.Count > LinkAutoFocusThreshold;
+
+    public string LinkScopeText
+    {
+        get => _linkScopeText;
+        private set => SetProperty(ref _linkScopeText, value);
+    }
+
+    public bool ShowAllLinks
+    {
+        get => _showAllLinks;
+        set
+        {
+            if (SetProperty(ref _showAllLinks, value))
+            {
+                RebuildLinkMap();
+            }
+        }
+    }
+
     public bool IsLinkHops1 => _linkHops == 1;
 
     public bool IsLinkHops2 => _linkHops == 2;
@@ -360,6 +393,9 @@ public sealed partial class VModelViewModel : ObservableObject
     private void ClearLinkFocus()
     {
         LinkFocusId = null;
+        // Clearing the focus on a large graph means "show everything", not
+        // "fall back to the automatic closure".
+        ShowAllLinks = ShowLinkScopeToggle;
         RebuildLinkMap();
         ResetLinkView();
     }
@@ -560,6 +596,7 @@ public sealed partial class VModelViewModel : ObservableObject
 
         OnPropertyChanged(nameof(HasStations));
         OnPropertyChanged(nameof(HasPackages));
+        OnPropertyChanged(nameof(ShowLinkScopeToggle));
 
         SelectedStation = Stations.FirstOrDefault(station => station.Process == previousSelection) ??
                           Stations.FirstOrDefault(station => station.State != VModelStationState.Ready) ??
@@ -808,11 +845,24 @@ public sealed partial class VModelViewModel : ObservableObject
             .Select(edge => edge.Relation)
             .ToList();
 
+        var filter = CurrentLinkFilter;
+        _linkAutoFocusId = null;
+        if (filter.FocusId is null && !ShowAllLinks && _graph.Nodes.Count > LinkAutoFocusThreshold)
+        {
+            var selected = _getSelectedItemId?.Invoke();
+            if (!string.IsNullOrWhiteSpace(selected))
+            {
+                filter = filter with { FocusId = selected, Hops = int.MaxValue };
+                _linkAutoFocusId = selected;
+            }
+        }
+
+        OnPropertyChanged(nameof(IsLinkAutoFocused));
         return VModelLinkLayout.Build(
             _graph,
             width,
             LinkCanvasHeight,
-            CurrentLinkFilter,
+            filter,
             placeholders,
             removedRelations);
     }
@@ -894,6 +944,11 @@ public sealed partial class VModelViewModel : ObservableObject
                     byId[TraceIdentity.Normalize(edge.Relation.To)])));
         LinkHotGeometry = new StreamGeometry();
         LinkCountText = $"{map.Nodes.Count} item(s) · {map.Edges.Count} link(s)";
+        LinkScopeText = IsLinkAutoFocused
+            ? $"large graph · selected item and its closure · {map.Nodes.Count} of {_graph.Nodes.Count} item(s)"
+            : ShowAllLinks && ShowLinkScopeToggle
+                ? $"showing all {map.Nodes.Count} item(s)"
+                : string.Empty;
         OnPropertyChanged(nameof(HasLinkEdges));
         OnPropertyChanged(nameof(ShowLinkEmpty));
     }

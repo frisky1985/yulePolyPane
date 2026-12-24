@@ -12,6 +12,7 @@ public static class TraceAuditActions
     public const string ImpactExport = "impact.export";
     public const string DiffExport = "diff.export";
     public const string ReqifExport = "reqif.export";
+    public const string CoverageExport = "coverage.export";
     public const string ReviewSessionOpen = "review.session.open";
     public const string ReviewSessionComment = "review.session.comment";
     public const string ReviewSessionClose = "review.session.close";
