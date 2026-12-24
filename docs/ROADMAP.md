@@ -19,7 +19,8 @@
 - [x] M2 扩展: 过程保障视图——`Coverage` 模式把“需求 × 验证用例”做成可编辑矩阵（行按 SYS/SWE 过程排序、列按用例层级、状态列 Verified/Suspect/No test/Inspection/Retracted），右侧关系详情与一致性说明，聚焦链路按阶段平铺；矩阵单元格可直接 Link/Unlink `verified_by`（`Edit links` 开关，写回 Markdown 的 `polypane` 块）；每次编辑保存编辑前后全文快照到 `.polypane/trace/link-edits.json`（最多 20 条），支持一键回滚与历史列表逐条回滚（仅同文件最新一条可回滚，`trace.link`/`trace.unlink`/`trace.undo` 审计）；飞书/GitLab 卡片对超过 24 小时的快照标注 `Stale`（v2.3.0，见 `docs/staging/specs/2026-12-25-assurance-coverage.md`）。
 - [x] M2 扩展: 批量编辑与多选回滚——`Multi-select` 打开后按行勾选，rail `BATCH` 面板选目标用例层级后 `Link all`/`Unlink all`（只处理状态符合动作的格子，幂等，每条仍单独落快照与审计，最后只重扫一次）；历史列表勾选后 `Undo selected` 批量回滚，逐条走同一套文本比对规则，部分失败如实报告（v2.4.0，见同文档第 6 节）。
 - [x] M3 扩展: 事件中转最小可用版——`PolyPane.Relay` 用 `HttpListener` 监听 `localhost:5280`，提供 `GET /health`、`POST /feishu/events`、`POST /gitlab/events`；飞书按 `SHA256(timestamp+nonce+encryptKey+body)` 验签并回 `url_verification` challenge，GitLab 校验 `X-Gitlab-Token`；事件按 Id 去重后写入 `.polypane/trace/relay-events.json`（最多 200 条，可删）；桌面端按来源计数并在同步成功后清空；协议规则与 HTTP 解耦，可无端口单测（v2.4.0，见 `docs/staging/specs/2026-12-25-event-relay.md`）。
-- [ ] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。（M3.1 多维表格同步、M3.2 云文档读取、M3.3 GitLab 连接器、事件中转最小版已完成；剩余常驻部署与飞书加密载荷解密）
+- [x] M3 扩展: 中转收口——飞书 `encrypt` 载荷解密（AES-256-CBC，密钥为 encryptKey 的 SHA256、前 16 字节为 IV、PKCS7 填充；顺序固定为先验签再解密，解密后与明文事件同走一条分支，失败 400 且不落盘）与 systemd 用户单元常驻部署（`deploy/polypane-relay.service`，凭据走 `EnvironmentFile`）（v2.5.0，见 `docs/staging/specs/2026-12-25-event-relay.md`）。
+- [x] M3: 接入飞书多维表格/云文档与 GitLab 连接器，实现增量同步、限流退避与定期对账；实时事件由中转服务承担。（M3.1 多维表格同步、M3.2 云文档读取、M3.3 GitLab 连接器、事件中转、飞书加密载荷解密与 systemd 常驻部署已完成，v2.5.0 收口）
 - [ ] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。

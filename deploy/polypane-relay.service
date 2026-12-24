@@ -1,0 +1,22 @@
+[Unit]
+Description=PolyPane event relay (Feishu and GitLab webhooks)
+Documentation=https://github.com/frisky1985/yulePolyPane/blob/main/docs/staging/specs/2026-12-25-event-relay.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Point POLYPANE_RELAY_ROOT at the project the desktop app scans.
+Environment=POLYPANE_RELAY_ROOT=%h/polypane-project
+Environment=POLYPANE_RELAY_PORT=5280
+# Uncomment to enforce sender verification.
+#Environment=POLYPANE_FEISHU_ENCRYPT_KEY=
+#Environment=POLYPANE_GITLAB_WEBHOOK_TOKEN=
+# Keep credentials out of the unit file; use an EnvironmentFile instead.
+#EnvironmentFile=%h/.config/polypane/relay.env
+ExecStart=/usr/bin/dotnet /opt/polypane/PolyPane.Relay.dll
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

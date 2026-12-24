@@ -115,41 +115,63 @@ public sealed class RelayEndpoint
         }
 
         using var document = JsonDocument.Parse(request.Body);
-        var root = document.RootElement;
-
-        if (TryGetString(root, "type", out var type) && type == "url_verification")
+        JsonDocument? decrypted = null;
+        try
         {
-            var challenge = TryGetString(root, "challenge", out var value) ? value : string.Empty;
-            return RelayResponse.Json(200, JsonSerializer.Serialize(new { challenge }));
-        }
+            var root = document.RootElement;
 
-        if (root.TryGetProperty("encrypt", out _))
-        {
-            return RelayResponse.Json(
-                202,
-                """{"status":"encrypted","note":"Encrypted Feishu payloads are not decrypted by this relay."}""");
-        }
-
-        if (!root.TryGetProperty("header", out var header) ||
-            !TryGetString(header, "event_id", out var eventId) ||
-            !TryGetString(header, "event_type", out var eventType))
-        {
-            return RelayResponse.Text(400, "The Feishu body has no header.event_id or header.event_type.");
-        }
-
-        var added = await RelayInbox.AppendAsync(
-            RelayInbox.GetPath(_options.ProjectRoot),
-            new RelayEvent
+            if (root.TryGetProperty("encrypt", out var encrypted) && encrypted.ValueKind == JsonValueKind.String)
             {
-                Id = eventId,
-                Source = RelaySource.Feishu,
-                Kind = eventType,
-                ReceivedAt = DateTimeOffset.UtcNow,
-                Summary = DescribeFeishuEvent(root)
-            },
-            cancellationToken).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(_options.FeishuEncryptKey))
+                {
+                    return RelayResponse.Json(
+                        202,
+                        """{"status":"encrypted","note":"Set POLYPANE_FEISHU_ENCRYPT_KEY to read encrypted payloads."}""");
+                }
 
-        return RelayResponse.Json(202, $$"""{"status":"{{(added ? "stored" : "duplicate")}}","pending":true}""");
+                if (!FeishuPayloadCipher.TryDecrypt(
+                        _options.FeishuEncryptKey,
+                        encrypted.GetString() ?? string.Empty,
+                        out var plaintext))
+                {
+                    return RelayResponse.Text(400, "The encrypted Feishu payload could not be decrypted.");
+                }
+
+                decrypted = JsonDocument.Parse(plaintext);
+                root = decrypted.RootElement;
+            }
+
+            if (TryGetString(root, "type", out var type) && type == "url_verification")
+            {
+                var challenge = TryGetString(root, "challenge", out var value) ? value : string.Empty;
+                return RelayResponse.Json(200, JsonSerializer.Serialize(new { challenge }));
+            }
+
+            if (!root.TryGetProperty("header", out var header) ||
+                !TryGetString(header, "event_id", out var eventId) ||
+                !TryGetString(header, "event_type", out var eventType))
+            {
+                return RelayResponse.Text(400, "The Feishu body has no header.event_id or header.event_type.");
+            }
+
+            var added = await RelayInbox.AppendAsync(
+                RelayInbox.GetPath(_options.ProjectRoot),
+                new RelayEvent
+                {
+                    Id = eventId,
+                    Source = RelaySource.Feishu,
+                    Kind = eventType,
+                    ReceivedAt = DateTimeOffset.UtcNow,
+                    Summary = DescribeFeishuEvent(root)
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            return RelayResponse.Json(202, $$"""{"status":"{{(added ? "stored" : "duplicate")}}","pending":true}""");
+        }
+        finally
+        {
+            decrypted?.Dispose();
+        }
     }
 
     private async Task<RelayResponse> HandleGitLabAsync(RelayRequest request, CancellationToken cancellationToken)

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using PolyPane.Core.Traceability.Relay;
 using Xunit;
 
@@ -92,6 +93,66 @@ public sealed class RelayTests
     }
 
     [Fact]
+    public void Feishu_payload_cipher_round_trips_and_rejects_a_wrong_key()
+    {
+        var cipher = FeishuPayloadCipher.Encrypt("key", """{"header":{"event_id":"evt-x"}}""");
+
+        Assert.True(FeishuPayloadCipher.TryDecrypt("key", cipher, out var plaintext));
+        Assert.Contains("evt-x", plaintext, StringComparison.Ordinal);
+        Assert.False(FeishuPayloadCipher.TryDecrypt("other", cipher, out _));
+        Assert.False(FeishuPayloadCipher.TryDecrypt("key", "not-base64!", out _));
+    }
+
+    [Fact]
+    public async Task Encrypted_feishu_event_is_decrypted_with_the_configured_key()
+    {
+        using var temp = new TempDirectory();
+        var endpoint = new RelayEndpoint(new RelayOptions { ProjectRoot = temp.Root, FeishuEncryptKey = "key" });
+        var inner = """
+            {"header":{"event_id":"evt-enc","event_type":"drive.file.edit"},
+             "event":{"title":"02-design.md"}}
+            """;
+        var body = JsonSerializer.Serialize(new { encrypt = FeishuPayloadCipher.Encrypt("key", inner) });
+
+        var response = await endpoint.HandleAsync(Post("/feishu/events", body, Signed("key", body)));
+
+        Assert.Equal(202, response.Status);
+        Assert.Contains("stored", response.Body, StringComparison.Ordinal);
+        var stored = Assert.Single(await RelayInbox.LoadAsync(RelayInbox.GetPath(temp.Root)));
+        Assert.Equal("evt-enc", stored.Id);
+        Assert.Equal("02-design.md", stored.Summary);
+    }
+
+    [Fact]
+    public async Task Encrypted_feishu_url_verification_answers_after_decryption()
+    {
+        using var temp = new TempDirectory();
+        var endpoint = new RelayEndpoint(new RelayOptions { ProjectRoot = temp.Root, FeishuEncryptKey = "key" });
+        var body = JsonSerializer.Serialize(new
+        {
+            encrypt = FeishuPayloadCipher.Encrypt("key", """{"type":"url_verification","challenge":"xyz"}""")
+        });
+
+        var response = await endpoint.HandleAsync(Post("/feishu/events", body, Signed("key", body)));
+
+        Assert.Equal(200, response.Status);
+        Assert.Contains("xyz", response.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Encrypted_payload_that_cannot_be_decrypted_is_rejected()
+    {
+        using var temp = new TempDirectory();
+        var endpoint = new RelayEndpoint(new RelayOptions { ProjectRoot = temp.Root, FeishuEncryptKey = "key" });
+        var body = JsonSerializer.Serialize(new { encrypt = "bm90LWEtdmVjdG9y" });
+
+        var response = await endpoint.HandleAsync(Post("/feishu/events", body, Signed("key", body)));
+
+        Assert.Equal(400, response.Status);
+        Assert.Equal(0, await RelayInbox.CountAsync(temp.Root));
+    }
+
+    [Fact]
     public async Task GitLab_token_is_enforced_and_events_are_deduplicated_by_sha()
     {
         using var temp = new TempDirectory();
@@ -172,6 +233,18 @@ public sealed class RelayTests
         Assert.Equal(1, await RelayInbox.CountAsync(temp.Root, RelaySource.Feishu));
         Assert.Equal(1, await RelayInbox.CountAsync(temp.Root, RelaySource.GitLab));
         Assert.Equal(2, await RelayInbox.CountAsync(temp.Root));
+    }
+
+    private static Dictionary<string, string> Signed(string key, string body, string timestamp = "1", string nonce = "n")
+    {
+        var signature = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(timestamp + nonce + key + body))).ToLowerInvariant();
+        return new Dictionary<string, string>
+        {
+            [SignatureHeader] = signature,
+            ["X-Lark-Request-Timestamp"] = timestamp,
+            ["X-Lark-Request-Nonce"] = nonce
+        };
     }
 
     private static RelayRequest Post(
