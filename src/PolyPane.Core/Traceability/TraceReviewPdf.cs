@@ -41,6 +41,12 @@ internal static class TraceReviewPdf
                     AddTable(column, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package), [2, 3, 1, 2, 2, 2, 3]);
                     AddTable(column, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package), [2, 3, 3, 2, 2, 2, 2, 2, 4]);
                     AddTable(column, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package), [3, 2, 3, 2, 2]);
+                    AddTable(
+                        column,
+                        "Trace chains",
+                        ["Requirement", "Design", "Code", "Verification tests", "Breaks"],
+                        TraceReviewContent.ChainRows(package),
+                        [3, 5, 4, 5, 5]);
 
                     column.Item().PageBreak();
                     column.Item().Text("Test coverage").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);

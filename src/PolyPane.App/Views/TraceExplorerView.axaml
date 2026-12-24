@@ -79,6 +79,24 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
     </Style>
+    <Style Selector="Button.chain-row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="2,1" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Button.chain-row:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.chain-cell">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
     <Style Selector="Border.docline.focus">
       <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
     </Style>
@@ -612,6 +630,78 @@
                               Command="{Binding SaveAttributesCommand}"
                               ToolTip.Tip="Write owner, status and verification into this item's polypane block, then rescan" />
                     </Grid>
+                  </StackPanel>
+                </Border>
+                <Border Margin="0,6,0,0"
+                        Padding="8,6"
+                        Background="{DynamicResource SurfaceAltBrush}"
+                        CornerRadius="4"
+                        IsVisible="{Binding HasSelection}">
+                  <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <TextBlock Classes="eyebrow" Text="{Binding ChainHeader}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Margin="8,0"
+                                 Text="{Binding ChainSummary}"
+                                 FontSize="10"
+                                 TextWrapping="Wrap"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                      <CheckBox Grid.Column="2"
+                                Content="Only breaks"
+                                FontSize="10"
+                                MinHeight="16"
+                                IsVisible="{Binding HasChainBreaks}"
+                                IsChecked="{Binding ChainOnlyBreaks, Mode=TwoWay}" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding ChainRows}" IsVisible="{Binding HasChain}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TraceChainRowViewModel">
+                          <Button Classes="chain-row" Command="{Binding LocateCommand}" ToolTip.Tip="{Binding ToolTip}">
+                            <Grid ColumnDefinitions="66,84,*,Auto">
+                              <TextBlock Grid.Column="0" Classes="chain-cell" Text="{Binding StageText}" FontWeight="SemiBold" />
+                              <TextBlock Grid.Column="1" Classes="chain-cell" Text="{Binding Id}" />
+                              <TextBlock Grid.Column="2"
+                                         Classes="chain-cell"
+                                         Text="{Binding KindText}"
+                                         Foreground="{DynamicResource MutedTextBrush}" />
+                              <TextBlock Grid.Column="3"
+                                         Classes="chain-cell"
+                                         Margin="6,0,0,0"
+                                         Text="{Binding RelationText}"
+                                         FontSize="10"
+                                         Foreground="{DynamicResource MutedTextBrush}" />
+                            </Grid>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding ChainBreaks}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TraceChainBreakRowViewModel">
+                          <Button Classes="chain-row" Command="{Binding LocateCommand}" ToolTip.Tip="{Binding ToolTip}">
+                            <Grid ColumnDefinitions="66,84,*,Auto">
+                              <TextBlock Grid.Column="0"
+                                         Classes="chain-cell"
+                                         Text="Break"
+                                         FontWeight="SemiBold"
+                                         Foreground="{DynamicResource ErrorBrush}" />
+                              <TextBlock Grid.Column="1" Classes="chain-cell" Text="{Binding ItemId}" />
+                              <TextBlock Grid.Column="2"
+                                         Classes="chain-cell"
+                                         Text="{Binding CodeText}"
+                                         Foreground="{DynamicResource ErrorBrush}" />
+                              <TextBlock Grid.Column="3"
+                                         Classes="chain-cell"
+                                         Margin="6,0,0,0"
+                                         Text="Locate"
+                                         FontSize="10"
+                                         Foreground="{DynamicResource AccentBrush}" />
+                            </Grid>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                   </StackPanel>
                 </Border>
               </StackPanel>

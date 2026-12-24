@@ -12,6 +12,7 @@ internal static class TraceReviewOpenXml
     private static readonly string[] DocumentHeaders = ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"];
     private static readonly string[] ProcessHeaders = ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"];
     private static readonly string[] CoverageHeaders = ["Requirement", "State", "Verification tests"];
+    private static readonly string[] ChainHeaders = ["Requirement", "Design", "Code", "Verification tests", "Breaks"];
 
     public static void WriteDocx(string path, TraceReviewPackage package)
     {
@@ -92,6 +93,7 @@ internal static class TraceReviewOpenXml
         AddSheet(workbookPart, sheets, "Documents", DocumentHeaders, TraceReviewContent.DocumentRows(package));
         AddSheet(workbookPart, sheets, "Items", ItemHeaders, TraceReviewContent.ItemRows(package));
         AddSheet(workbookPart, sheets, "Links", LinkHeaders, TraceReviewContent.LinkRows(package));
+        AddSheet(workbookPart, sheets, "Chains", ChainHeaders, TraceReviewContent.ChainRows(package));
         AddSheet(workbookPart, sheets, "Matrix", TraceReviewContent.MatrixHeaders(), TraceReviewContent.MatrixRows(package));
 
         var sources = new List<IReadOnlyList<string>>();

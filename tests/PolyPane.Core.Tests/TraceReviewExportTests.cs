@@ -179,6 +179,44 @@ public sealed class TraceReviewExportTests
         Assert.Contains("SYS-002,uncovered,", csv, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Export_writes_the_chain_table_sheet_and_manifest_counts()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+        var chains = TraceChain.BuildAll(baseline.ToGraph());
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html, TraceExportFormat.Xlsx],
+            new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero));
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        var section = SliceSection(html, "<h2>Trace chains</h2>", "<h2>Traceability matrix</h2>");
+        Assert.Contains("<th>Requirement</th>", section, StringComparison.Ordinal);
+        Assert.Contains("<th>Verification tests</th>", section, StringComparison.Ordinal);
+        Assert.Contains("SYSR-001", section, StringComparison.Ordinal);
+        Assert.Contains("SWDD-001", section, StringComparison.Ordinal);
+        Assert.Contains("UT-001", section, StringComparison.Ordinal);
+
+        using var sheet = SpreadsheetDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.xlsx"), false);
+        var workbook = sheet.WorkbookPart!;
+        var chainSheet = Assert.Single(
+            workbook.Workbook.Sheets!.Elements<S.Sheet>(),
+            item => string.Equals(item.Name?.Value, "Chains", StringComparison.Ordinal));
+        var text = ((WorksheetPart)workbook.GetPartById(chainSheet.Id!)).Worksheet.InnerText;
+        Assert.Contains("Verification tests", text, StringComparison.Ordinal);
+        foreach (var chain in chains)
+        {
+            Assert.Contains(chain.RootId, text, StringComparison.Ordinal);
+        }
+
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.ManifestPath));
+        var counts = manifest.RootElement.GetProperty("chains");
+        Assert.Equal(chains.Count, counts.GetProperty("requirements").GetInt32());
+        Assert.Equal(0, counts.GetProperty("withBreaks").GetInt32());
+    }
+
     private static string SliceSection(string html, string start, string end)
     {
         var from = html.IndexOf(start, StringComparison.Ordinal);

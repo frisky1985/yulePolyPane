@@ -32,6 +32,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private TraceNodeViewModel? _selectedNode;
     private TraceImportResult? _importResult;
     private string _importRoot = string.Empty;
+    private IReadOnlyList<TraceChainRowViewModel> _chainRowsAll = [];
 
     [ObservableProperty]
     private string _projectPath = "No folder selected";
@@ -92,6 +93,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasGaps;
+
+    [ObservableProperty]
+    private bool _hasChain;
+
+    [ObservableProperty]
+    private string _chainHeader = "Chain (0)";
+
+    [ObservableProperty]
+    private string _chainSummary = "Select a requirement to see its design, code and test chain.";
+
+    [ObservableProperty]
+    private bool _hasChainBreaks;
+
+    [ObservableProperty]
+    private bool _chainOnlyBreaks;
 
     [ObservableProperty]
     private string _assuranceSummary = "No assessment yet.";
@@ -1068,6 +1084,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<ProcessGroupViewModel> Groups { get; } = [];    public ObservableCollection<TraceLinkViewModel> Upstream { get; } = [];
     public ObservableCollection<TraceLinkViewModel> Downstream { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> SelectionGaps { get; } = [];
+    public ObservableCollection<TraceChainRowViewModel> ChainRows { get; } = [];
+    public ObservableCollection<TraceChainBreakRowViewModel> ChainBreaks { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> Diagnostics { get; } = [];
     public ObservableCollection<ProcessAssessmentViewModel> Assessments { get; } = [];
     public ObservableCollection<TraceImpactItemViewModel> Impacts { get; } = [];
@@ -2787,6 +2805,65 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// Selects one item by id. The link graph uses this so clicking a node lands
     /// on the same item in the tree, the table and the document panel.
     /// </summary>
+    private void UpdateChain(TraceNodeViewModel node)
+    {
+        var chain = TraceChain.Build(_graph, node.Id);
+        _chainRowsAll = chain is null
+            ? []
+            : [.. chain.Nodes
+                .Where(member => member.ReachedBy is not null)
+                .Select(member => new TraceChainRowViewModel(member, SelectNodeById))];
+        ChainBreaks.Clear();
+        if (chain is null)
+        {
+            ClearChain();
+            return;
+        }
+
+        foreach (var chainBreak in chain.Breaks)
+        {
+            ChainBreaks.Add(new TraceChainBreakRowViewModel(chainBreak, SelectNodeById));
+        }
+
+        HasChain = true;
+        HasChainBreaks = chain.Breaks.Count > 0;
+        ChainHeader = $"Chain ({chain.Nodes.Count})";
+        ChainSummary =
+            $"{chain.DesignIds.Count} design · {chain.CodeIds.Count} code · {chain.TestIds.Count} tests · {BreakCount(chain.Breaks.Count)}";
+        ApplyChainFilter();
+    }
+
+    private void ClearChain()
+    {
+        _chainRowsAll = [];
+        ChainRows.Clear();
+        ChainBreaks.Clear();
+        HasChain = false;
+        HasChainBreaks = false;
+        ChainHeader = "Chain (0)";
+        ChainSummary = "Select a requirement to see its design, code and test chain.";
+    }
+
+    private void ApplyChainFilter()
+    {
+        var broken = ChainBreaks
+            .Select(item => TraceIdentity.CreateKey(item.ItemId))
+            .ToHashSet(StringComparer.Ordinal);
+        var visible = ChainOnlyBreaks
+            ? _chainRowsAll.Where(row => broken.Contains(TraceIdentity.CreateKey(row.Id)))
+            : _chainRowsAll;
+
+        ChainRows.Clear();
+        foreach (var row in visible)
+        {
+            ChainRows.Add(row);
+        }
+    }
+
+    partial void OnChainOnlyBreaksChanged(bool value) => ApplyChainFilter();
+
+    private static string BreakCount(int breaks) => breaks == 1 ? "1 break" : $"{breaks} breaks";
+
     private void SelectNodeById(string nodeId)
     {
         if (_nodesById.TryGetValue(TraceIdentity.CreateKey(nodeId), out var viewModel))
@@ -3101,6 +3178,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             UpstreamHeader = "Upstream (0)";
             DownstreamHeader = "Downstream (0)";
             GapsHeader = "Gaps (0)";
+            ClearChain();
             References.Clear();
             ReferencesHeader = "References (0)";
             HasReferences = false;
@@ -3176,6 +3254,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         GapsHeader = $"Gaps ({SelectionGaps.Count})";
         HasGaps = SelectionGaps.Count > 0;
+        UpdateChain(node);
         UpdateReferences(node);
         UpdateLinkTargets(node);
         SyncSelectedTableRow(TraceIdentity.CreateKey(node.Id));
@@ -3722,6 +3801,64 @@ public sealed class TraceCoverageRowViewModel
     public string ToolTip { get; }
 
     public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One member of the requirement chain shown in the CHAIN card.</summary>
+public sealed class TraceChainRowViewModel
+{
+    public TraceChainRowViewModel(TraceChainNode member, Action<string> locate)
+    {
+        Id = member.Id;
+        StageText = TraceChain.StageName(member.Stage);
+        KindText = TraceNodeViewModel.FormatKind(member.Kind);
+        RelationText = member.ReachedBy?.ToDisplayName() ?? string.Empty;
+        ToolTip = $"{Id} · {KindText} · {RelationText}";
+        LocateCommand = new RelayCommand(() => locate(Id));
+    }
+
+    public string Id { get; }
+
+    public string StageText { get; }
+
+    public string KindText { get; }
+
+    public string RelationText { get; }
+
+    public string ToolTip { get; }
+
+    public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One gap already reported for a chain member.</summary>
+public sealed class TraceChainBreakRowViewModel
+{
+    public TraceChainBreakRowViewModel(TraceChainBreak chainBreak, Action<string> locate)
+    {
+        ItemId = chainBreak.ItemId;
+        CodeText = CodeLabel(chainBreak.Code);
+        Message = chainBreak.Summary;
+        ToolTip = $"{ItemId} · {Message}";
+        LocateCommand = new RelayCommand(() => locate(ItemId));
+    }
+
+    public string ItemId { get; }
+
+    public string CodeText { get; }
+
+    public string Message { get; }
+
+    public string ToolTip { get; }
+
+    public IRelayCommand LocateCommand { get; }
+
+    private static string CodeLabel(TraceDiagnosticCode code) => code switch
+    {
+        TraceDiagnosticCode.MissingAllocation => "missing allocation",
+        TraceDiagnosticCode.MissingImplementation => "missing implementation",
+        TraceDiagnosticCode.MissingVerification => "missing verification",
+        TraceDiagnosticCode.IsolatedNode => "isolated item",
+        _ => code.ToString()
+    };
 }
 
 public sealed class TraceLinkViewModel

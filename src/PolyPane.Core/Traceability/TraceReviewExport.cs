@@ -28,6 +28,8 @@ public sealed record TraceReviewExportCoverage(
     int NotRun,
     int Uncovered);
 
+public sealed record TraceReviewExportChains(int Requirements, int WithBreaks);
+
 public sealed record TraceReviewExportManifest
 {
     public required string BaselineId { get; init; }
@@ -38,6 +40,7 @@ public sealed record TraceReviewExportManifest
     public required IReadOnlyList<TraceExportFile> Files { get; init; }
     public IReadOnlyList<TraceReviewExportReview> Reviews { get; init; } = [];
     public TraceReviewExportCoverage? Coverage { get; init; }
+    public TraceReviewExportChains? Chains { get; init; }
 }
 
 public sealed record TraceReviewExportResult(
@@ -190,7 +193,8 @@ public sealed class TraceReviewExporter
                 ApprovalSummary = package.ApprovalSummary,
                 Files = files,
                 Reviews = reviewRefs,
-                Coverage = CreateCoverageSummary(TraceReviewContent.Coverage(package))
+                Coverage = CreateCoverageSummary(TraceReviewContent.Coverage(package)),
+                Chains = CreateChainSummary(TraceReviewContent.Chains(package))
             };
             var manifestPath = Path.Combine(temporary, "manifest.json");
             await File.WriteAllTextAsync(
@@ -223,6 +227,10 @@ public sealed class TraceReviewExporter
         coverage.Blocked,
         coverage.NotRun,
         coverage.Uncovered);
+
+    private static TraceReviewExportChains CreateChainSummary(IReadOnlyList<TraceChain> chains) => new(
+        chains.Count,
+        chains.Count(chain => chain.HasBreaks));
 
     private static string CreatePackageName(string baselineId, DateTimeOffset exportedAt)
     {
@@ -413,6 +421,26 @@ internal static class TraceReviewContent
             string.Join(", ", entry.TestIds)
         ])];
 
+    /// <summary>Requirement chains are recomputed from the frozen baseline, never stored.</summary>
+    internal static IReadOnlyList<TraceChain> Chains(TraceReviewPackage package) =>
+        TraceChain.BuildAll(package.Baseline.ToGraph());
+
+    internal static IReadOnlyList<IReadOnlyList<string>> ChainRows(TraceReviewPackage package) =>
+        [.. Chains(package).Select(chain => (IReadOnlyList<string>)
+        [
+            chain.RootId,
+            JoinIds(chain.DesignIds),
+            JoinIds(chain.CodeIds),
+            JoinIds(chain.TestIds),
+            string.Join("; ", chain.Breaks.Select(item => $"{item.ItemId}: {item.Code}"))
+        ])];
+
+    internal static string ChainSummary(IReadOnlyList<TraceChain> chains) =>
+        $"{chains.Count} requirement chains · {chains.Count(chain => chain.HasBreaks)} with breaks";
+
+    private static string JoinIds(IReadOnlyList<string> ids) =>
+        ids.Count == 0 ? string.Empty : string.Join(", ", ids);
+
     internal static IReadOnlyList<(string Label, string Value)> CoverageMetadata(TraceReviewPackage package)
     {
         var coverage = Coverage(package);
@@ -531,6 +559,11 @@ internal static class TraceReviewHtml
         AppendTable(html, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package));
         AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
         AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
+        AppendTable(
+            html,
+            "Trace chains",
+            ["Requirement", "Design", "Code", "Verification tests", "Breaks"],
+            TraceReviewContent.ChainRows(package));
         AppendMatrix(html, package);
         AppendReviews(html, package);
 
