@@ -85,6 +85,11 @@
                       FontSize="11"
                       Padding="9,5"
                       ToolTip.Tip="Write or remove verified_by links in the requirement's Markdown block" />
+        <ToggleButton Content="Multi-select"
+                      IsChecked="{Binding MultiSelect, Mode=TwoWay}"
+                      FontSize="11"
+                      Padding="9,5"
+                      ToolTip.Tip="Select several requirements, then link or unlink them at one test level" />
         <ToggleButton Content="Only gaps &amp; suspect"
                       IsChecked="{Binding OnlyIssues, Mode=TwoWay}"
                       FontSize="11"
@@ -102,7 +107,7 @@
                FontSize="11"
                Foreground="{DynamicResource MutedTextBrush}" />
 
-    <Grid ColumnDefinitions="*,280" ColumnSpacing="12">
+    <Grid ColumnDefinitions="*,310" ColumnSpacing="12">
       <!-- Matrix -->
       <Border Background="{DynamicResource SurfaceBrush}"
               BorderBrush="{DynamicResource BorderBrush}"
@@ -141,6 +146,11 @@
                   <Grid ColumnDefinitions="300,*,66" ColumnSpacing="4" Margin="0,5">
                     <StackPanel Margin="{Binding Indent}" Spacing="1">
                       <StackPanel Orientation="Horizontal" Spacing="6">
+                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                  IsVisible="{Binding ShowSelection}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,2,0"
+                                  ToolTip.Tip="Include this requirement in the batch action" />
                         <Border Background="{DynamicResource SurfaceAltBrush}"
                                 BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
@@ -213,6 +223,40 @@
               Padding="12">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="8">
+          <StackPanel Spacing="6" IsVisible="{Binding MultiSelect}">
+            <TextBlock Classes="eyebrow" Text="BATCH EDIT" />
+            <TextBlock Text="{Binding BatchCountText}" FontSize="11" TextWrapping="Wrap" />
+            <ComboBox ItemsSource="{Binding Columns}"
+                      SelectedItem="{Binding BatchTarget, Mode=TwoWay}"
+                      FontSize="11"
+                      HorizontalAlignment="Stretch"
+                      PlaceholderText="Pick a test level…">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceTestCoverageColumnViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding TestId}" FontSize="11" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding LevelText}"
+                               FontSize="10"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="primary"
+                      Content="Link all"
+                      IsEnabled="{Binding CanLinkBatch}"
+                      Command="{Binding LinkBatchCommand}"
+                      FontSize="11"
+                      ToolTip.Tip="Append verified_by to every selected requirement" />
+              <Button Content="Unlink all"
+                      IsEnabled="{Binding CanUnlinkBatch}"
+                      Command="{Binding UnlinkBatchCommand}"
+                      FontSize="11"
+                      ToolTip.Tip="Remove the verified_by link from every selected requirement" />
+            </StackPanel>
+            <Border Height="1" Background="{DynamicResource BorderBrush}" />
+          </StackPanel>
           <TextBlock Classes="eyebrow" Text="RELATION" />
           <StackPanel IsVisible="{Binding !HasSelection}" Spacing="4">
             <TextBlock Text="No cell selected." FontSize="11.5" />
@@ -257,24 +301,37 @@
                       ToolTip.Tip="Remove the verified_by link from the requirement's polypane block" />
             </StackPanel>
             <StackPanel Spacing="4" IsVisible="{Binding HasHistory}" Margin="0,10,0,0">
-              <TextBlock Classes="eyebrow"
-                         Text="EDIT HISTORY"
-                         ToolTip.Tip="Newest first; only the newest edit of each file can be rolled back." />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Classes="eyebrow"
+                           Text="EDIT HISTORY"
+                           VerticalAlignment="Center"
+                           ToolTip.Tip="Newest first; only the newest edit of each file can be rolled back." />
+                <Button Grid.Column="1"
+                        Content="Undo selected"
+                        FontSize="10"
+                        Padding="6,2"
+                        Command="{Binding UndoSelectedCommand}"
+                        ToolTip.Tip="Restore every ticked snapshot" />
+              </Grid>
               <ItemsControl ItemsSource="{Binding History}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:TraceLinkHistoryEntryViewModel">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,4,0,0">
-                      <StackPanel Spacing="1">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,4,0,0">
+                      <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding CanUndo}"
+                                ToolTip.Tip="Tick to include this snapshot in 'Undo selected'" />
+                      <StackPanel Grid.Column="1" Spacing="1">
                         <TextBlock Text="{Binding Summary}"
                                    FontSize="10.5"
                                    FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis" />
+                                   TextWrapping="Wrap" />
                         <TextBlock Text="{Binding Detail}"
                                    FontSize="9.5"
                                    Foreground="{DynamicResource MutedTextBrush}"
-                                   TextTrimming="CharacterEllipsis" />
+                                   TextWrapping="Wrap" />
                       </StackPanel>
-                      <Button Grid.Column="1"
+                      <Button Grid.Column="2"
                               Classes="chip"
                               Content="Undo"
                               FontSize="10"

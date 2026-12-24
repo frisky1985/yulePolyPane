@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DocumentFormat.OpenXml.Packaging;
 using PolyPane.Core.Traceability;
+using PolyPane.Core.Traceability.Relay;
 
 namespace PolyPane.App.ViewModels;
 
@@ -313,6 +314,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Coverage.EditLink = EditCoverageLinkAsync;
         Coverage.UndoEdit = UndoCoverageEditAsync;
         Coverage.UndoEditEntry = UndoCoverageEntryAsync;
+        Coverage.EditLinks = EditCoverageLinksAsync;
+        Coverage.UndoEditEntries = UndoCoverageEntriesAsync;
 
         TableKinds.Add(new TraceTableKindOption(null, "All kinds"));
         foreach (var kind in Enum.GetValues<TraceNodeKind>())
@@ -1490,6 +1493,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             using var client = GitLabApiClient.CreateDefault(config);
             var service = new GitLabSyncService(client, GitLabTokenStores.CreateForProject(root), root);
             var result = await service.SyncAsync(config, _graph.IsEmpty ? null : _graph);
+            if (result.Outcome != GitLabSyncOutcome.Failed)
+            {
+                await RelayInbox.ClearAsync(root, RelaySource.GitLab);
+            }
+
             var remote = TraceGraphBuilder.Build(result.Import.Scan);
             if (applyGraph)
             {
@@ -1552,6 +1560,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             using var client = FeishuApiClient.CreateDefault();
             var service = new FeishuSyncService(client, FeishuSecretStores.CreateForProject(root), root);
             var result = await service.SyncAsync(config, _graph.IsEmpty ? null : _graph);
+            if (result.Outcome != FeishuSyncOutcome.Failed)
+            {
+                await RelayInbox.ClearAsync(root, RelaySource.Feishu);
+            }
+
             var remote = TraceGraphBuilder.Build(result.Import.Scan);
             if (applyGraph)
             {
@@ -1770,6 +1783,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                                 $"{state.Records.Count} record(s) in the snapshot";
         }
 
+        var pendingFeishu = await RelayInbox.CountAsync(root, RelaySource.Feishu);
+        if (pendingFeishu > 0)
+        {
+            FeishuSummaryText += $" · {pendingFeishu} relay event(s)";
+        }
+
         await RefreshFeishuDocsAsync(root, config);
 
         var reportPath = FeishuReconciliationStore.GetPath(root);
@@ -1879,6 +1898,70 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Writes one verified_by edit per selected requirement, then rescans once so the
+    /// matrix reflects all of them at the same moment.
+    /// </summary>
+    private async Task EditCoverageLinksAsync(IReadOnlyList<string> rowIds, string testId, bool remove)
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var changed = 0;
+            var skipped = 0;
+            foreach (var rowId in rowIds)
+            {
+                if (!_nodesById.TryGetValue(TraceIdentity.CreateKey(rowId), out var node) ||
+                    !File.Exists(node.SourcePath))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                var result = remove
+                    ? await TraceLinkEditor.RemoveAsync(node.SourcePath, node.Node.Id, TraceRelationKind.VerifiedBy, testId)
+                    : await TraceLinkEditor.AddAsync(node.SourcePath, node.Node.Id, TraceRelationKind.VerifiedBy, testId);
+                if (!result.Changed)
+                {
+                    continue;
+                }
+
+                changed++;
+                await new TraceAuditLog(root).AppendAsync(
+                    remove ? TraceAuditActions.TraceUnlink : TraceAuditActions.TraceLink,
+                    Path.GetRelativePath(root, result.FilePath),
+                    $"{result.NodeId} {result.Relation.ToDeclarationName()} {result.Target}",
+                    DateTimeOffset.UtcNow);
+                await TraceLinkEditHistory.AppendAsync(
+                    TraceLinkEditHistory.GetPath(root),
+                    TraceLinkEditSnapshot.From(result, DateTimeOffset.UtcNow));
+            }
+
+            if (changed > 0)
+            {
+                await ScanAsync(root);
+            }
+
+            StatusText = changed == 0
+                ? "Nothing to change."
+                : $"{(remove ? "Unlinked" : "Linked")} verified_by {testId} on {changed} item(s)" +
+                  (skipped > 0 ? $"; {skipped} skipped" : string.Empty) + ".";
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or ArgumentException
+                                             or System.Text.Json.JsonException)
+        {
+            StatusText = exception.Message;
+            _reportStatus(StatusText);
+        }
+    }
+
     /// <summary>One click restores the file text captured before the newest link edit.</summary>
     private async Task UndoCoverageEditAsync()
     {
@@ -1939,6 +2022,44 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                     TraceAuditActions.TraceUndo,
                     Path.GetRelativePath(root, entry.FilePath),
                     $"{entry.NodeId} {entry.Relation} {entry.Target}",
+                    DateTimeOffset.UtcNow);
+                await ScanAsync(root);
+            }
+            else
+            {
+                await RefreshCoverageUndoAsync();
+            }
+
+            StatusText = result.Message;
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or ArgumentException
+                                             or System.Text.Json.JsonException)
+        {
+            StatusText = exception.Message;
+            _reportStatus(StatusText);
+        }
+    }
+
+    /// <summary>Restores the snapshots ticked in the history list.</summary>
+    private async Task UndoCoverageEntriesAsync(IReadOnlyList<string> entryIds)
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await TraceLinkEditHistory.UndoManyAsync(root, entryIds);
+            if (result.Restored)
+            {
+                await new TraceAuditLog(root).AppendAsync(
+                    TraceAuditActions.TraceUndo,
+                    ".",
+                    $"{entryIds.Count} snapshot(s)",
                     DateTimeOffset.UtcNow);
                 await ScanAsync(root);
             }
@@ -2099,6 +2220,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             GitLabSummaryText = $"{stale}Last sync {state.LastSyncAt.Value.ToLocalTime():yyyy-MM-dd HH:mm} · " +
                                 $"{state.Issues.Count(record => record.ItemId.Length > 0)} issue(s) · " +
                                 $"{state.MergeRequests.Count(request => request.IsMerged)} merged MR(s)";
+        }
+
+        var pendingGitLab = await RelayInbox.CountAsync(root, RelaySource.GitLab);
+        if (pendingGitLab > 0)
+        {
+            GitLabSummaryText += $" · {pendingGitLab} relay event(s)";
         }
 
         var reportPath = GitLabReconciliationStore.GetPath(root);

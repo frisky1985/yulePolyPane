@@ -36,7 +36,7 @@ public sealed class TraceTestCoverageColumnViewModel
     public required string ProcessText { get; init; }
 }
 
-public sealed class TraceTestCoverageRowViewModel
+public sealed partial class TraceTestCoverageRowViewModel : ObservableObject
 {
     public required string Id { get; init; }
     public required string Title { get; init; }
@@ -48,6 +48,17 @@ public sealed class TraceTestCoverageRowViewModel
     public required IBrush StatusForeground { get; init; }
     public required IBrush StatusBackground { get; init; }
     public required IReadOnlyList<TraceTestCoverageCellViewModel> Cells { get; init; }
+
+    /// <summary>Raised when the batch checkbox changes, so the rail can recompute.</summary>
+    public Action? SelectionChanged { get; init; }
+
+    [ObservableProperty]
+    private bool _isChecked;
+
+    [ObservableProperty]
+    private bool _showSelection;
+
+    partial void OnIsCheckedChanged(bool value) => SelectionChanged?.Invoke();
 }
 
 public sealed partial class TraceTestCoverageFocusOptionViewModel : ObservableObject
@@ -77,7 +88,7 @@ public sealed class TraceTestCoverageStageViewModel
     public required ObservableCollection<TraceTestCoverageChainCardViewModel> Items { get; init; }
 }
 
-public sealed class TraceLinkHistoryEntryViewModel
+public sealed partial class TraceLinkHistoryEntryViewModel : ObservableObject
 {
     public required string Id { get; init; }
     public required string Summary { get; init; }
@@ -85,6 +96,9 @@ public sealed class TraceLinkHistoryEntryViewModel
     public required bool CanUndo { get; init; }
     public required string UndoToolTip { get; init; }
     public required IRelayCommand UndoCommand { get; init; }
+
+    [ObservableProperty]
+    private bool _isChecked;
 }
 
 /// <summary>
@@ -113,11 +127,32 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
     /// <summary>Set by the explorer; the argument is <c>remove</c>.</summary>
     public Func<TraceTestCoverageRowViewModel, TraceRelationKind, string, bool, Task>? EditLink { get; set; }
 
+    /// <summary>Set by the explorer; batch edit of <c>verified_by</c> for several rows.</summary>
+    public Func<IReadOnlyList<string>, string, bool, Task>? EditLinks { get; set; }
+
     /// <summary>Set by the explorer; restores the newest snapshotted file text.</summary>
     public Func<Task>? UndoEdit { get; set; }
 
     /// <summary>Set by the explorer; the argument is the id of the snapshot to restore.</summary>
     public Func<string, Task>? UndoEditEntry { get; set; }
+
+    /// <summary>Set by the explorer; restores several snapshots in the given order.</summary>
+    public Func<IReadOnlyList<string>, Task>? UndoEditEntries { get; set; }
+
+    [RelayCommand]
+    private async Task UndoSelectedAsync()
+    {
+        if (UndoEditEntries is null)
+        {
+            return;
+        }
+
+        var ids = History.Where(entry => entry.IsChecked).Select(entry => entry.Id).ToList();
+        if (ids.Count > 0)
+        {
+            await UndoEditEntries(ids);
+        }
+    }
 
     public ObservableCollection<TraceLinkHistoryEntryViewModel> History { get; } = [];
 
@@ -184,6 +219,21 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _editingEnabled;
+
+    [ObservableProperty]
+    private bool _multiSelect;
+
+    [ObservableProperty]
+    private TraceTestCoverageColumnViewModel? _batchTarget;
+
+    [ObservableProperty]
+    private string _batchCountText = "No requirements selected.";
+
+    [ObservableProperty]
+    private bool _canLinkBatch;
+
+    [ObservableProperty]
+    private bool _canUnlinkBatch;
 
     [ObservableProperty]
     private bool _canLinkSelection;
@@ -373,13 +423,16 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
                     TraceTestCoverageState.Missing => MissingTint,
                     _ => MutedTint
                 },
-                Cells = cells
+                Cells = cells,
+                SelectionChanged = UpdateBatchState,
+                ShowSelection = MultiSelect
             });
         }
 
         _allRows = rows;
         ApplyFilter();
         UpdateKpis();
+        UpdateBatchState();
 
         FocusOptions.Clear();
         foreach (var node in _graph.Nodes
@@ -491,6 +544,80 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
 
     [RelayCommand]
     private Task UnlinkSelectedAsync() => ApplyEditAsync(remove: true);
+
+    partial void OnEditingEnabledChanged(bool value) => UpdateBatchState();
+
+    partial void OnMultiSelectChanged(bool value)
+    {
+        foreach (var row in _allRows)
+        {
+            row.ShowSelection = value;
+            row.IsChecked = false;
+        }
+
+        if (!value)
+        {
+            BatchTarget = null;
+        }
+
+        UpdateBatchState();
+    }
+
+    partial void OnBatchTargetChanged(TraceTestCoverageColumnViewModel? value) => UpdateBatchState();
+
+    [RelayCommand]
+    private Task LinkBatchAsync() => ApplyBatchAsync(remove: false);
+
+    [RelayCommand]
+    private Task UnlinkBatchAsync() => ApplyBatchAsync(remove: true);
+
+    private async Task ApplyBatchAsync(bool remove)
+    {
+        if (!EditingEnabled || EditLinks is null || BatchTarget is null)
+        {
+            return;
+        }
+
+        if (remove ? !CanUnlinkBatch : !CanLinkBatch)
+        {
+            return;
+        }
+
+        var target = BatchTarget.TestId;
+        var rows = _allRows
+            .Where(row => row.IsChecked && (remove
+                ? CellState(row, target) is TraceTestCoverageState.Verified or TraceTestCoverageState.Suspect
+                : CellState(row, target) is TraceTestCoverageState.Missing or TraceTestCoverageState.Retracted))
+            .Select(row => row.Id)
+            .ToList();
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        await EditLinks(rows, target, remove);
+    }
+
+    private static TraceTestCoverageState? CellState(TraceTestCoverageRowViewModel row, string testId) =>
+        row.Cells.FirstOrDefault(cell => TraceIdentity.IsSameId(cell.TestId, testId))?.State;
+
+    private void UpdateBatchState()
+    {
+        var selected = _allRows.Where(row => row.IsChecked).ToList();
+        BatchCountText = selected.Count switch
+        {
+            0 => "No requirements selected.",
+            1 => "1 requirement selected.",
+            _ => $"{selected.Count} requirements selected."
+        };
+
+        var target = BatchTarget?.TestId;
+        var scoped = EditingEnabled && target is not null && selected.Count > 0;
+        CanLinkBatch = scoped && selected.Any(row =>
+            CellState(row, target!) is TraceTestCoverageState.Missing or TraceTestCoverageState.Retracted);
+        CanUnlinkBatch = scoped && selected.Any(row =>
+            CellState(row, target!) is TraceTestCoverageState.Verified or TraceTestCoverageState.Suspect);
+    }
 
     private async Task ApplyEditAsync(bool remove)
     {

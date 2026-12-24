@@ -117,6 +117,43 @@ public static class TraceLinkEditHistory
         return entries.Count > 0;
     }
 
+    /// <summary>
+    /// Restores several snapshots in the given order (newest first). Each one follows the
+    /// same rules as <see cref="UndoAsync"/>, so a stale snapshot is skipped and reported
+    /// instead of overwriting text.
+    /// </summary>
+    public static async Task<TraceLinkUndoResult> UndoManyAsync(
+        string projectRoot,
+        IReadOnlyList<string> entryIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entryIds);
+        if (entryIds.Count == 0)
+        {
+            return new TraceLinkUndoResult(false, "No snapshots were selected.", null);
+        }
+
+        var restored = 0;
+        var problems = new List<string>();
+        foreach (var id in entryIds)
+        {
+            var result = await UndoAsync(projectRoot, id, cancellationToken).ConfigureAwait(false);
+            if (result.Restored)
+            {
+                restored++;
+            }
+            else if (problems.Count < 3)
+            {
+                problems.Add(result.Message);
+            }
+        }
+
+        var message = restored == 0
+            ? string.Join(" ", problems)
+            : $"Rolled back {restored} edit(s)." + (problems.Count == 0 ? string.Empty : " " + string.Join(" ", problems));
+        return new TraceLinkUndoResult(restored > 0, message, null);
+    }
+
     /// <summary>Snapshots newest first, which is the order the history list shows.</summary>
     public static async Task<IReadOnlyList<TraceLinkEditSnapshot>> ListAsync(
         string projectRoot,
