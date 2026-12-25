@@ -181,6 +181,79 @@ public static class TraceProcessValues
         All.First(value => string.Equals(value, process, StringComparison.OrdinalIgnoreCase));
 }
 
+/// <summary>
+/// Declaration names for work product kinds. Enum names are accepted in any case and
+/// with spaces, underscores or hyphens; a few unambiguous aliases and the process
+/// shorthand (SYS.2, SWE.4, …) map to the same kinds so short declarations stay readable.
+/// </summary>
+public static class TraceNodeKindLabels
+{
+    private static readonly Dictionary<string, TraceNodeKind> Aliases = new(StringComparer.Ordinal)
+    {
+        ["stakeholder"] = TraceNodeKind.StakeholderRequirement,
+        ["code"] = TraceNodeKind.CodeUnit,
+        ["sourcecode"] = TraceNodeKind.CodeUnit,
+        ["unittest"] = TraceNodeKind.UnitTest,
+        ["sys1"] = TraceNodeKind.StakeholderRequirement,
+        ["sys2"] = TraceNodeKind.SystemRequirement,
+        ["sys3"] = TraceNodeKind.SystemArchitecture,
+        ["sys4"] = TraceNodeKind.SystemIntegrationTest,
+        ["sys5"] = TraceNodeKind.SystemQualificationTest,
+        ["swe1"] = TraceNodeKind.SoftwareRequirement,
+        ["swe2"] = TraceNodeKind.SoftwareArchitecture,
+        ["swe3"] = TraceNodeKind.SoftwareDetailedDesign,
+        ["swe4"] = TraceNodeKind.UnitTest,
+        ["swe5"] = TraceNodeKind.SoftwareIntegrationTest,
+        ["swe6"] = TraceNodeKind.SoftwareQualificationTest
+    };
+
+    /// <summary>Lower-case letters and digits only, so 'System Requirement' and 'system_requirement' agree.</summary>
+    public static string Normalize(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var builder = new System.Text.StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                builder.Append(char.ToLowerInvariant(character));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    public static bool TryParse(string? value, out TraceNodeKind kind)
+    {
+        kind = default;
+        var normalized = Normalize(value);
+        if (normalized.Length == 0)
+        {
+            return false;
+        }
+
+        if (Aliases.TryGetValue(normalized, out kind))
+        {
+            return true;
+        }
+
+        foreach (var candidate in Enum.GetValues<TraceNodeKind>())
+        {
+            if (Normalize(candidate.ToString()) == normalized)
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
 public static class TraceRelationLabels
 {
     public static string ToDeclarationName(this TraceRelationKind kind) => kind switch

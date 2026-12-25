@@ -348,40 +348,16 @@ public sealed partial class MarkdownTraceScanner
 
             var attributes = ReadAttributes(rootElement, id, source, diagnostics);
 
-            var links = new List<TraceLinkDeclaration>();            if (rootElement.TryGetProperty("links", out var linksElement) &&
+            var links = new List<TraceLinkDeclaration>();
+            if (rootElement.TryGetProperty("links", out var linksElement) &&
                 linksElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var linkElement in linksElement.EnumerateArray())
                 {
-                    var typeText = ReadString(linkElement, "type");
-                    var target = ReadString(linkElement, "target");
-                    if (!TraceRelationLabels.TryParseDeclaration(typeText, out var relationKind))
+                    if (TryReadLink(linkElement, id, source, diagnostics, out var link))
                     {
-                        diagnostics.Add(new TraceDiagnostic
-                        {
-                            Code = TraceDiagnosticCode.UnknownRelationKind,
-                            Severity = TraceDiagnosticSeverity.Error,
-                            NodeId = TraceIdentity.Normalize(id),
-                            Source = source,
-                            Message = $"Node '{id}' declares the unknown relation type '{typeText}'."
-                        });
-                        continue;
+                        links.Add(link);
                     }
-
-                    if (!TraceIdentity.IsValid(target))
-                    {
-                        diagnostics.Add(new TraceDiagnostic
-                        {
-                            Code = TraceDiagnosticCode.MissingLinkTarget,
-                            Severity = TraceDiagnosticSeverity.Error,
-                            NodeId = TraceIdentity.Normalize(id),
-                            Source = source,
-                            Message = $"Node '{id}' declares a '{typeText}' link without a target."
-                        });
-                        continue;
-                    }
-
-                    links.Add(new TraceLinkDeclaration(relationKind, TraceIdentity.Normalize(target)));
                 }
             }
 
@@ -434,24 +410,134 @@ public sealed partial class MarkdownTraceScanner
         return headings;
     }
 
-    private static bool TryParseNodeKind(string? value, out TraceNodeKind kind)
+    private static bool TryParseNodeKind(string? value, out TraceNodeKind kind) =>
+        TraceNodeKindLabels.TryParse(value, out kind);
+
+    /// <summary>
+    /// Reads a link written either as an object (<c>{"type","target"}</c>) or as a
+    /// shorthand string: <c>"TARGET relation"</c>, <c>"relation TARGET"</c> or
+    /// <c>"FROM -> relation -> TARGET"</c>.
+    /// </summary>
+    private static bool TryReadLink(
+        JsonElement element,
+        string id,
+        TraceSourceLocation source,
+        List<TraceDiagnostic> diagnostics,
+        out TraceLinkDeclaration link)
+    {
+        link = null!;
+        TraceRelationKind relationKind;
+        string? typeText;
+        string? target;
+
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                var text = element.GetString()?.Trim() ?? string.Empty;
+                if (!TryParseShorthandLink(text, out relationKind, out var shorthandTarget))
+                {
+                    diagnostics.Add(new TraceDiagnostic
+                    {
+                        Code = TraceDiagnosticCode.UnknownRelationKind,
+                        Severity = TraceDiagnosticSeverity.Error,
+                        NodeId = TraceIdentity.Normalize(id),
+                        Source = source,
+                        Message = $"Node '{id}' declares the link '{text}', which names no known relation; " +
+                                  "write 'TARGET relation', 'relation TARGET' or 'FROM -> relation -> TARGET'."
+                    });
+                    return false;
+                }
+
+                typeText = relationKind.ToDeclarationName();
+                target = shorthandTarget;
+                break;
+
+            case JsonValueKind.Object:
+                typeText = ReadString(element, "type");
+                target = ReadString(element, "target");
+                if (!TraceRelationLabels.TryParseDeclaration(typeText, out relationKind))
+                {
+                    diagnostics.Add(new TraceDiagnostic
+                    {
+                        Code = TraceDiagnosticCode.UnknownRelationKind,
+                        Severity = TraceDiagnosticSeverity.Error,
+                        NodeId = TraceIdentity.Normalize(id),
+                        Source = source,
+                        Message = $"Node '{id}' declares the unknown relation type '{typeText}'."
+                    });
+                    return false;
+                }
+
+                break;
+
+            default:
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.MissingLinkTarget,
+                    Severity = TraceDiagnosticSeverity.Error,
+                    NodeId = TraceIdentity.Normalize(id),
+                    Source = source,
+                    Message = $"Node '{id}' declares a link that is neither an object nor a string."
+                });
+                return false;
+        }
+
+        if (!TraceIdentity.IsValid(target))
+        {
+            diagnostics.Add(new TraceDiagnostic
+            {
+                Code = TraceDiagnosticCode.MissingLinkTarget,
+                Severity = TraceDiagnosticSeverity.Error,
+                NodeId = TraceIdentity.Normalize(id),
+                Source = source,
+                Message = $"Node '{id}' declares a '{typeText}' link without a target."
+            });
+            return false;
+        }
+
+        link = new TraceLinkDeclaration(relationKind, TraceIdentity.Normalize(target));
+        return true;
+    }
+
+    /// <summary>Splits a shorthand link and keeps the last identifier as the target.</summary>
+    private static bool TryParseShorthandLink(
+        string text,
+        out TraceRelationKind kind,
+        out string target)
     {
         kind = default;
-        if (string.IsNullOrWhiteSpace(value))
+        target = string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
         {
             return false;
         }
 
-        foreach (var candidate in Enum.GetValues<TraceNodeKind>())
+        var tokens = text
+            .Replace("->", " ", StringComparison.Ordinal)
+            .Replace("=>", " ", StringComparison.Ordinal)
+            .Replace(":", " ", StringComparison.Ordinal)
+            .Split([' ', '\t', ',', ';'], StringSplitOptions.RemoveEmptyEntries);
+        TraceRelationKind? parsed = null;
+        var identifiers = new List<string>(tokens.Length);
+        foreach (var token in tokens)
         {
-            if (string.Equals(candidate.ToString(), value.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (parsed is null && TraceRelationLabels.TryParseDeclaration(token, out var candidate))
             {
-                kind = candidate;
-                return true;
+                parsed = candidate;
+                continue;
             }
+
+            identifiers.Add(token.Trim('`', '"', '\''));
         }
 
-        return false;
+        if (parsed is not { } relation || identifiers.Count == 0)
+        {
+            return false;
+        }
+
+        kind = relation;
+        target = identifiers[^1];
+        return true;
     }
 
     private static List<TraceAttribute> ReadAttributes(

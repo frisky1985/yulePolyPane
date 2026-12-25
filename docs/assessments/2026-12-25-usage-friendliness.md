@@ -55,3 +55,4 @@
 | 版本 | 内容 | 设计稿 |
 | --- | --- | --- |
 | v2.11.0 | 改进项 2：导出 `Coverage scope` / `Trace gaps` / `Link evidence` 三页，JSON/HTML/DOCX/PDF 同源；元数据增加覆盖范围、复算说明与工具版本 | `docs/staging/specs/2026-12-25-audit-evidence-export.md` |
+| v2.12.0 | 改进项 1：`links` 接受字符串三种语序，`kind` 接受归一化枚举名、过程简写与无歧义别名；对象写法不变 | `docs/staging/specs/2026-12-25-declaration-shorthand.md` |
