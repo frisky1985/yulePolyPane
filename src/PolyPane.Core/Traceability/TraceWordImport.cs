@@ -18,7 +18,11 @@ public enum TraceImportChecklistCode
     SkippedImage,
     SkippedEmptyParagraph,
     SkippedEmptyRow,
-    UnsupportedTable
+    UnsupportedTable,
+    FlattenedMergedCells,
+    SkippedMetadataRow,
+    UnknownLinkTarget,
+    UnmappedLinkRelation
 }
 
 /// <summary>One review note produced by an import. The list is shown before anything is written.</summary>
@@ -462,10 +466,17 @@ public static class TraceWordImporter
     }
 }
 
+/// <summary>A relation discovered during an import, rendered inside the fenced declaration.</summary>
+internal sealed record TraceImportLink(TraceRelationKind Kind, string Target);
+
 /// <summary>Renders the fenced declaration shared by every import source.</summary>
 internal static class TraceImportDeclaration
 {
-    public static string Render(TraceImportItem item, string? owner = null, string? status = null)
+    public static string Render(
+        TraceImportItem item,
+        string? owner = null,
+        string? status = null,
+        IReadOnlyList<TraceImportLink>? links = null)
     {
         var processes = TraceProcessRules.DefaultProcessFor(item.Kind) is { } process
             ? new[] { process }
@@ -485,7 +496,13 @@ internal static class TraceImportDeclaration
             ["kind"] = item.Kind.ToString(),
             ["processes"] = processes,
             ["attributes"] = attributes,
-            ["links"] = Array.Empty<object>()
+            ["links"] = links is null or { Count: 0 }
+                ? Array.Empty<object>()
+                : links.Select(link => new Dictionary<string, object?>
+                {
+                    ["type"] = link.Kind.ToDeclarationName(),
+                    ["target"] = link.Target
+                }).ToArray()
         };
         if (item.Title.Length > 0)
         {

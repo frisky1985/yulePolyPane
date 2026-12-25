@@ -250,6 +250,12 @@
                        FontSize="10"
                        Foreground="{DynamicResource MutedTextBrush}"
                        TextWrapping="Wrap" />
+            <CheckBox Content="Infer links from downstream / test-case columns"
+                      FontSize="10"
+                      MinHeight="16"
+                      IsVisible="{Binding IsExcelImport}"
+                      IsChecked="{Binding InferImportLinks, Mode=TwoWay}"
+                      ToolTip.Tip="Turn the 下游元素 and 测试用例 columns into refines / allocated_to / implements / verified_by links" />
             <Grid ColumnDefinitions="Auto,*" Margin="0,2,0,0">
               <TextBlock Classes="eyebrow" Text="TARGET MARKDOWN" VerticalAlignment="Center" Margin="0,0,8,0" />
               <TextBox Grid.Column="1"

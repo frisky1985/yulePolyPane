@@ -34,6 +34,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private TraceNodeViewModel? _selectedNode;
     private TraceImportResult? _importResult;
     private string _importRoot = string.Empty;
+    private string _importSourcePath = string.Empty;
     private IReadOnlyList<TraceChainRowViewModel> _chainRowsAll = [];
 
     [ObservableProperty]
@@ -999,6 +1000,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             return;
         }
 
+        _importSourcePath = picked;
+        LoadImport(picked, root);
+    }
+
+    private void LoadImport(string picked, string root)
+    {
         try
         {
             var extension = Path.GetExtension(picked);
@@ -1006,12 +1013,16 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             if (string.Equals(extension, ".docx", StringComparison.OrdinalIgnoreCase))
             {
                 ImportTitle = "IMPORT WORD";
+                IsExcelImport = false;
                 result = TraceWordImporter.ConvertFile(picked);
             }
             else if (string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase))
             {
                 ImportTitle = "IMPORT EXCEL";
-                result = TraceExcelImporter.ConvertFile(picked);
+                IsExcelImport = true;
+                result = TraceExcelImporter.ConvertFile(
+                    picked,
+                    new TraceExcelImportOptions { InferLinks = InferImportLinks });
             }
             else
             {
@@ -1055,10 +1066,20 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    partial void OnInferImportLinksChanged(bool value)
+    {
+        if (IsImporting && IsExcelImport && _importSourcePath.Length > 0)
+        {
+            LoadImport(_importSourcePath, _importRoot.Length > 0 ? _importRoot : _scannedRoot);
+        }
+    }
+
     [RelayCommand]
     private void CancelImport()
     {
         IsImporting = false;
+        IsExcelImport = false;
+        _importSourcePath = string.Empty;
         _importResult = null;
         _importRoot = string.Empty;
         ImportItems.Clear();
@@ -1329,6 +1350,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasImportChecklist;
+
+    [ObservableProperty]
+    private bool _isExcelImport;
+
+    [ObservableProperty]
+    private bool _inferImportLinks = true;
 
     public bool IsAuthoring => AuthoringMode.Length > 0;
 

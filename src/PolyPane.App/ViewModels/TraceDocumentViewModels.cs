@@ -94,6 +94,10 @@ public sealed class TraceImportChecklistEntryViewModel
             TraceImportChecklistCode.SkippedEmptyParagraph => "EMPTY",
             TraceImportChecklistCode.SkippedEmptyRow => "EMPTY ROW",
             TraceImportChecklistCode.UnsupportedTable => "TABLE",
+            TraceImportChecklistCode.FlattenedMergedCells => "MERGED",
+            TraceImportChecklistCode.SkippedMetadataRow => "METADATA",
+            TraceImportChecklistCode.UnknownLinkTarget => "LINK TARGET",
+            TraceImportChecklistCode.UnmappedLinkRelation => "LINK RULE",
             _ => "NOTE"
         };
         Message = entry.Message;

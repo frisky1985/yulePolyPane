@@ -87,22 +87,156 @@ public sealed class TraceExcelImportTests
     }
 
     [Fact]
-    public void Merged_cells_skip_the_sheet()
+    public void Merged_title_rows_are_flattened_and_the_real_header_is_detected()
     {
         using var temp = new TempDirectory();
         var path = ExcelWorkbookBuilder.CreateMerged(
             Path.Combine(temp.Root, "merged.xlsx"),
-            "A1:B1",
+            "A1:C1",
             ("Data", [
-                ["id", "title"],
-                ["SYSR-300", "Merged header"]
+                ["Window anti-pinch traceability", "", ""],
+                [],
+                ["id", "title", "owner"],
+                ["SYSR-300", "Merged header", "alice"]
             ]));
 
         var result = TraceExcelImporter.ConvertFile(path);
 
-        Assert.Empty(result.Items);
-        Assert.DoesNotContain("## Data", result.Markdown, StringComparison.Ordinal);
-        Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.UnsupportedTable);
+        var item = Assert.Single(result.Items);
+        Assert.Equal("SYSR-300", item.Id);
+        Assert.Contains("## Data", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("| id | title | owner |", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Window anti-pinch traceability", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.FlattenedMergedCells);
+        Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.SkippedMetadataRow);
+    }
+
+    [Fact]
+    public void Rows_above_the_header_become_metadata_notes()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "tracking.xlsx"),
+            ("Tracking", [
+                ["Project", "PolyPane"],
+                ["Version", "1.0"],
+                [],
+                ["id", "title"],
+                ["SYSR-500", "Anti pinch"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal("SYSR-500", item.Id);
+        Assert.Contains("| id | title |", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("| Project |", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.SkippedMetadataRow
+                                                   && entry.Message.Contains("above the header", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Downstream_and_test_columns_become_links()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "links.xlsx"),
+            ("系统需求清单", [
+                ["id", "title", "下游元素", "测试用例"],
+                ["SYS2-001", "Anti pinch force", "SYS3-001", "SYS5-001"]
+            ]),
+            ("系统架构元素清单", [
+                ["id", "title"],
+                ["SYS3-001", "Anti pinch architecture"]
+            ]),
+            ("系统合格性验证清单", [
+                ["id", "title"],
+                ["SYS5-001", "Anti pinch qualification"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path);
+
+        Assert.Equal(3, result.ItemCount);
+        Assert.Equal(TraceNodeKind.SystemArchitecture, result.Items[1].Kind);
+        Assert.Equal(TraceNodeKind.SystemQualificationTest, result.Items[2].Kind);
+        Assert.Empty(result.Checklist);
+
+        temp.WriteFile("imports/links.md", result.Markdown);
+        var graph = TraceGraphBuilder.Build(await new MarkdownTraceScanner().ScanAsync(temp.Root));
+        Assert.Equal(2, graph.Relations.Count);
+        Assert.Contains(graph.Relations, relation =>
+            relation.From == "SYS2-001" &&
+            relation.To == "SYS3-001" &&
+            relation.Kind == TraceRelationKind.AllocatedTo);
+        Assert.Contains(graph.Relations, relation =>
+            relation.From == "SYS2-001" &&
+            relation.To == "SYS5-001" &&
+            relation.Kind == TraceRelationKind.VerifiedBy);
+    }
+
+    [Fact]
+    public async Task Identifier_lists_accept_separators_brackets_and_titles()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "separators.xlsx"),
+            ("系统需求清单", [
+                ["id", "title", "下游元素"],
+                ["SYS2-010", "Anti pinch", "[[SYS3-001]]; SYS3-002，SYS3-003、SYS3-004\nSYS3-005 防夹架构"]
+            ]),
+            ("系统架构元素清单", [
+                ["id", "title"],
+                ["SYS3-001", "A"],
+                ["SYS3-002", "B"],
+                ["SYS3-003", "C"],
+                ["SYS3-004", "D"],
+                ["SYS3-005", "E"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path);
+
+        Assert.Empty(result.Checklist);
+        temp.WriteFile("imports/separators.md", result.Markdown);
+        var graph = TraceGraphBuilder.Build(await new MarkdownTraceScanner().ScanAsync(temp.Root));
+        var relations = graph.Relations.Where(relation => relation.Kind == TraceRelationKind.AllocatedTo).ToList();
+        Assert.Equal(5, relations.Count);
+        Assert.Contains(relations, relation => relation.To == "SYS3-005");
+    }
+
+    [Fact]
+    public void Unknown_link_targets_are_reported_and_skipped()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "unknown-link.xlsx"),
+            ("系统需求清单", [
+                ["id", "下游元素"],
+                ["SYS2-020", "SYS3-999"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path);
+
+        Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.UnknownLinkTarget
+                                                   && entry.Message.Contains("SYS3-999", StringComparison.Ordinal));
+        Assert.DoesNotContain("\"type\"", result.Markdown, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Link_inference_can_be_disabled()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "nodes-only.xlsx"),
+            ("系统需求清单", [
+                ["id", "下游元素"],
+                ["SYS2-030", "SYS3-001"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path, new TraceExcelImportOptions { InferLinks = false });
+
+        Assert.Single(result.Items);
+        Assert.DoesNotContain("\"type\"", result.Markdown, StringComparison.Ordinal);
+        Assert.Empty(result.Checklist);
     }
 
     [Fact]

@@ -223,6 +223,11 @@ internal static class ExcelWorkbookBuilder
                 var row = new S.Row { RowIndex = (uint)(rowIndex + 1) };
                 for (var column = 0; column < rows[rowIndex].Length; column++)
                 {
+                    if (rows[rowIndex][column].Length == 0)
+                    {
+                        continue;
+                    }
+
                     row.Append(new S.Cell
                     {
                         CellReference = $"{ColumnName(column)}{rowIndex + 1}",
