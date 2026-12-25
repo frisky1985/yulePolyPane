@@ -19,12 +19,52 @@ public sealed class AssuranceTests
         Assert.Equal(
             TraceProcessValues.All.OrderBy(process => process, StringComparer.Ordinal),
             processes);
-        Assert.Equal(12, TraceProcessRules.All.Count);
+        Assert.Equal(16, TraceProcessRules.All.Count);
 
         foreach (var rule in TraceProcessRules.All)
         {
             Assert.Equal(rule.Process, TraceProcessRules.DefaultProcessFor(rule.Kind));
             Assert.Same(rule, TraceProcessRules.Find(rule.Process, rule.Kind));
+        }
+    }
+
+    [Fact]
+    public async Task Hardware_chain_is_assessed_against_HWE_rules()
+    {
+        using var temp = new TempDirectory();
+        temp.WriteFile("hardware.md", """
+            ```polypane
+            {"id":"STKH-001","kind":"StakeholderRequirement","processes":["SYS.1"],"links":["HWER-001 refines"]}
+            ```
+
+            ```polypane
+            {"id":"SYSR-001","kind":"SystemRequirement","processes":["SYS.2"],"links":["HWER-001 allocated_to"]}
+            ```
+
+            ```polypane
+            {"id":"HWER-001","kind":"HardwareRequirement","processes":["HWE.1"],"links":["HWEA-001 implements","HWEA-001 allocated_to","HWEQ-001 verified_by"]}
+            ```
+
+            ```polypane
+            {"id":"HWEA-001","kind":"HardwareArchitecture","processes":["HWE.2"],"links":["HWED-001 implements","HWEQ-001 verified_by"]}
+            ```
+
+            ```polypane
+            {"id":"HWED-001","kind":"HardwareDetailedDesign","processes":["HWE.3"],"links":[]}
+            ```
+
+            ```polypane
+            {"id":"HWEQ-001","kind":"HardwareQualificationTest","processes":["HWE.4"],"attributes":{"verification":"test","result":"pass"},"links":[]}
+            ```
+            """);
+
+        var graph = await ScanAsync(temp);
+        var report = TraceAssurance.Assess(graph);
+
+        foreach (var process in new[] { "HWE.1", "HWE.2", "HWE.3", "HWE.4" })
+        {
+            var summary = Assert.Single(report.Processes, item => item.Process == process);
+            Assert.Equal(TraceAssessmentStatus.Ready, summary.Status);
         }
     }
 
@@ -38,7 +78,9 @@ public sealed class AssuranceTests
         var report = TraceAssurance.Assess(graph);
 
         Assert.Equal(TraceAssessmentStatus.Ready, report.Status);
-        Assert.All(report.Processes, process => Assert.Equal(TraceAssessmentStatus.Ready, process.Status));
+        Assert.All(
+            report.Processes.Where(process => process.NodeCount > 0),
+            process => Assert.Equal(TraceAssessmentStatus.Ready, process.Status));
         Assert.Equal(0, report.GapCount);
         Assert.Equal(0, report.ErrorCount);
 

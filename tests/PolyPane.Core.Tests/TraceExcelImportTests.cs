@@ -64,6 +64,46 @@ public sealed class TraceExcelImportTests
     }
 
     [Fact]
+    public void Hardware_sheet_names_map_to_hardware_kinds()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "hardware.xlsx"),
+            ("硬件需求清单", [
+                ["需求标识 ID", "标题 Title"],
+                ["HWR-001", "电源管理"]
+            ]),
+            ("硬件架构元素清单", [
+                ["架构元素标识 ID", "标题 Title"],
+                ["HWA-001", "电源模块"]
+            ]),
+            ("硬件详细设计清单", [
+                ["设计标识 ID", "标题 Title"],
+                ["HWD-001", "稳压电路"]
+            ]),
+            ("硬件验证清单", [
+                ["验证标识 ID", "标题 Title"],
+                ["HWQ-001", "电源验证"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path);
+
+        Assert.Equal(4, result.Items.Count);
+        Assert.Equal(
+            TraceNodeKind.HardwareRequirement,
+            Assert.Single(result.Items, item => item.Id == "HWR-001").Kind);
+        Assert.Equal(
+            TraceNodeKind.HardwareArchitecture,
+            Assert.Single(result.Items, item => item.Id == "HWA-001").Kind);
+        Assert.Equal(
+            TraceNodeKind.HardwareDetailedDesign,
+            Assert.Single(result.Items, item => item.Id == "HWD-001").Kind);
+        Assert.Equal(
+            TraceNodeKind.HardwareQualificationTest,
+            Assert.Single(result.Items, item => item.Id == "HWQ-001").Kind);
+    }
+
+    [Fact]
     public void Checklist_reports_missing_duplicate_unknown_kind_and_status()
     {
         using var temp = new TempDirectory();

@@ -36,7 +36,11 @@ internal static class TraceExcelLayout
         ["swe3"] = TraceNodeKind.SoftwareDetailedDesign,
         ["swe4"] = TraceNodeKind.UnitTest,
         ["swe5"] = TraceNodeKind.SoftwareIntegrationTest,
-        ["swe6"] = TraceNodeKind.SoftwareQualificationTest
+        ["swe6"] = TraceNodeKind.SoftwareQualificationTest,
+        ["hwe1"] = TraceNodeKind.HardwareRequirement,
+        ["hwe2"] = TraceNodeKind.HardwareArchitecture,
+        ["hwe3"] = TraceNodeKind.HardwareDetailedDesign,
+        ["hwe4"] = TraceNodeKind.HardwareQualificationTest
     };
 
     /// <summary>
@@ -58,6 +62,12 @@ internal static class TraceExcelLayout
         ("软件需求", TraceNodeKind.SoftwareRequirement),
         ("软件架构", TraceNodeKind.SoftwareArchitecture),
         ("软件详设", TraceNodeKind.SoftwareDetailedDesign),
+        ("硬件需求", TraceNodeKind.HardwareRequirement),
+        ("硬件架构", TraceNodeKind.HardwareArchitecture),
+        ("硬件详设", TraceNodeKind.HardwareDetailedDesign),
+        ("硬件详细设计", TraceNodeKind.HardwareDetailedDesign),
+        ("硬件验证", TraceNodeKind.HardwareQualificationTest),
+        ("硬件合格性", TraceNodeKind.HardwareQualificationTest),
         ("详细设计", TraceNodeKind.SoftwareDetailedDesign),
         ("代码单元", TraceNodeKind.CodeUnit),
         ("软件单元", TraceNodeKind.UnitTest),
@@ -73,6 +83,7 @@ internal static class TraceExcelLayout
             [(TraceNodeKind.StakeholderRequirement, TraceNodeKind.SystemRequirement)] = TraceRelationKind.Refines,
             [(TraceNodeKind.SystemRequirement, TraceNodeKind.SystemArchitecture)] = TraceRelationKind.AllocatedTo,
             [(TraceNodeKind.SystemRequirement, TraceNodeKind.SoftwareArchitecture)] = TraceRelationKind.AllocatedTo,
+            [(TraceNodeKind.SystemRequirement, TraceNodeKind.HardwareArchitecture)] = TraceRelationKind.AllocatedTo,
             [(TraceNodeKind.SystemArchitecture, TraceNodeKind.SystemArchitecture)] = TraceRelationKind.AllocatedTo,
             [(TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture)] = TraceRelationKind.AllocatedTo,
             [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.SystemRequirement)] = TraceRelationKind.AllocatedTo,
@@ -82,7 +93,11 @@ internal static class TraceExcelLayout
             [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements,
             [(TraceNodeKind.SoftwareArchitecture, TraceNodeKind.SoftwareDetailedDesign)] = TraceRelationKind.Implements,
             [(TraceNodeKind.SoftwareArchitecture, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements,
-            [(TraceNodeKind.SoftwareDetailedDesign, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements
+            [(TraceNodeKind.SoftwareDetailedDesign, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements,
+            [(TraceNodeKind.HardwareRequirement, TraceNodeKind.SystemRequirement)] = TraceRelationKind.AllocatedTo,
+            [(TraceNodeKind.HardwareRequirement, TraceNodeKind.HardwareArchitecture)] = TraceRelationKind.Implements,
+            [(TraceNodeKind.HardwareRequirement, TraceNodeKind.HardwareDetailedDesign)] = TraceRelationKind.Implements,
+            [(TraceNodeKind.HardwareArchitecture, TraceNodeKind.HardwareDetailedDesign)] = TraceRelationKind.Implements
         };
 
     private static readonly char[] ReferenceSeparators = [';', ',', '，', '、', '/', '\n', '\r'];
@@ -187,7 +202,8 @@ internal static class TraceExcelLayout
         TraceNodeKind.SystemQualificationTest or
         TraceNodeKind.UnitTest or
         TraceNodeKind.SoftwareIntegrationTest or
-        TraceNodeKind.SoftwareQualificationTest;
+        TraceNodeKind.SoftwareQualificationTest or
+        TraceNodeKind.HardwareQualificationTest;
 
     /// <summary>The relation PolyPane expects between two kinds, or <c>null</c> when there is no rule.</summary>
     public static TraceRelationKind? RelationFor(TraceNodeKind source, TraceNodeKind target)

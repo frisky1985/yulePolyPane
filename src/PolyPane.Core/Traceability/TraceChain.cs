@@ -60,7 +60,9 @@ public sealed record TraceChain
     [
         TraceNodeKind.SystemArchitecture,
         TraceNodeKind.SoftwareArchitecture,
-        TraceNodeKind.SoftwareDetailedDesign
+        TraceNodeKind.SoftwareDetailedDesign,
+        TraceNodeKind.HardwareArchitecture,
+        TraceNodeKind.HardwareDetailedDesign
     ];
 
     private static readonly HashSet<TraceNodeKind> TestKinds =
@@ -69,7 +71,8 @@ public sealed record TraceChain
         TraceNodeKind.SoftwareIntegrationTest,
         TraceNodeKind.SoftwareQualificationTest,
         TraceNodeKind.SystemIntegrationTest,
-        TraceNodeKind.SystemQualificationTest
+        TraceNodeKind.SystemQualificationTest,
+        TraceNodeKind.HardwareQualificationTest
     ];
 
     private const int MaxDepth = 8;

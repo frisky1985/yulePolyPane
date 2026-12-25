@@ -47,13 +47,15 @@ internal static class TraceReviewEvidence
     /// <summary>One sentence naming what the gap rules do and do not cover.</summary>
     public static string ScopeStatement()
     {
-        var covered = AuditScope.Count(item => TraceProcessValues.IsKnown(item.Process));
+        var covered = AuditScope.Where(item => TraceProcessValues.IsKnown(item.Process))
+            .Select(item => item.Process)
+            .ToList();
         var uncovered = AuditScope.Where(item => !TraceProcessValues.IsKnown(item.Process))
             .Select(item => item.Process)
             .ToList();
-        return $"Gap rules cover {covered} of {AuditScope.Count} processes " +
-               $"(SYS.1-5, SWE.1-6). Not covered: {string.Join(", ", uncovered)}; " +
-               "items from those areas are listed as tables only.";
+        return $"Gap rules cover {covered.Count} of {AuditScope.Count} processes " +
+               $"({string.Join(", ", covered)}). Not covered: {string.Join(", ", uncovered)}; " +
+               "those are process-level processes without item trace rules, and their items are listed as tables only.";
     }
 
     public static string ToolVersion

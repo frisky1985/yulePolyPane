@@ -32,6 +32,7 @@
 - [x] M2 扩展: 导入补丁——`TraceImportPatcher` 把差异转成可确认变更：新条目追加到目标 Markdown，已有声明就地改写 `title`/`kind`/`links`（保留 `processes`、`attributes` 与其余键，原子写、中文不转义），缺失项不删、块缺失即 `Skip`；界面 `Apply changes` + `trace.import.apply` 审计，应用后重扫且幂等（v2.14.0，见 `docs/staging/specs/2026-12-25-import-patch-apply.md`）。
 - [x] M2 扩展: 属性列导入——`TraceImportItem` 携带 `Owner`/`Status`，`ResolveStatus` 把“接受/开发/待评审/作废”等模板词归一为 `approved`/`draft`/`in_review`/`obsolete`（不认识的仍报 `UnknownStatus`）；差异比较属性变化，补丁改写 `attributes.owner/status` 并保留其余属性（v2.15.0，见 `docs/staging/specs/2026-12-25-attribute-columns.md`）。
 - [x] M2 扩展: 验证方法与结果列——`Verification`/`Result` 角色（`验证方法`/`验证结果`、`verification`/`result`），模板词归一为 `analysis`/`inspection`/`test`/`demonstration` 与 `pass`/`fail`/`blocked`/`not_run`，进入条目模型、差异、补丁与模板回填（v2.16.0，见 `docs/staging/specs/2026-12-25-verification-result-columns.md`）。
+- [x] M2 扩展: HWE 追溯规则——新增 `HardwareRequirement/Architecture/DetailedDesign/QualificationTest` 与 `HWE.1-4` 过程，补齐 4 条规则（含 SYS.2/SYS.3 → HWE.2 分配）、Excel 硬件页名提示、导入关系推断、测试/设计类清单与链路图层；整备度总状态只统计有条目的过程，`Scope` 声明改为动态生成“15 of 21”（v2.17.0，见 `docs/staging/specs/2026-12-25-hardware-trace-rules.md`）。
 - [x] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。（M4.1 快照服务、M4.2 角色与四眼审批、M4.3 组织模板与跨项目审计已完成，v2.8.0 收口）
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。

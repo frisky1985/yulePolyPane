@@ -93,6 +93,7 @@ public sealed class TraceShorthandTests
     [InlineData("code", TraceNodeKind.CodeUnit)]
     [InlineData("unit test", TraceNodeKind.UnitTest)]
     [InlineData("stakeholder", TraceNodeKind.StakeholderRequirement)]
+    [InlineData("hwe2", TraceNodeKind.HardwareArchitecture)]
     [InlineData("SWE-4", TraceNodeKind.UnitTest)]
     [InlineData("software_detailed_design", TraceNodeKind.SoftwareDetailedDesign)]
     [InlineData("SoftwareIntegrationTest", TraceNodeKind.SoftwareIntegrationTest)]
@@ -105,7 +106,7 @@ public sealed class TraceShorthandTests
     [Theory]
     [InlineData("requirement")]
     [InlineData("design")]
-    [InlineData("HWE.1")]
+    [InlineData("SUP.1")]
     [InlineData("")]
     public void Ambiguous_or_foreign_kind_names_are_rejected(string text) =>
         Assert.False(TraceNodeKindLabels.TryParse(text, out _));

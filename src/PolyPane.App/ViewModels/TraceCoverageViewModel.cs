@@ -764,11 +764,11 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
 
         var stages = new (string Name, TraceNodeKind[] Kinds)[]
         {
-            ("Requirement", [TraceNodeKind.StakeholderRequirement, TraceNodeKind.SystemRequirement, TraceNodeKind.SoftwareRequirement]),
-            ("Architecture", [TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture]),
-            ("Design", [TraceNodeKind.SoftwareDetailedDesign]),
+            ("Requirement", [TraceNodeKind.StakeholderRequirement, TraceNodeKind.SystemRequirement, TraceNodeKind.SoftwareRequirement, TraceNodeKind.HardwareRequirement]),
+            ("Architecture", [TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture, TraceNodeKind.HardwareArchitecture]),
+            ("Design", [TraceNodeKind.SoftwareDetailedDesign, TraceNodeKind.HardwareDetailedDesign]),
             ("Code", [TraceNodeKind.CodeUnit]),
-            ("Tests", [TraceNodeKind.UnitTest, TraceNodeKind.SoftwareIntegrationTest, TraceNodeKind.SoftwareQualificationTest, TraceNodeKind.SystemIntegrationTest, TraceNodeKind.SystemQualificationTest])
+            ("Tests", [TraceNodeKind.UnitTest, TraceNodeKind.SoftwareIntegrationTest, TraceNodeKind.SoftwareQualificationTest, TraceNodeKind.SystemIntegrationTest, TraceNodeKind.SystemQualificationTest, TraceNodeKind.HardwareQualificationTest])
         };
 
         var gaps = new List<string>();
@@ -820,7 +820,8 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
         TraceNodeKind.SoftwareIntegrationTest or
         TraceNodeKind.SoftwareQualificationTest or
         TraceNodeKind.SystemIntegrationTest or
-        TraceNodeKind.SystemQualificationTest;
+        TraceNodeKind.SystemQualificationTest or
+        TraceNodeKind.HardwareQualificationTest;
 
     private static (int Prefix, int Number) ProcessRank(string? process)
     {
@@ -884,6 +885,7 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
         TraceNodeKind.SoftwareIntegrationTest => 1,
         TraceNodeKind.SoftwareQualificationTest => 2,
         TraceNodeKind.SystemIntegrationTest => 3,
+        TraceNodeKind.HardwareQualificationTest => 4,
         _ => 4
     };
 
@@ -893,6 +895,7 @@ public sealed partial class TraceTestCoverageViewModel : ObservableObject
         TraceNodeKind.SoftwareIntegrationTest => "SW integration",
         TraceNodeKind.SoftwareQualificationTest => "SW qualification",
         TraceNodeKind.SystemIntegrationTest => "System integration",
+        TraceNodeKind.HardwareQualificationTest => "HW qualification",
         _ => "System qualification"
     };
 

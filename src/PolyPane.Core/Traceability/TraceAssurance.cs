@@ -167,11 +167,12 @@ public static class TraceAssurance
         }
 
         var hasErrors = graph.Diagnostics.Any(diagnostic => diagnostic.Severity == TraceDiagnosticSeverity.Error);
+        var started = assessments.Where(assessment => assessment.NodeCount > 0).ToList();
         var status = hasErrors
             ? TraceAssessmentStatus.Blocked
-            : assessments.All(assessment => assessment.Status == TraceAssessmentStatus.NotStarted)
+            : started.Count == 0
                 ? TraceAssessmentStatus.NotStarted
-                : assessments.All(assessment => assessment.Status == TraceAssessmentStatus.Ready)
+                : started.All(assessment => assessment.Status == TraceAssessmentStatus.Ready)
                     ? TraceAssessmentStatus.Ready
                     : TraceAssessmentStatus.InProgress;
 

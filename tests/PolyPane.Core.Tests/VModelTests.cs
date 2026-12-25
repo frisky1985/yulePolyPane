@@ -6,15 +6,17 @@ namespace PolyPane.Core.Tests;
 public sealed class VModelTests
 {
     [Fact]
-    public void Stations_cover_the_eleven_processes_and_pair_symmetrically()
+    public void Stations_cover_the_system_and_software_processes_and_pair_symmetrically()
     {
+        // The V station diagram stays a SYS/SWE shape; hardware items are drawn by the
+        // link map and counted by the matrix instead of getting their own stations.
         Assert.Equal(11, VModelStations.All.Count);
         Assert.Equal(5, VModelStations.All.Count(station => station.Arm == VModelArm.Left));
         Assert.Single(VModelStations.All, station => station.Arm == VModelArm.Base);
         Assert.Equal(5, VModelStations.All.Count(station => station.Arm == VModelArm.Right));
-        Assert.Equal(
-            TraceProcessValues.All.OrderBy(process => process, StringComparer.Ordinal),
-            VModelStations.All.Select(station => station.Process).OrderBy(process => process, StringComparer.Ordinal));
+        Assert.All(VModelStations.All, station => Assert.True(TraceProcessValues.IsKnown(station.Process)));
+        Assert.DoesNotContain(VModelStations.All, station =>
+            station.Process.StartsWith("HWE", StringComparison.Ordinal));
 
         Assert.Equal(5, VModelStations.Pairs.Count);
         foreach (var (process, counterpart) in VModelStations.Pairs)
@@ -190,7 +192,7 @@ public sealed class VModelTests
         var entry = Assert.Single(entries);
         Assert.Equal(created.Manifest.PackageId, entry.Package.Manifest.PackageId);
         Assert.Equal(created.ManifestSha256, entry.Package.ManifestSha256);
-        Assert.Equal(11, entry.Processes.Count);
+        Assert.Equal(15, entry.Processes.Count);
 
         var summary = VModelEvidenceSummary.FromCatalogEntry(entry);
         Assert.Equal(11, summary.Processes.Count);

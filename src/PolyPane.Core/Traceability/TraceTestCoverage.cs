@@ -41,7 +41,8 @@ public sealed record TraceTestCoverage
         TraceNodeKind.SoftwareRequirement,
         TraceNodeKind.SoftwareArchitecture,
         TraceNodeKind.SoftwareDetailedDesign,
-        TraceNodeKind.CodeUnit
+        TraceNodeKind.CodeUnit,
+        TraceNodeKind.HardwareDetailedDesign
     ];
 
     private static readonly HashSet<TraceNodeKind> TestKinds =
@@ -50,7 +51,8 @@ public sealed record TraceTestCoverage
         TraceNodeKind.SoftwareIntegrationTest,
         TraceNodeKind.SoftwareQualificationTest,
         TraceNodeKind.SystemIntegrationTest,
-        TraceNodeKind.SystemQualificationTest
+        TraceNodeKind.SystemQualificationTest,
+        TraceNodeKind.HardwareQualificationTest
     ];
 
     public IReadOnlyList<TraceCoverageEntry> Entries { get; init; } = [];

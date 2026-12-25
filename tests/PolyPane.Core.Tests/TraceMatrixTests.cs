@@ -17,10 +17,11 @@ public sealed class TraceMatrixTests
         Assert.Equal(TraceProcessValues.All, matrix.Processes);
         Assert.All(matrix.Rows, row =>
         {
-            Assert.Equal(11, row.Cells.Count);
+            Assert.Equal(TraceProcessValues.All.Count, row.Cells.Count);
             Assert.Equal(TraceProcessValues.All, row.Cells.Select(cell => cell.Process));
         });
-        Assert.Equal(TraceProcessValues.All, matrix.ActiveProcesses);
+        Assert.Equal(11, matrix.ActiveProcesses.Count);
+        Assert.DoesNotContain("HWE.1", matrix.ActiveProcesses);
     }
 
     [Fact]

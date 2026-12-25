@@ -651,6 +651,8 @@ public sealed class GitLabTraceImporter
         TraceNodeKind.SoftwareRequirement or
         TraceNodeKind.SoftwareArchitecture or
         TraceNodeKind.SoftwareDetailedDesign or
+        TraceNodeKind.HardwareRequirement or
+        TraceNodeKind.HardwareArchitecture or
         TraceNodeKind.CodeUnit;
 
     private static bool IsTestKind(TraceNodeKind kind) => kind is
@@ -658,7 +660,8 @@ public sealed class GitLabTraceImporter
         TraceNodeKind.SoftwareIntegrationTest or
         TraceNodeKind.SoftwareQualificationTest or
         TraceNodeKind.SystemIntegrationTest or
-        TraceNodeKind.SystemQualificationTest;
+        TraceNodeKind.SystemQualificationTest or
+        TraceNodeKind.HardwareQualificationTest;
 
     internal static string ResolveId(IReadOnlyList<string> labels, string prefix)
     {

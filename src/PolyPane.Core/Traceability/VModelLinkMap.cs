@@ -70,6 +70,10 @@ public static class VModelLinkLayout
         "SWE.6" => 5,
         "SYS.4" => 5,
         "SYS.5" => 6,
+        "HWE.1" => 2,
+        "HWE.2" => 3,
+        "HWE.3" => 4,
+        "HWE.4" => 5,
         _ => 0
     };
 

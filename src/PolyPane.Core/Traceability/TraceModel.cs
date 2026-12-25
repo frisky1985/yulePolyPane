@@ -16,7 +16,11 @@ public enum TraceNodeKind
     SoftwareQualificationTest,
     Problem,
     ChangeRequest,
-    Evidence
+    Evidence,
+    HardwareRequirement,
+    HardwareArchitecture,
+    HardwareDetailedDesign,
+    HardwareQualificationTest
 }
 
 public enum TraceRelationKind
@@ -171,7 +175,8 @@ public static class TraceProcessValues
     public static readonly IReadOnlyList<string> All =
     [
         "SYS.1", "SYS.2", "SYS.3", "SYS.4", "SYS.5",
-        "SWE.1", "SWE.2", "SWE.3", "SWE.4", "SWE.5", "SWE.6"
+        "SWE.1", "SWE.2", "SWE.3", "SWE.4", "SWE.5", "SWE.6",
+        "HWE.1", "HWE.2", "HWE.3", "HWE.4"
     ];
 
     public static bool IsKnown(string process) =>
@@ -204,7 +209,11 @@ public static class TraceNodeKindLabels
         ["swe3"] = TraceNodeKind.SoftwareDetailedDesign,
         ["swe4"] = TraceNodeKind.UnitTest,
         ["swe5"] = TraceNodeKind.SoftwareIntegrationTest,
-        ["swe6"] = TraceNodeKind.SoftwareQualificationTest
+        ["swe6"] = TraceNodeKind.SoftwareQualificationTest,
+        ["hwe1"] = TraceNodeKind.HardwareRequirement,
+        ["hwe2"] = TraceNodeKind.HardwareArchitecture,
+        ["hwe3"] = TraceNodeKind.HardwareDetailedDesign,
+        ["hwe4"] = TraceNodeKind.HardwareQualificationTest
     };
 
     /// <summary>Lower-case letters and digits only, so 'System Requirement' and 'system_requirement' agree.</summary>

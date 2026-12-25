@@ -33,7 +33,11 @@ public static class TraceProcessRules
         [TraceNodeKind.CodeUnit] = "SWE.3",
         [TraceNodeKind.UnitTest] = "SWE.4",
         [TraceNodeKind.SoftwareIntegrationTest] = "SWE.5",
-        [TraceNodeKind.SoftwareQualificationTest] = "SWE.6"
+        [TraceNodeKind.SoftwareQualificationTest] = "SWE.6",
+        [TraceNodeKind.HardwareRequirement] = "HWE.1",
+        [TraceNodeKind.HardwareArchitecture] = "HWE.2",
+        [TraceNodeKind.HardwareDetailedDesign] = "HWE.3",
+        [TraceNodeKind.HardwareQualificationTest] = "HWE.4"
     };
 
     private static readonly Dictionary<string, int> ProcessOrder = TraceProcessValues.All
@@ -49,14 +53,14 @@ public static class TraceProcessRules
 
         Rule("SYS.2", TraceNodeKind.SystemRequirement,
             [
-                Out(TraceRelationKind.AllocatedTo, TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture),
+                Out(TraceRelationKind.AllocatedTo, TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture, TraceNodeKind.HardwareArchitecture),
                 Out(TraceRelationKind.VerifiedBy, TraceNodeKind.SystemQualificationTest, TraceNodeKind.SystemIntegrationTest)
             ],
             [In(TraceRelationKind.Refines, TraceNodeKind.StakeholderRequirement)]),
 
         Rule("SYS.3", TraceNodeKind.SystemArchitecture,
             [
-                Out(TraceRelationKind.AllocatedTo, TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture),
+                Out(TraceRelationKind.AllocatedTo, TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture, TraceNodeKind.HardwareArchitecture),
                 Out(TraceRelationKind.VerifiedBy, TraceNodeKind.SystemIntegrationTest)
             ],
             [In(TraceRelationKind.AllocatedTo, TraceNodeKind.SystemRequirement)]),
@@ -118,7 +122,36 @@ public static class TraceProcessRules
 
         Rule("SWE.6", TraceNodeKind.SoftwareQualificationTest,
             [],
-            [In(TraceRelationKind.VerifiedBy, TraceNodeKind.SoftwareRequirement)])
+            [In(TraceRelationKind.VerifiedBy, TraceNodeKind.SoftwareRequirement)]),
+
+        Rule("HWE.1", TraceNodeKind.HardwareRequirement,
+            [
+                Out(TraceRelationKind.Implements, TraceNodeKind.HardwareArchitecture, TraceNodeKind.HardwareDetailedDesign),
+                Out(TraceRelationKind.AllocatedTo, TraceNodeKind.HardwareArchitecture),
+                Out(TraceRelationKind.VerifiedBy, TraceNodeKind.HardwareQualificationTest)
+            ],
+            [
+                In(TraceRelationKind.AllocatedTo, TraceNodeKind.SystemRequirement),
+                In(TraceRelationKind.Refines, TraceNodeKind.StakeholderRequirement)
+            ]),
+
+        Rule("HWE.2", TraceNodeKind.HardwareArchitecture,
+            [
+                Out(TraceRelationKind.Implements, TraceNodeKind.HardwareDetailedDesign),
+                Out(TraceRelationKind.VerifiedBy, TraceNodeKind.HardwareQualificationTest)
+            ],
+            [
+                In(TraceRelationKind.Implements, TraceNodeKind.HardwareRequirement),
+                In(TraceRelationKind.AllocatedTo, TraceNodeKind.HardwareRequirement, TraceNodeKind.SystemRequirement)
+            ]),
+
+        Rule("HWE.3", TraceNodeKind.HardwareDetailedDesign,
+            [],
+            [In(TraceRelationKind.Implements, TraceNodeKind.HardwareRequirement, TraceNodeKind.HardwareArchitecture)]),
+
+        Rule("HWE.4", TraceNodeKind.HardwareQualificationTest,
+            [],
+            [In(TraceRelationKind.VerifiedBy, TraceNodeKind.HardwareRequirement, TraceNodeKind.HardwareArchitecture)])
     ];
 
     static TraceProcessRules()
