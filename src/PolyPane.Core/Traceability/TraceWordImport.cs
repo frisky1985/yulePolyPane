@@ -23,7 +23,14 @@ public enum TraceImportChecklistCode
     SkippedMetadataRow,
     UnknownLinkTarget,
     UnmappedLinkRelation,
-    ExportedCopy
+    ExportedCopy,
+
+    /// <summary>Differences against the current graph; shown in the review list, not written to the checklist file.</summary>
+    DiffAdded,
+    DiffChanged,
+    DiffMissing,
+    DiffLinkAdded,
+    DiffLinkRemoved
 }
 
 /// <summary>One review note produced by an import. The list is shown before anything is written.</summary>
@@ -42,6 +49,9 @@ public sealed record TraceImportItem
     public required string Title { get; init; }
     public required TraceNodeKind Kind { get; init; }
     public string Body { get; init; } = string.Empty;
+
+    /// <summary>Relations resolved from the source's downstream or test-case columns.</summary>
+    public IReadOnlyList<TraceLinkDeclaration> Links { get; init; } = [];
 }
 
 public sealed record TraceImportResult

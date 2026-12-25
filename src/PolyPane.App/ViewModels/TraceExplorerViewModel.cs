@@ -1050,7 +1050,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             _importRoot = root;
             ImportSourceName = Path.GetFileName(picked);
             ImportTargetPath = TraceImportPaths.SuggestedPath(picked);
-            ImportSummary = $"{Count(result.ItemCount, "item")} · {Count(result.Checklist.Count, "review note")} · the source file is only read";
+            var diff = _graph.IsEmpty
+                ? TraceImportDiff.Empty
+                : TraceImportDiffer.Compare(result, _graph);
+            ImportSummary = _graph.IsEmpty
+                ? $"{Count(result.ItemCount, "item")} · {Count(result.Checklist.Count, "review note")} · the source file is only read"
+                : $"{Count(result.ItemCount, "item")} · {Count(result.Checklist.Count, "review note")} · {diff.Summary}";
             ImportPreview = result.Markdown;
             ImportStatusText = string.Empty;
             ImportItems.Clear();
@@ -1063,6 +1068,24 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             foreach (var entry in result.Checklist)
             {
                 ImportChecklist.Add(new TraceImportChecklistEntryViewModel(entry));
+            }
+
+            foreach (var change in diff.Changes.Take(20))
+            {
+                ImportChecklist.Add(new TraceImportChecklistEntryViewModel(new TraceImportChecklistEntry
+                {
+                    Code = change.Code switch
+                    {
+                        TraceImportChangeCode.Added => TraceImportChecklistCode.DiffAdded,
+                        TraceImportChangeCode.Changed => TraceImportChecklistCode.DiffChanged,
+                        TraceImportChangeCode.Missing => TraceImportChecklistCode.DiffMissing,
+                        TraceImportChangeCode.LinkAdded => TraceImportChecklistCode.DiffLinkAdded,
+                        _ => TraceImportChecklistCode.DiffLinkRemoved
+                    },
+                    Identifier = change.Identifier,
+                    Location = change.Identifier,
+                    Message = change.Detail
+                }));
             }
 
             HasImportItems = ImportItems.Count > 0;

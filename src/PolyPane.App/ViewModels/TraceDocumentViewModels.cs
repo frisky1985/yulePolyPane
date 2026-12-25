@@ -99,6 +99,11 @@ public sealed class TraceImportChecklistEntryViewModel
             TraceImportChecklistCode.UnknownLinkTarget => "LINK TARGET",
             TraceImportChecklistCode.UnmappedLinkRelation => "LINK RULE",
             TraceImportChecklistCode.ExportedCopy => "EXPORT COPY",
+            TraceImportChecklistCode.DiffAdded => "DIFF NEW",
+            TraceImportChecklistCode.DiffChanged => "DIFF CHANGE",
+            TraceImportChecklistCode.DiffMissing => "DIFF MISSING",
+            TraceImportChecklistCode.DiffLinkAdded => "DIFF LINK +",
+            TraceImportChecklistCode.DiffLinkRemoved => "DIFF LINK −",
             _ => "NOTE"
         };
         Message = entry.Message;

@@ -530,6 +530,7 @@ public static class TraceExcelImporter
                 kinds[TraceIdentity.CreateKey(item.Id)] = item.Kind;
             }
 
+            var imported = new List<TraceImportItem>(_items.Count);
             foreach (var sheet in _sheets)
             {
                 _blocks.Add($"## {sheet.Name}");
@@ -543,11 +544,16 @@ public static class TraceExcelImporter
                 _blocks.Add(string.Join("\n", lines));
                 foreach (var draft in sheet.Items)
                 {
+                    var links = ResolveLinks(draft, kinds);
+                    imported.Add(draft.Item with
+                    {
+                        Links = [.. links.Select(link => new TraceLinkDeclaration(link.Kind, link.Target))]
+                    });
                     _blocks.Add(TraceImportDeclaration.Render(
                         draft.Item,
                         draft.Owner,
                         draft.Status,
-                        ResolveLinks(draft, kinds)));
+                        links));
                 }
             }
 
@@ -555,7 +561,7 @@ public static class TraceExcelImporter
             {
                 SourceFileName = _fileName,
                 Markdown = string.Join("\n\n", _blocks) + "\n",
-                Items = _items,
+                Items = imported,
                 Checklist = _checklist
             };
         }
