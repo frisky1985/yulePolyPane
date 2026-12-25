@@ -22,7 +22,8 @@ public enum TraceImportChecklistCode
     FlattenedMergedCells,
     SkippedMetadataRow,
     UnknownLinkTarget,
-    UnmappedLinkRelation
+    UnmappedLinkRelation,
+    ExportedCopy
 }
 
 /// <summary>One review note produced by an import. The list is shown before anything is written.</summary>

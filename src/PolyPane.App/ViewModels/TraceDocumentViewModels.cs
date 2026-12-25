@@ -98,6 +98,7 @@ public sealed class TraceImportChecklistEntryViewModel
             TraceImportChecklistCode.SkippedMetadataRow => "METADATA",
             TraceImportChecklistCode.UnknownLinkTarget => "LINK TARGET",
             TraceImportChecklistCode.UnmappedLinkRelation => "LINK RULE",
+            TraceImportChecklistCode.ExportedCopy => "EXPORT COPY",
             _ => "NOTE"
         };
         Message = entry.Message;

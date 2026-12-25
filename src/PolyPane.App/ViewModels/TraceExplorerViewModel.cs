@@ -17,6 +17,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Action<string> _reportStatus;
     private readonly Func<Task<string?>> _pickFolder;
     private readonly Func<string, Task<string?>> _pickImportFile;
+    private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
     private IReadOnlyList<TraceTableRow> _tableSource = [];
@@ -150,6 +151,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasExport;
+
+    [ObservableProperty]
+    private string _templateExportTitle = "No template export yet";
+
+    [ObservableProperty]
+    private string _templateExportStatus = "Pick an .xlsx template to fill with the current graph.";
+
+    [ObservableProperty]
+    private string _templateExportPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasTemplateExport;
 
     [ObservableProperty]
     private string _impactHeader = "Impact (0)";
@@ -354,13 +367,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<string, Task> openSource,
         Action<string> reportStatus,
         Func<Task<string?>>? pickFolder = null,
-        Func<string, Task<string?>>? pickImportFile = null)
+        Func<string, Task<string?>>? pickImportFile = null,
+        Func<string, Task<string?>>? pickExcelTemplate = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
         _reportStatus = reportStatus;
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
+        _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
         VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
         Coverage.EditLink = EditCoverageLinkAsync;
         Coverage.UndoEdit = UndoCoverageEditAsync;
@@ -2530,6 +2545,67 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         if (HasExport && Directory.Exists(ExportPathText))
         {
             await _openSource(ExportPathText);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportTemplateAsync()
+    {
+        if (_scannedRoot.Length == 0 || _graph.IsEmpty)
+        {
+            TemplateExportTitle = "No graph to export";
+            TemplateExportStatus = "Open a folder with polypane declarations first.";
+            _reportStatus(TemplateExportStatus);
+            return;
+        }
+
+        var template = await _pickExcelTemplate(_scannedRoot);
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            return;
+        }
+
+        if (!string.Equals(Path.GetExtension(template), ".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            TemplateExportTitle = "Select an .xlsx template";
+            TemplateExportStatus = $"'{Path.GetExtension(template)}' files cannot be filled; select an .xlsx file.";
+            _reportStatus(TemplateExportStatus);
+            return;
+        }
+
+        var target = Path.Combine(_scannedRoot, "exports", "trace-template.xlsx");
+        try
+        {
+            var result = TraceExcelTemplateExporter.ExportFile(template, target, _graph);
+            TemplateExportTitle = $"{result.NodeCount} node(s) · {result.LinkCount} link(s) · {result.SheetCount} sheet(s)";
+            TemplateExportStatus = result.Notes.Count == 0
+                ? $"Filled {Path.GetFileName(template)} · sha256 {result.Hash[..12]}"
+                : string.Join(" ", result.Notes);
+            TemplateExportPath = result.Path;
+            HasTemplateExport = true;
+            _reportStatus($"Template exported to {result.Path}");
+            await TryAuditAsync(
+                TraceAuditActions.ReviewExport,
+                "template",
+                Path.GetFileName(template));
+            await RefreshAuditAsync();
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                             or IOException or UnauthorizedAccessException
+                                             or OpenXmlPackageException or FileFormatException)
+        {
+            TemplateExportTitle = "Template export failed";
+            TemplateExportStatus = exception.Message;
+            _reportStatus($"Template export failed: {exception.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenTemplateExportAsync()
+    {
+        if (HasTemplateExport && File.Exists(TemplateExportPath))
+        {
+            await _openSource(Path.GetDirectoryName(TemplateExportPath)!);
         }
     }
 

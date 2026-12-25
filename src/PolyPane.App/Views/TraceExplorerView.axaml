@@ -1489,6 +1489,32 @@
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
                 <Separator Margin="0,4" />
+                <TextBlock Classes="eyebrow" Text="XLSX TEMPLATE" />
+                <TextBlock Text="Fill a copy of your own .xlsx template with the current graph; the template is never modified. Header, cover rows and styles stay as they are."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Classes="primary"
+                          Content="Fill template"
+                          Command="{Binding ExportTemplateCommand}"
+                          ToolTip.Tip="Pick a .xlsx template and write exports/trace-template.xlsx" />
+                  <Button Content="Locate template"
+                          Command="{Binding OpenTemplateExportCommand}"
+                          IsEnabled="{Binding HasTemplateExport}"
+                          ToolTip.Tip="Show the filled workbook in the Files view" />
+                </StackPanel>
+                <TextBlock Text="{Binding TemplateExportTitle}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TemplateExportStatus}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TemplateExportPath}"
+                           FontSize="10"
+                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <Separator Margin="0,4" />
                 <TextBlock Classes="eyebrow" Text="REQIF 1.2" />
                 <TextBlock Text="Exports the frozen baseline as an exchange file. The mapping CSV shows each item id and its spec object id; relations that point outside the baseline are skipped."
                            FontSize="11"

@@ -52,6 +52,12 @@ public static class TraceExcelImporter
             options ?? new TraceExcelImportOptions(),
             BuildDateStyles(workbookPart),
             workbookPart.Workbook.WorkbookProperties?.Date1904?.Value ?? false);
+        if (document.PackageProperties.Keywords is { } keywords &&
+            keywords.Contains(TraceExcelTemplateExporter.CopyMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            converter.ReportExportedCopy(document.PackageProperties.Description);
+        }
+
         var sheets = workbookPart.Workbook.Sheets?.Elements<S.Sheet>().ToList() ?? [];
         if (sheets.Count == 0)
         {
@@ -139,56 +145,6 @@ public static class TraceExcelImporter
 
     private sealed class Converter
     {
-        private static readonly Dictionary<string, string> HeaderAliases = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["identifier"] = "id",
-            ["type"] = "kind",
-            ["name"] = "title",
-            ["summary"] = "title",
-            ["responsible"] = "owner",
-            ["state"] = "status"
-        };
-
-        private static readonly Dictionary<string, TraceNodeKind> ProcessKinds = new(StringComparer.Ordinal)
-        {
-            ["sys1"] = TraceNodeKind.StakeholderRequirement,
-            ["sys2"] = TraceNodeKind.SystemRequirement,
-            ["sys3"] = TraceNodeKind.SystemArchitecture,
-            ["sys4"] = TraceNodeKind.SystemIntegrationTest,
-            ["sys5"] = TraceNodeKind.SystemQualificationTest,
-            ["swe1"] = TraceNodeKind.SoftwareRequirement,
-            ["swe2"] = TraceNodeKind.SoftwareArchitecture,
-            ["swe3"] = TraceNodeKind.SoftwareDetailedDesign,
-            ["swe4"] = TraceNodeKind.UnitTest,
-            ["swe5"] = TraceNodeKind.SoftwareIntegrationTest,
-            ["swe6"] = TraceNodeKind.SoftwareQualificationTest
-        };
-
-        /// <summary>
-        /// Chinese worksheet names found in professional ASPICE templates, e.g.
-        /// "系统架构元素清单". Integration hints come before verification hints so
-        /// "系统集成验证清单" is not read as a qualification test sheet.
-        /// </summary>
-        private static readonly (string Fragment, TraceNodeKind Kind)[] SheetKindHints =
-        [
-            ("涉众需求", TraceNodeKind.StakeholderRequirement),
-            ("系统需求", TraceNodeKind.SystemRequirement),
-            ("系统架构", TraceNodeKind.SystemArchitecture),
-            ("系统集成", TraceNodeKind.SystemIntegrationTest),
-            ("系统验证", TraceNodeKind.SystemQualificationTest),
-            ("系统合格性", TraceNodeKind.SystemQualificationTest),
-            ("软件集成", TraceNodeKind.SoftwareIntegrationTest),
-            ("软件验证", TraceNodeKind.SoftwareQualificationTest),
-            ("软件合格性", TraceNodeKind.SoftwareQualificationTest),
-            ("软件需求", TraceNodeKind.SoftwareRequirement),
-            ("软件架构", TraceNodeKind.SoftwareArchitecture),
-            ("软件详设", TraceNodeKind.SoftwareDetailedDesign),
-            ("详细设计", TraceNodeKind.SoftwareDetailedDesign),
-            ("代码单元", TraceNodeKind.CodeUnit),
-            ("软件单元", TraceNodeKind.UnitTest),
-            ("单元验证", TraceNodeKind.UnitTest)
-        ];
-
         private readonly string _fileName;
         private readonly TraceNodeKind _defaultKind;
         private readonly HashSet<uint> _dateStyles;
@@ -203,18 +159,12 @@ public static class TraceExcelImporter
         private readonly Dictionary<string, string> _seenIds = new(StringComparer.Ordinal);
         private int _skippedRows;
 
-        private enum ReferenceRole
-        {
-            Downstream,
-            TestCase
-        }
-
         private sealed class DraftItem
         {
             public required TraceImportItem Item { get; init; }
             public string? Owner { get; init; }
             public string? Status { get; init; }
-            public List<(string Target, ReferenceRole Role)> References { get; } = [];
+            public List<(string Target, TraceExcelColumnRole Role)> References { get; } = [];
         }
 
         private sealed record SheetDraft(
@@ -224,63 +174,6 @@ public static class TraceExcelImporter
             List<DraftItem> Items);
 
         private readonly record struct MergeRange(int FirstRow, int FirstColumn, int LastRow, int LastColumn);
-
-        /// <summary>Relation inferred from a downstream or test-case reference.</summary>
-        private static readonly Dictionary<(TraceNodeKind Source, TraceNodeKind Target), TraceRelationKind> RelationByKinds =
-            new()
-            {
-                [(TraceNodeKind.StakeholderRequirement, TraceNodeKind.SystemRequirement)] = TraceRelationKind.Refines,
-                [(TraceNodeKind.SystemRequirement, TraceNodeKind.SystemArchitecture)] = TraceRelationKind.AllocatedTo,
-                [(TraceNodeKind.SystemRequirement, TraceNodeKind.SoftwareArchitecture)] = TraceRelationKind.AllocatedTo,
-                [(TraceNodeKind.SystemArchitecture, TraceNodeKind.SystemArchitecture)] = TraceRelationKind.AllocatedTo,
-                [(TraceNodeKind.SystemArchitecture, TraceNodeKind.SoftwareArchitecture)] = TraceRelationKind.AllocatedTo,
-                [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.SystemRequirement)] = TraceRelationKind.AllocatedTo,
-                [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.SystemArchitecture)] = TraceRelationKind.AllocatedTo,
-                [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.SoftwareArchitecture)] = TraceRelationKind.Implements,
-                [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.SoftwareDetailedDesign)] = TraceRelationKind.Implements,
-                [(TraceNodeKind.SoftwareRequirement, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements,
-                [(TraceNodeKind.SoftwareArchitecture, TraceNodeKind.SoftwareDetailedDesign)] = TraceRelationKind.Implements,
-                [(TraceNodeKind.SoftwareArchitecture, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements,
-                [(TraceNodeKind.SoftwareDetailedDesign, TraceNodeKind.CodeUnit)] = TraceRelationKind.Implements
-            };
-
-        /// <summary>Header names (normalized) that carry link identifiers instead of attributes.</summary>
-        private static readonly string[] DownstreamHeaders = ["下游", "downstream"];
-        private static readonly string[] TestCaseHeaders = ["测试用例", "验证用例", "testcase", "verificationcase"];
-
-        private static readonly char[] ReferenceSeparators = [';', ',', '，', '、', '/', '\n', '\r'];
-
-        private static readonly Regex ReferenceIdPattern = new(
-            @"^[A-Za-z][A-Za-z0-9._-]*$",
-            RegexOptions.CultureInvariant);
-
-        /// <summary>Matches <c>id</c>, <c>identifier</c>, and bilingual headers such as "需求标识 ... ID".</summary>
-        private static bool IsIdentifierHeader(string value)
-        {
-            var normalized = NormalizeKind(value);
-            return normalized is "id" or "identifier"
-                || (normalized.Length > 2 && normalized.EndsWith("id", StringComparison.Ordinal))
-                || normalized.EndsWith("identifier", StringComparison.Ordinal)
-                || normalized.EndsWith("标识", StringComparison.Ordinal);
-        }
-
-        private static ReferenceRole? ResolveReferenceRole(string value)
-        {
-            var normalized = NormalizeKind(value);
-            if (normalized.Length == 0)
-            {
-                return null;
-            }
-
-            if (DownstreamHeaders.Any(header => normalized.Contains(header, StringComparison.Ordinal)))
-            {
-                return ReferenceRole.Downstream;
-            }
-
-            return TestCaseHeaders.Any(header => normalized.Contains(header, StringComparison.Ordinal))
-                ? ReferenceRole.TestCase
-                : null;
-        }
 
         public Converter(
             string fileName,
@@ -320,6 +213,16 @@ public static class TraceExcelImporter
                 Message = $"Sheet '{name}' was skipped: {reason}."
             });
 
+        public void ReportExportedCopy(string? description) =>
+            _checklist.Add(new TraceImportChecklistEntry
+            {
+                Code = TraceImportChecklistCode.ExportedCopy,
+                Location = "workbook",
+                Message = string.IsNullOrWhiteSpace(description)
+                    ? "This workbook is a PolyPane export copy; edit the Markdown source and export again instead of editing the copy."
+                    : $"This workbook is a PolyPane export copy ({description}); edit the Markdown source and export again instead of editing the copy."
+            });
+
         public void AppendSheet(string name, S.Worksheet worksheet, S.SharedStringTable? sharedStrings)
         {
             var merges = ReadMerges(worksheet);
@@ -334,7 +237,8 @@ public static class TraceExcelImporter
                 });
             }
 
-            var headerIndex = rows.FindIndex(row => row.Cells.Any(IsIdentifierHeader));
+            var headerIndex = rows.FindIndex(row => row.Cells.Any(cell =>
+                TraceExcelLayout.ResolveRole(cell) == TraceExcelColumnRole.Identifier));
             if (headerIndex < 0)
             {
                 headerIndex = rows.FindIndex(row => row.Cells.Any(cell => cell.Length > 0));
@@ -388,31 +292,21 @@ public static class TraceExcelImporter
 
         private List<DraftItem> AppendItems(string name, List<string> header, List<(List<string> Cells, int RowNumber)> rows)
         {
-            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var references = new List<(int Index, ReferenceRole Role)>();
-            var idColumn = -1;
-            for (var index = 0; index < header.Count; index++)
+            var columns = new Dictionary<TraceExcelColumnRole, int>();
+            foreach (var role in Enum.GetValues<TraceExcelColumnRole>())
             {
-                if (_inferLinks && ResolveReferenceRole(header[index]) is { } role)
+                for (var index = 0; index < header.Count; index++)
                 {
-                    references.Add((index, role));
-                    continue;
-                }
-
-                var key = CanonicalHeader(header[index]);
-                if (key.Length > 0 && !columns.ContainsKey(key))
-                {
-                    columns[key] = index;
-                }
-
-                if (idColumn < 0 && IsIdentifierHeader(header[index]))
-                {
-                    idColumn = index;
+                    if (TraceExcelLayout.ResolveRole(header[index]) == role)
+                    {
+                        columns[role] = index;
+                        break;
+                    }
                 }
             }
 
             var items = new List<DraftItem>();
-            if (idColumn < 0)
+            if (!columns.TryGetValue(TraceExcelColumnRole.Identifier, out var idColumn))
             {
                 return items;
             }
@@ -447,26 +341,33 @@ public static class TraceExcelImporter
                 }
 
                 _seenIds[key] = location;
-                var kind = ResolveKind(name, id, location, Cell(cells, columns, "kind"));
+                var kind = ResolveKind(name, id, location, Cell(cells, columns, TraceExcelColumnRole.Kind));
                 var item = new TraceImportItem
                 {
                     Id = id,
-                    Title = Cell(cells, columns, "title"),
+                    Title = Cell(cells, columns, TraceExcelColumnRole.Title),
                     Kind = kind
                 };
                 _items.Add(item);
                 var draft = new DraftItem
                 {
                     Item = item,
-                    Owner = Cell(cells, columns, "owner"),
-                    Status = ResolveStatus(id, location, Cell(cells, columns, "status"))
+                    Owner = Cell(cells, columns, TraceExcelColumnRole.Owner),
+                    Status = ResolveStatus(id, location, Cell(cells, columns, TraceExcelColumnRole.Status))
                 };
-                foreach (var (index, role) in references)
+                if (_inferLinks)
                 {
-                    foreach (var reference in Cell(cells, index)
-                                 .Split(ReferenceSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    foreach (var role in new[] { TraceExcelColumnRole.Downstream, TraceExcelColumnRole.TestCase })
                     {
-                        draft.References.Add((reference, role));
+                        if (!columns.TryGetValue(role, out var referenceColumn))
+                        {
+                            continue;
+                        }
+
+                        foreach (var reference in TraceExcelLayout.SplitReferences(Cell(cells, referenceColumn)))
+                        {
+                            draft.References.Add((reference, role));
+                        }
                     }
                 }
 
@@ -483,7 +384,7 @@ public static class TraceExcelImporter
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (candidate, role) in draft.References)
             {
-                var target = ParseReferenceId(candidate);
+                var target = TraceExcelLayout.ParseReferenceId(candidate);
                 if (target.Length == 0)
                 {
                     continue;
@@ -517,15 +418,10 @@ public static class TraceExcelImporter
         private TraceRelationKind? ResolveRelation(
             TraceImportItem source,
             TraceNodeKind targetKind,
-            ReferenceRole role,
+            TraceExcelColumnRole role,
             string target)
         {
-            if (IsTestKind(targetKind))
-            {
-                return TraceRelationKind.VerifiedBy;
-            }
-
-            if (RelationByKinds.TryGetValue((source.Kind, targetKind), out var relation))
+            if (TraceExcelLayout.RelationFor(source.Kind, targetKind) is { } relation)
             {
                 return relation;
             }
@@ -538,36 +434,6 @@ public static class TraceExcelImporter
                 Message = $"No relation rule maps {FormatKind(source.Kind)} to {FormatKind(targetKind)} (column role '{role}'); the link to '{target}' was not written."
             });
             return null;
-        }
-
-        private static bool IsTestKind(TraceNodeKind kind) => kind is
-            TraceNodeKind.SystemIntegrationTest or
-            TraceNodeKind.SystemQualificationTest or
-            TraceNodeKind.UnitTest or
-            TraceNodeKind.SoftwareIntegrationTest or
-            TraceNodeKind.SoftwareQualificationTest;
-
-        /// <summary>Accepts <c>[[ID]]</c>, plain identifiers, and cells that append a title or note.</summary>
-        private static string ParseReferenceId(string value)
-        {
-            var text = TraceIdentity.Normalize(value);
-            if (text.Length == 0)
-            {
-                return string.Empty;
-            }
-
-            if (text.StartsWith("[[", StringComparison.Ordinal) && text.EndsWith("]]", StringComparison.Ordinal))
-            {
-                text = text[2..^2].Trim();
-            }
-
-            var cut = text.IndexOfAny([' ', '\t', '(', '（', ':', '：', '[']);
-            if (cut > 0)
-            {
-                text = text[..cut];
-            }
-
-            return ReferenceIdPattern.IsMatch(text) ? text : string.Empty;
         }
 
         private TraceNodeKind ResolveKind(string sheetName, string id, string location, string value)
@@ -604,20 +470,12 @@ public static class TraceExcelImporter
                 return configured;
             }
 
+            if (TraceExcelLayout.HintKind(sheetName) is { } hinted)
+            {
+                return hinted;
+            }
+
             var normalized = NormalizeKind(sheetName);
-            if (ProcessKinds.TryGetValue(normalized, out var processKind))
-            {
-                return processKind;
-            }
-
-            foreach (var (fragment, hinted) in SheetKindHints)
-            {
-                if (sheetName.Contains(fragment, StringComparison.Ordinal))
-                {
-                    return hinted;
-                }
-            }
-
             foreach (var candidate in Enum.GetValues<TraceNodeKind>())
             {
                 if (string.Equals(NormalizeKind(candidate.ToString()), normalized, StringComparison.Ordinal))
@@ -964,17 +822,11 @@ public static class TraceExcelImporter
         private static string Cell(List<string> cells, int index) =>
             index < cells.Count ? cells[index] : string.Empty;
 
-        private static string Cell(List<string> cells, IReadOnlyDictionary<string, int> columns, string name) =>
-            columns.TryGetValue(name, out var index) ? Cell(cells, index) : string.Empty;
+        private static string Cell(List<string> cells, IReadOnlyDictionary<TraceExcelColumnRole, int> columns, TraceExcelColumnRole role) =>
+            columns.TryGetValue(role, out var index) ? Cell(cells, index) : string.Empty;
 
         private static string NormalizeText(string? value) =>
             value is null ? string.Empty : value.Replace('\u00A0', ' ').Trim();
-
-        private static string CanonicalHeader(string value)
-        {
-            var key = NormalizeText(value);
-            return HeaderAliases.TryGetValue(key, out var canonical) ? canonical : key.ToLowerInvariant();
-        }
 
         private static bool TryParseKind(string value, out TraceNodeKind kind)
         {
