@@ -485,6 +485,8 @@ internal static class TraceReviewContent
         ("Frozen (UTC)", package.Baseline.FrozenAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")),
         ("Exported (UTC)", package.ExportedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")),
         ("Approval", package.ApprovalSummary),
+        ("Coverage scope", TraceReviewEvidence.ScopeStatement()),
+        ("Recompute", $"PolyPane {TraceReviewEvidence.ToolVersion}; every link cites file:line, so the same Markdown snapshot reproduces these pages."),
         ("Contents", $"{package.Baseline.Nodes.Count} items · {package.Baseline.Relations.Count} links · {package.Baseline.Documents.Count} managed documents"),
         ("Source", "Markdown workspace; these exports are derived review artifacts")
     ];
@@ -559,6 +561,7 @@ internal static class TraceReviewHtml
         AppendTable(html, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package));
         AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
         AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
+        AppendEvidence(html, package);
         AppendTable(
             html,
             "Trace chains",
@@ -588,9 +591,15 @@ internal static class TraceReviewHtml
         StringBuilder html,
         string title,
         IReadOnlyList<string> headers,
-        IReadOnlyList<IReadOnlyList<string>> rows)
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        string? note = null)
     {
         html.AppendLine($"<h2>{Encode(title)}</h2>");
+        if (note is not null)
+        {
+            html.AppendLine($"<p class=\"muted\">{Encode(note)}</p>");
+        }
+
         if (rows.Count == 0)
         {
             html.AppendLine("<p class=\"muted\">No entries.</p>");
@@ -635,6 +644,28 @@ internal static class TraceReviewHtml
             "Requirements",
             ["Requirement", "State", "Verification tests"],
             TraceReviewContent.CoverageRows(package));
+    }
+
+    private static void AppendEvidence(StringBuilder html, TraceReviewPackage package)
+    {
+        AppendTable(
+            html,
+            "Coverage scope",
+            TraceReviewEvidence.ScopeHeaders(),
+            TraceReviewEvidence.ScopeRows(package),
+            TraceReviewEvidence.ScopeStatement());
+        AppendTable(
+            html,
+            "Trace gaps",
+            TraceReviewEvidence.GapHeaders(),
+            TraceReviewEvidence.GapRows(package),
+            "One row per gap the process rules reported, with the owner to follow up and the relation the rule expected. No severity and no score are assigned.");
+        AppendTable(
+            html,
+            "Link evidence",
+            TraceReviewEvidence.EvidenceHeaders(),
+            TraceReviewEvidence.EvidenceRows(package),
+            "Every link with the declaration it came from and both endpoints' file:line; open the Markdown at that line to read the source.");
     }
 
     private static void AppendMatrix(StringBuilder html, TraceReviewPackage package)

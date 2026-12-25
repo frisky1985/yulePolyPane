@@ -29,9 +29,12 @@ internal static class TraceReviewOpenXml
         }
 
         AddTable(body, "Process assurance", ProcessHeaders, TraceReviewContent.ProcessRows(package));
+        AddTable(body, "Coverage scope", TraceReviewEvidence.ScopeHeaders(), TraceReviewEvidence.ScopeRows(package));
+        AddTable(body, "Trace gaps", TraceReviewEvidence.GapHeaders(), TraceReviewEvidence.GapRows(package));
         AddTable(body, "Managed documents", DocumentHeaders, TraceReviewContent.DocumentRows(package));
         AddTable(body, "Trace items", ItemHeaders, TraceReviewContent.ItemRows(package));
         AddTable(body, "Trace links", LinkHeaders, TraceReviewContent.LinkRows(package));
+        AddTable(body, "Link evidence", TraceReviewEvidence.EvidenceHeaders(), TraceReviewEvidence.EvidenceRows(package));
 
         if (package.SourceDocuments.Count > 0)
         {
@@ -89,6 +92,9 @@ internal static class TraceReviewOpenXml
         AddSheet(workbookPart, sheets, "Overview", ["Field", "Value"], overview);
 
         AddSheet(workbookPart, sheets, "Processes", ProcessHeaders, TraceReviewContent.ProcessRows(package));
+        AddSheet(workbookPart, sheets, "Scope", TraceReviewEvidence.ScopeHeaders(), TraceReviewEvidence.ScopeRows(package));
+        AddSheet(workbookPart, sheets, "Gaps", TraceReviewEvidence.GapHeaders(), TraceReviewEvidence.GapRows(package));
+        AddSheet(workbookPart, sheets, "Evidence", TraceReviewEvidence.EvidenceHeaders(), TraceReviewEvidence.EvidenceRows(package));
         AddSheet(workbookPart, sheets, "Coverage", CoverageHeaders, TraceReviewContent.CoverageRows(package));
         AddSheet(workbookPart, sheets, "Documents", DocumentHeaders, TraceReviewContent.DocumentRows(package));
         AddSheet(workbookPart, sheets, "Items", ItemHeaders, TraceReviewContent.ItemRows(package));

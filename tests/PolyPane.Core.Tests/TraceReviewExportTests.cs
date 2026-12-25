@@ -110,6 +110,51 @@ public sealed class TraceReviewExportTests
     }
 
     [Fact]
+    public async Task Export_adds_scope_gaps_and_link_evidence_for_auditors()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root);
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html, TraceExportFormat.Xlsx, TraceExportFormat.Pdf],
+            new DateTimeOffset(2026, 12, 23, 11, 30, 0, TimeSpan.Zero));
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        Assert.Contains("Coverage scope", html, StringComparison.Ordinal);
+        Assert.Contains("of 21 processes", html, StringComparison.Ordinal);
+        Assert.Contains("HWE.1", html, StringComparison.Ordinal);
+        Assert.Contains("Trace gaps", html, StringComparison.Ordinal);
+        Assert.Contains("Link evidence", html, StringComparison.Ordinal);
+        Assert.Contains(".md:", html, StringComparison.Ordinal);
+
+        var matrix = TraceMatrix.FromBaseline(baseline);
+        var gaps = matrix.Rows
+            .SelectMany(row => row.Cells
+                .Where(cell => cell.HasGap)
+                .Select(cell => (row.Node.Id, cell.Process)))
+            .ToList();
+
+        using var sheet = SpreadsheetDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.xlsx"), false);
+        var workbook = sheet.WorkbookPart!;
+        var names = workbook.Workbook.Sheets!.Elements<S.Sheet>().Select(item => item.Name?.Value).ToList();
+        Assert.Contains("Scope", names);
+        Assert.Contains("Gaps", names);
+        Assert.Contains("Evidence", names);
+
+        var text = workbook.WorksheetParts.Select(part => part.Worksheet.InnerText).Aggregate(string.Concat);
+        Assert.Contains("HWE.1", text, StringComparison.Ordinal);
+        Assert.Contains(".md:", text, StringComparison.Ordinal);
+        foreach (var gap in gaps)
+        {
+            Assert.Contains(gap.Id, text, StringComparison.Ordinal);
+        }
+
+        var pdf = await File.ReadAllBytesAsync(Path.Combine(result.DirectoryPath, "trace-review.pdf"));
+        Assert.True(pdf.Length > 1000);
+    }
+
+    [Fact]
     public async Task Export_writes_the_coverage_page_sheet_and_manifest_counts()
     {
         using var temp = new TempDirectory();

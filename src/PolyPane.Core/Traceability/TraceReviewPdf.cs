@@ -38,9 +38,12 @@ internal static class TraceReviewPdf
                         TraceReviewContent.Metadata(package).Select(item => (IReadOnlyList<string>)[item.Label, item.Value]).ToList(),
                         [1, 5]);
                     AddTable(column, "Process assurance", ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"], TraceReviewContent.ProcessRows(package), [2, 2, 1, 1, 1, 1]);
+                    AddTable(column, "Coverage scope", TraceReviewEvidence.ScopeHeaders(), TraceReviewEvidence.ScopeRows(package), [2, 2, 1, 1, 1]);
+                    AddTable(column, "Trace gaps", TraceReviewEvidence.GapHeaders(), TraceReviewEvidence.GapRows(package), [2, 3, 3, 2, 2, 2, 2, 5]);
                     AddTable(column, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package), [2, 3, 1, 2, 2, 2, 3]);
                     AddTable(column, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package), [2, 3, 3, 2, 2, 2, 2, 2, 4]);
                     AddTable(column, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package), [3, 2, 3, 2, 2]);
+                    AddTable(column, "Link evidence", TraceReviewEvidence.EvidenceHeaders(), TraceReviewEvidence.EvidenceRows(package), [2, 2, 2, 2, 2, 3, 3, 3]);
                     AddTable(
                         column,
                         "Trace chains",
