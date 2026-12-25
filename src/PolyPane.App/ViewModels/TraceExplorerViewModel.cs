@@ -974,12 +974,20 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private void ShowItemTemplate()
     {
         AuthoringMode = AuthoringMode == "Item" ? string.Empty : "Item";
+        if (IsItemTemplate)
+        {
+            IsDeliverExpanded = true;
+        }
     }
 
     [RelayCommand]
     private void ShowDocumentTemplate()
     {
         AuthoringMode = AuthoringMode == "Document" ? string.Empty : "Document";
+        if (IsDocumentTemplate)
+        {
+            IsDeliverExpanded = true;
+        }
     }
 
     [RelayCommand]

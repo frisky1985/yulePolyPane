@@ -1,6 +1,6 @@
 # 渐进披露：把 17 张卡折成三段
 
-- 版本：v2.20.0 / v2.20.1
+- 版本：v2.20.0–v2.20.2
 - 关联：[专家检视](../assessments/2026-12-25-expert-panel-review.md)（S5）
 
 ## 1. 问题
@@ -39,6 +39,10 @@
 
 命令面板 `view` 分支增加四个命中项：`view assess` / `view deliver` / `view connect` / `view activity`。后三项展开对应段；`view assess` 将 `IsAssessExpanded` 置为 true 并收起其余三段，保证命令有可见效果（`Expander` 双向绑定，展开后用户自己滚动）。
 
+### 2.4 创作入口回归修复（v2.20.2）
+
+`AUTHORING` 位于默认收起的 `DELIVER` 中，导致工具栏 `+ Item` / `+ Doc` 虽然切换了 `AuthoringMode`，用户却看不到面板。两个命令在打开对应模板时必须同时展开 `DELIVER`；关闭模板时不改变用户的折叠选择。
+
 ## 3. 有意保留
 
 - 不做 tab：评估场景需要一屏同时看到判定与条目（E1 的反对意见）。
@@ -50,5 +54,6 @@
 - 新图扫描后：`IsAssessExpanded = true`，`IsDeliverExpanded`、`IsConnectExpanded`、`IsActivityExpanded` 均为 false。
 - 面板 `view deliver` 命中后 `IsDeliverExpanded = true`；随后执行 `view assess`，其余三段全部收起。
 - 段标题摘要随连接器、基线与导出状态更新；`CONNECT` 在前一状态为空时回落到下一项。
-- 全量 `dotnet test`：478 全绿（Core 470 + App 8）；`dotnet build`：0 警告。
+- 工具栏 `+ Item` 与 `+ Doc` 在 `DELIVER` 默认收起时也能显示对应创作面板。
+- 全量 `dotnet test`：479 全绿（Core 470 + App 9）；`dotnet build`：0 警告。
 - XAML 编译绑定不报错（`Expander.Header` 内容仍是普通 `TextBlock`，模板 `x:DataType` 未变）。

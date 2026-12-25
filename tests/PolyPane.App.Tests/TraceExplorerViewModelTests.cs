@@ -231,6 +231,31 @@ public sealed class TraceExplorerViewModelTests
         viewModel.ExportTitle = "4 formats exported";
         Assert.Equal("Baseline BL-1 · 4 formats exported", viewModel.DeliverStatusText);
     }
+
+    [AvaloniaFact]
+    public async Task Authoring_commands_reveal_the_collapsed_delivery_section()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        Assert.False(viewModel.IsDeliverExpanded);
+
+        viewModel.ShowItemTemplateCommand.Execute(null);
+
+        Assert.True(viewModel.IsItemTemplate);
+        Assert.True(viewModel.IsDeliverExpanded);
+
+        viewModel.CancelAuthoringCommand.Execute(null);
+        viewModel.IsDeliverExpanded = false;
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+
+        Assert.True(viewModel.IsDocumentTemplate);
+        Assert.True(viewModel.IsDeliverExpanded);
+    }
 }
 
 /// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>

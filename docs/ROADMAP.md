@@ -35,7 +35,7 @@
 - [x] M2 扩展: HWE 追溯规则——新增 `HardwareRequirement/Architecture/DetailedDesign/QualificationTest` 与 `HWE.1-4` 过程，补齐 4 条规则（含 SYS.2/SYS.3 → HWE.2 分配）、Excel 硬件页名提示、导入关系推断、测试/设计类清单与链路图层；整备度总状态只统计有条目的过程，`Scope` 声明改为动态生成“15 of 21”（v2.17.0，见 `docs/staging/specs/2026-12-25-hardware-trace-rules.md`）。
 - [x] M2 扩展: 无头 UI 冒烟——新增 `tests/PolyPane.App.Tests`（xunit + `Avalonia.Headless.XUnit` + `Avalonia.Skia`），在 Dispatcher 线程上驱动真实 `TraceExplorerViewModel`：扫描填充表格/整备度/诊断、空目录保持空表、Excel 改两笔后 `Apply changes` 写回 Markdown 并重扫；补齐“无 GUI 环境下界面命令链”的回归证据（v2.18.0，见 `docs/staging/specs/2026-12-25-headless-ui-smoke.md`）。
 - [x] M2 扩展: 首次五分钟——空状态改为三步入职卡（打开项目/试用示例/导入表格，复用既有命令）、示例换成现行短语法、扫描后给一条「下一步」提示（含冻结基线缺什么的说明）、内置术语表与 `glossary` 命令、左栏导航 `Process` → `Trace`（v2.19.0，见 `docs/staging/specs/2026-12-25-first-run-and-glossary.md` 与 `docs/assessments/2026-12-25-expert-panel-review.md`）。
-- [x] M2 扩展: 渐进披露——集成（Feishu/文档/GitLab/团队/审批）、交付（基线/导出/模板/规则）、活动日志三段就地折叠，默认只留判定与条目区；段标题保留实时状态摘要，命令面板补 `view assess|deliver|connect|activity`，其中 `view assess` 一键收起其余三段（v2.20.0/v2.20.1，见 `docs/staging/specs/2026-12-25-progressive-disclosure.md`）。
+- [x] M2 扩展: 渐进披露——集成（Feishu/文档/GitLab/团队/审批）、交付（基线/导出/模板/规则）、活动日志三段就地折叠，默认只留判定与条目区；段标题保留实时状态摘要，命令面板补 `view assess|deliver|connect|activity`，其中 `view assess` 一键收起其余三段；工具栏 `+ Item` / `+ Doc` 会自动展开创作面板所在段（v2.20.0–v2.20.2，见 `docs/staging/specs/2026-12-25-progressive-disclosure.md`）。
 - [x] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。（M4.1 快照服务、M4.2 角色与四眼审批、M4.3 组织模板与跨项目审计已完成，v2.8.0 收口）
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。
