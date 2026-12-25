@@ -291,7 +291,9 @@ public static class TraceExcelTemplateExporter
                 [TraceExcelColumnRole.Title] = node.Title,
                 [TraceExcelColumnRole.Kind] = node.Kind.ToString(),
                 [TraceExcelColumnRole.Owner] = node.GetAttribute(TraceAttributeNames.Owner) ?? string.Empty,
-                [TraceExcelColumnRole.Status] = node.GetAttribute(TraceAttributeNames.Status) ?? string.Empty
+                [TraceExcelColumnRole.Status] = node.GetAttribute(TraceAttributeNames.Status) ?? string.Empty,
+                [TraceExcelColumnRole.Verification] = node.GetAttribute(TraceAttributeNames.Verification) ?? string.Empty,
+                [TraceExcelColumnRole.Result] = node.GetAttribute(TraceAttributeNames.Result) ?? string.Empty
             };
             var downstream = JoinTargets(outgoing.Where(relation => relation.Kind is
                 TraceRelationKind.Refines or TraceRelationKind.AllocatedTo or TraceRelationKind.Implements));

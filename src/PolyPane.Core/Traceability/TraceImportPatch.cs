@@ -220,6 +220,8 @@ public static class TraceImportPatcher
             declaration["kind"] = entry.Item.Kind.ToString();
             UpdateAttribute(declaration, TraceAttributeNames.Owner, entry.Item.Owner);
             UpdateAttribute(declaration, TraceAttributeNames.Status, entry.Item.Status);
+            UpdateAttribute(declaration, TraceAttributeNames.Verification, entry.Item.Verification);
+            UpdateAttribute(declaration, TraceAttributeNames.Result, entry.Item.Result);
             if (entry.UpdatesLinks)
             {
                 var links = new JsonArray();

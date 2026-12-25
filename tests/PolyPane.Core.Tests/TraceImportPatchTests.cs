@@ -31,7 +31,8 @@ public sealed class TraceImportPatchTests
         var graph = await ScanAsync(root);
 
         var import = Import(
-            Item("SYS-001", "Brake force", "李娜", "in_review", new TraceLinkDeclaration(TraceRelationKind.AllocatedTo, "SYSA-001")),
+            Item("SYS-001", "Brake force", "李娜", "in_review", "test", "fail",
+                new TraceLinkDeclaration(TraceRelationKind.AllocatedTo, "SYSA-001")),
             Item("SYS-003", "Parking brake"));
         var plan = TraceImportPatcher.Plan(import, graph, root, "imports/spec.md");
 
@@ -53,6 +54,8 @@ public sealed class TraceImportPatchTests
         Assert.Contains("\"title\":\"Brake force\"", rewritten, StringComparison.Ordinal);
         Assert.Contains("\"owner\":\"李娜\"", rewritten, StringComparison.Ordinal);
         Assert.Contains("\"status\":\"in_review\"", rewritten, StringComparison.Ordinal);
+        Assert.Contains("\"verification\":\"test\"", rewritten, StringComparison.Ordinal);
+        Assert.Contains("\"result\":\"fail\"", rewritten, StringComparison.Ordinal);
         Assert.Contains("allocated_to", rewritten, StringComparison.Ordinal);
 
         var rescan = await ScanAsync(root);
@@ -146,6 +149,8 @@ public sealed class TraceImportPatchTests
         string title,
         string owner = "",
         string status = "",
+        string verification = "",
+        string result = "",
         params TraceLinkDeclaration[] links) => new()
     {
         Id = id,
@@ -153,6 +158,8 @@ public sealed class TraceImportPatchTests
         Title = title,
         Owner = owner,
         Status = status,
+        Verification = verification,
+        Result = result,
         Links = links
     };
 }

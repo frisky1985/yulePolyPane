@@ -114,6 +114,25 @@ public static class TraceImportDiffer
                     $"status '{status}' → '{item.Status}'"));
             }
 
+            var verification = node.GetAttribute(TraceAttributeNames.Verification) ?? string.Empty;
+            if (item.Verification.Length > 0 &&
+                !string.Equals(verification, item.Verification, StringComparison.OrdinalIgnoreCase))
+            {
+                changes.Add(new TraceImportChange(
+                    TraceImportChangeCode.Changed,
+                    item.Id,
+                    $"verification '{verification}' → '{item.Verification}'"));
+            }
+
+            var result = node.GetAttribute(TraceAttributeNames.Result) ?? string.Empty;
+            if (item.Result.Length > 0 && !string.Equals(result, item.Result, StringComparison.OrdinalIgnoreCase))
+            {
+                changes.Add(new TraceImportChange(
+                    TraceImportChangeCode.Changed,
+                    item.Id,
+                    $"result '{result}' → '{item.Result}'"));
+            }
+
             if (!linkKinds.Contains(item.Kind))
             {
                 continue;

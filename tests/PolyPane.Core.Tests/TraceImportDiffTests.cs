@@ -133,6 +133,26 @@ public sealed class TraceImportDiffTests
     }
 
     [Fact]
+    public async Task Verification_and_result_changes_are_reported()
+    {
+        using var temp = new TempDirectory();
+        var graph = await BuildGraphAsync(temp, """
+            ```polypane
+            {"id":"SYS-001","kind":"SystemRequirement","title":"Brake","attributes":{"verification":"inspection","result":"pass"}}
+            ```
+            """);
+
+        var diff = TraceImportDiffer.Compare(
+            Import(Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake",
+                verification: "test", result: "fail")),
+            graph);
+
+        Assert.Equal(2, diff.Changed);
+        Assert.Contains(diff.Changes, change => change.Detail == "verification 'inspection' → 'test'");
+        Assert.Contains(diff.Changes, change => change.Detail == "result 'pass' → 'fail'");
+    }
+
+    [Fact]
     public async Task An_import_without_attributes_never_reports_attribute_changes()
     {
         using var temp = new TempDirectory();
@@ -185,6 +205,8 @@ public sealed class TraceImportDiffTests
         string title,
         string owner = "",
         string status = "",
+        string verification = "",
+        string result = "",
         params TraceLinkDeclaration[] links) => new()
     {
         Id = id,
@@ -192,6 +214,8 @@ public sealed class TraceImportDiffTests
         Title = title,
         Owner = owner,
         Status = status,
+        Verification = verification,
+        Result = result,
         Links = links
     };
 }

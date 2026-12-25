@@ -15,6 +15,8 @@ public enum TraceImportChecklistCode
     MissingIdentifier,
     UnknownKind,
     UnknownStatus,
+    UnknownVerification,
+    UnknownResult,
     SkippedImage,
     SkippedEmptyParagraph,
     SkippedEmptyRow,
@@ -55,6 +57,12 @@ public sealed record TraceImportItem
 
     /// <summary>Canonical status value, when the source carries one.</summary>
     public string Status { get; init; } = string.Empty;
+
+    /// <summary>Canonical verification method, when the source carries one.</summary>
+    public string Verification { get; init; } = string.Empty;
+
+    /// <summary>Canonical test result, when the source carries one.</summary>
+    public string Result { get; init; } = string.Empty;
 
     /// <summary>Relations resolved from the source's downstream or test-case columns.</summary>
     public IReadOnlyList<TraceLinkDeclaration> Links { get; init; } = [];
@@ -493,11 +501,17 @@ internal static class TraceImportDeclaration
         TraceImportItem item,
         string? owner = null,
         string? status = null,
-        IReadOnlyList<TraceImportLink>? links = null)
+        IReadOnlyList<TraceImportLink>? links = null,
+        string? verification = null,
+        string? result = null)
     {
         var processes = TraceProcessRules.DefaultProcessFor(item.Kind) is { } process
             ? new[] { process }
             : [];
+        owner = string.IsNullOrWhiteSpace(owner) ? item.Owner : owner;
+        status = string.IsNullOrWhiteSpace(status) ? item.Status : status;
+        verification = string.IsNullOrWhiteSpace(verification) ? item.Verification : verification;
+        result = string.IsNullOrWhiteSpace(result) ? item.Result : result;
         var attributes = new Dictionary<string, object?>
         {
             ["status"] = string.IsNullOrWhiteSpace(status) ? "draft" : status
@@ -505,6 +519,16 @@ internal static class TraceImportDeclaration
         if (!string.IsNullOrWhiteSpace(owner))
         {
             attributes["owner"] = owner.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(verification))
+        {
+            attributes[TraceAttributeNames.Verification] = verification.Trim().ToLowerInvariant();
+        }
+
+        if (!string.IsNullOrWhiteSpace(result))
+        {
+            attributes[TraceAttributeNames.Result] = result.Trim().ToLowerInvariant();
         }
 
         var declaration = new Dictionary<string, object?>

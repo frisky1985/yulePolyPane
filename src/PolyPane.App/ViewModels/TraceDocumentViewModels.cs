@@ -90,6 +90,8 @@ public sealed class TraceImportChecklistEntryViewModel
             TraceImportChecklistCode.MissingIdentifier => "MISSING ID",
             TraceImportChecklistCode.UnknownKind => "KIND",
             TraceImportChecklistCode.UnknownStatus => "STATUS",
+            TraceImportChecklistCode.UnknownVerification => "VERIFY METHOD",
+            TraceImportChecklistCode.UnknownResult => "TEST RESULT",
             TraceImportChecklistCode.SkippedImage => "IMAGE",
             TraceImportChecklistCode.SkippedEmptyParagraph => "EMPTY",
             TraceImportChecklistCode.SkippedEmptyRow => "EMPTY ROW",

@@ -11,7 +11,7 @@ public sealed class TraceExcelTemplateExportTests
         # Demo project
 
         ```polypane
-        {"id":"SYS2-001","kind":"SystemRequirement","title":"防夹力限制","attributes":{"owner":"张伟","status":"approved"},"links":[{"type":"allocated_to","target":"SYS3-001"}]}
+        {"id":"SYS2-001","kind":"SystemRequirement","title":"防夹力限制","attributes":{"owner":"张伟","status":"approved","verification":"test","result":"pass"},"links":[{"type":"allocated_to","target":"SYS3-001"}]}
         ```
 
         ```polypane
@@ -36,9 +36,10 @@ public sealed class TraceExcelTemplateExportTests
                 [],
                 [
                     "系统需求标识 System Requirement ID", "标题 Title", "负责人 Owner",
-                    "状态 Status", "下游元素 Downstream Element", "测试用例 Test Case"
+                    "状态 Status", "下游元素 Downstream Element", "测试用例 Test Case",
+                    "验证方法 Verification Method", "验证结果 Verification Result"
                 ],
-                ["SYS2-900", "模板示例", "张三", "工程", "SYS3-900"]
+                ["SYS2-900", "模板示例", "张三", "工程", "SYS3-900", "", "", ""]
             ]),
             ("系统架构元素清单", [
                 ["系统架构元素标识 System Architectural Element ID", "标题 Title", "负责人 Owner"],
@@ -61,6 +62,8 @@ public sealed class TraceExcelTemplateExportTests
         Assert.Equal("张伟", ReadCell(exported, "系统需求清单", "C5"));
         Assert.Equal("approved", ReadCell(exported, "系统需求清单", "D5"));
         Assert.Equal("SYS3-001", ReadCell(exported, "系统需求清单", "E5"));
+        Assert.Equal("test", ReadCell(exported, "系统需求清单", "G5"));
+        Assert.Equal("pass", ReadCell(exported, "系统需求清单", "H5"));
         Assert.Equal("SYS2-002", ReadCell(exported, "系统需求清单", "A6"));
         Assert.Equal("SYS3-001", ReadCell(exported, "系统架构元素清单", "A2"));
 

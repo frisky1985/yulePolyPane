@@ -11,7 +11,9 @@ internal enum TraceExcelColumnRole
     Owner,
     Status,
     Downstream,
-    TestCase
+    TestCase,
+    Verification,
+    Result
 }
 
 /// <summary>
@@ -132,7 +134,22 @@ internal static class TraceExcelLayout
             return TraceExcelColumnRole.Owner;
         }
 
-        return EndsWithAny(normalized, "status", "状态") ? TraceExcelColumnRole.Status : null;
+        if (EndsWithAny(normalized, "status", "状态"))
+        {
+            return TraceExcelColumnRole.Status;
+        }
+
+        if (normalized.Contains("result", StringComparison.Ordinal) ||
+            normalized.Contains("结果", StringComparison.Ordinal))
+        {
+            return TraceExcelColumnRole.Result;
+        }
+
+        return normalized.Contains("verification", StringComparison.Ordinal) ||
+               normalized.Contains("验证方法", StringComparison.Ordinal) ||
+               normalized.Contains("验证方式", StringComparison.Ordinal)
+            ? TraceExcelColumnRole.Verification
+            : null;
     }
 
     private static bool EndsWithAny(string normalized, params string[] suffixes) =>

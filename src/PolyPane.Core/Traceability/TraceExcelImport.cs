@@ -188,6 +188,45 @@ public static class TraceExcelImporter
             ["失效"] = "obsolete"
         };
 
+        /// <summary>Verification words used by real templates.</summary>
+        private static readonly Dictionary<string, string> VerificationAliases = new(StringComparer.Ordinal)
+        {
+            ["分析"] = "analysis",
+            ["审查"] = "inspection",
+            ["检查"] = "inspection",
+            ["走查"] = "inspection",
+            ["评审"] = "inspection",
+            ["review"] = "inspection",
+            ["测试"] = "test",
+            ["试验"] = "test",
+            ["演示"] = "demonstration",
+            ["示范"] = "demonstration"
+        };
+
+        /// <summary>Result words used by real templates.</summary>
+        private static readonly Dictionary<string, string> ResultAliases = new(StringComparer.Ordinal)
+        {
+            ["ok"] = "pass",
+            ["passed"] = "pass",
+            ["通过"] = "pass",
+            ["已通过"] = "pass",
+            ["合格"] = "pass",
+            ["failed"] = "fail",
+            ["ng"] = "fail",
+            ["失败"] = "fail",
+            ["不合格"] = "fail",
+            ["不通过"] = "fail",
+            ["block"] = "blocked",
+            ["阻塞"] = "blocked",
+            ["挂起"] = "blocked",
+            ["notrun"] = "not_run",
+            ["notexecuted"] = "not_run",
+            ["pending"] = "not_run",
+            ["未执行"] = "not_run",
+            ["未运行"] = "not_run",
+            ["待测"] = "not_run"
+        };
+
         private readonly string _fileName;
         private readonly TraceNodeKind _defaultKind;
         private readonly HashSet<uint> _dateStyles;
@@ -387,13 +426,31 @@ public static class TraceExcelImporter
                 var kind = ResolveKind(name, id, location, Cell(cells, columns, TraceExcelColumnRole.Kind));
                 var owner = Cell(cells, columns, TraceExcelColumnRole.Owner);
                 var status = ResolveStatus(id, location, Cell(cells, columns, TraceExcelColumnRole.Status));
+                var verification = ResolveAttribute(
+                    id,
+                    location,
+                    Cell(cells, columns, TraceExcelColumnRole.Verification),
+                    TraceAttributeNames.VerificationValues,
+                    VerificationAliases,
+                    TraceImportChecklistCode.UnknownVerification,
+                    "verification method");
+                var result = ResolveAttribute(
+                    id,
+                    location,
+                    Cell(cells, columns, TraceExcelColumnRole.Result),
+                    TraceAttributeNames.ResultValues,
+                    ResultAliases,
+                    TraceImportChecklistCode.UnknownResult,
+                    "test result");
                 var item = new TraceImportItem
                 {
                     Id = id,
                     Title = Cell(cells, columns, TraceExcelColumnRole.Title),
                     Kind = kind,
                     Owner = owner,
-                    Status = status ?? string.Empty
+                    Status = status ?? string.Empty,
+                    Verification = verification ?? string.Empty,
+                    Result = result ?? string.Empty
                 };
                 _items.Add(item);
                 var draft = new DraftItem
@@ -534,14 +591,31 @@ public static class TraceExcelImporter
             return _defaultKind;
         }
 
-        private string? ResolveStatus(string id, string location, string value)
+        private string? ResolveStatus(string id, string location, string value) =>
+            ResolveAttribute(
+                id,
+                location,
+                value,
+                TraceAttributeNames.StatusValues,
+                StatusAliases,
+                TraceImportChecklistCode.UnknownStatus,
+                "status");
+
+        private string? ResolveAttribute(
+            string id,
+            string location,
+            string value,
+            IReadOnlyList<string> allowed,
+            IReadOnlyDictionary<string, string> aliases,
+            TraceImportChecklistCode code,
+            string noun)
         {
             if (value.Length == 0)
             {
                 return null;
             }
 
-            foreach (var candidate in TraceAttributeNames.StatusValues)
+            foreach (var candidate in allowed)
             {
                 if (string.Equals(candidate, value, StringComparison.OrdinalIgnoreCase))
                 {
@@ -549,17 +623,17 @@ public static class TraceExcelImporter
                 }
             }
 
-            if (StatusAliases.TryGetValue(TraceExcelLayout.Normalize(value), out var canonical))
+            if (aliases.TryGetValue(TraceExcelLayout.Normalize(value), out var canonical))
             {
                 return canonical;
             }
 
             _checklist.Add(new TraceImportChecklistEntry
             {
-                Code = TraceImportChecklistCode.UnknownStatus,
+                Code = code,
                 Identifier = id,
                 Location = location,
-                Message = $"'{value}' is not a known status; '{id}' keeps the default draft status."
+                Message = $"'{value}' is not a known {noun}; '{id}' keeps the default."
             });
             return null;
         }

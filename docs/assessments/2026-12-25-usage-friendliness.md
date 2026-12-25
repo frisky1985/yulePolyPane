@@ -59,3 +59,4 @@
 | v2.13.0 | 改进项 3：导入差异清单（新增/变化/缺失/关系增删，限覆盖种类），摘要进导入面板、明细进 REVIEW NOTES | `docs/staging/specs/2026-12-25-import-diff.md` |
 | v2.14.0 | 改进项 3 收口：`Apply changes` 把差异写成 Markdown 变更——新条目追加、已有声明就地改写 `title`/`kind`/`links` 并保留其余键；缺失不删、冲突跳过、幂等 | `docs/staging/specs/2026-12-25-import-patch-apply.md` |
 | v2.15.0 | 属性列收口：`Owner`/`Status` 进入条目模型，模板词归一（接受→approved、开发→draft、待评审→in_review），差异比较属性变化，补丁改写 `attributes` 并保留其余键 | `docs/staging/specs/2026-12-25-attribute-columns.md` |
+| v2.16.0 | 验证/结果列：`verification`/`result` 角色与模板词归一，贯通条目、差异、补丁与模板回填 | `docs/staging/specs/2026-12-25-verification-result-columns.md` |
