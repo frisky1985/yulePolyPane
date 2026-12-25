@@ -612,6 +612,17 @@
               </StackPanel>
             </Border>
 
+          <Expander IsExpanded="{Binding IsConnectExpanded, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch">
+            <Expander.Header>
+              <StackPanel Spacing="0">
+                <TextBlock Classes="eyebrow" Text="CONNECT" />
+                <TextBlock Text="Feishu, docs, GitLab, team and approvals"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+            </Expander.Header>
+            <StackPanel Spacing="12">
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
@@ -939,6 +950,8 @@
                 </Border>
               </StackPanel>
             </Border>
+            </StackPanel>
+          </Expander>
 
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
@@ -1369,6 +1382,17 @@
           </StackPanel>
 
           <StackPanel Grid.Row="2" Grid.Column="1" Spacing="12" Margin="0,12,0,0">
+          <Expander IsExpanded="{Binding IsDeliverExpanded, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch">
+            <Expander.Header>
+              <StackPanel Spacing="0">
+                <TextBlock Classes="eyebrow" Text="DELIVER" />
+                <TextBlock Text="Baseline, review exports, templates and rules"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+            </Expander.Header>
+            <StackPanel Spacing="12">
             <Border IsVisible="{Binding IsAuthoring}"
                     Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource AccentBrush}"
@@ -2113,7 +2137,20 @@
                 </ScrollViewer>
               </StackPanel>
             </Border>
+            </StackPanel>
+          </Expander>
 
+          <Expander IsExpanded="{Binding IsActivityExpanded, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch">
+            <Expander.Header>
+              <StackPanel Spacing="0">
+                <TextBlock Classes="eyebrow" Text="ACTIVITY LOG" />
+                <TextBlock Text="Audit trail and recent operations"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+            </Expander.Header>
+            <StackPanel Spacing="12">
             <Border IsVisible="{Binding HasAuditEntries}"
                     Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
@@ -2150,6 +2187,8 @@
                         ToolTip.Tip="Show .polypane/trace/audit.jsonl in the Files view" />
               </StackPanel>
             </Border>
+            </StackPanel>
+          </Expander>
 
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"

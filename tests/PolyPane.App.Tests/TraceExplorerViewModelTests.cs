@@ -173,6 +173,32 @@ public sealed class TraceExplorerViewModelTests
             Assert.Contains(TraceGlossary.Entries, entry => entry.Term == process);
         }
     }
+
+    [AvaloniaFact]
+    public async Task Sections_start_collapsed_and_the_palette_opens_them()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.IsAssessExpanded);
+        Assert.False(viewModel.IsDeliverExpanded);
+        Assert.False(viewModel.IsConnectExpanded);
+        Assert.False(viewModel.IsActivityExpanded);
+
+        viewModel.OpenCommandPalette();
+        viewModel.CommandPaletteText = "view deliver";
+        var entry = viewModel.CommandPaletteItems
+            .First(item => item.Label.Contains("deliver", StringComparison.OrdinalIgnoreCase));
+        entry.RunCommand.Execute(null);
+
+        Assert.True(viewModel.IsDeliverExpanded);
+    }
 }
 
 /// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>

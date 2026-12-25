@@ -71,6 +71,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isGlossaryExpanded;
 
+    [ObservableProperty]
+    private bool _isAssessExpanded = true;
+
+    [ObservableProperty]
+    private bool _isDeliverExpanded;
+
+    [ObservableProperty]
+    private bool _isConnectExpanded;
+
+    [ObservableProperty]
+    private bool _isActivityExpanded;
+
     public IReadOnlyList<TraceGlossaryEntry> GlossaryEntries => TraceGlossary.Entries;
 
     public ObservableCollection<WelcomeStepViewModel> WelcomeSteps { get; } = [];
@@ -3454,6 +3466,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         else if (text.StartsWith("view ", StringComparison.OrdinalIgnoreCase))
         {
             var query = text[5..].Trim();
+            (string Label, string Detail, Action Expand)[] sections =
+            [
+                ("assess", "Show the assurance, coverage and item detail cards", () => IsAssessExpanded = true),
+                ("deliver", "Show baseline, exports, templates and rules", () => IsDeliverExpanded = true),
+                ("connect", "Show Feishu, docs, GitLab, team and approvals", () => IsConnectExpanded = true),
+                ("activity", "Show audit and the recent operations log", () => IsActivityExpanded = true)
+            ];
+            foreach (var section in sections.Where(section => section.Label.Contains(query, StringComparison.OrdinalIgnoreCase)))
+            {
+                Add($"Section: {section.Label}", section.Detail, section.Expand);
+            }
+
             foreach (var view in _savedViews.Where(view => view.Name.Contains(query, StringComparison.OrdinalIgnoreCase)))
             {
                 Add($"View: {view.Name}", "Apply saved view", () => SelectedSavedView = view);
