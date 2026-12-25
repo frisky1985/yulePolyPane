@@ -48,6 +48,8 @@ public sealed class TraceExcelImportTests
         Assert.Equal("SWER-001", item.Id);
         Assert.Equal("Braking controller", item.Title);
         Assert.Equal(TraceNodeKind.SoftwareRequirement, item.Kind);
+        Assert.Equal("alice", item.Owner);
+        Assert.Equal("approved", item.Status);
         Assert.Empty(result.Checklist);
 
         temp.WriteFile("imports/swe.md", result.Markdown);
@@ -304,5 +306,35 @@ public sealed class TraceExcelImportTests
         Assert.Empty(result.Items);
         Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.UnsupportedTable
                                                    && entry.Message.Contains("empty", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Status_words_from_real_templates_map_to_canonical_values()
+    {
+        using var temp = new TempDirectory();
+        var path = ExcelWorkbookBuilder.Create(
+            Path.Combine(temp.Root, "tracking.xlsx"),
+            ("系统需求清单", [
+                ["系统需求标识 System Requirement ID", "标题 Title", "负责人 Owner", "状态 Status"],
+                ["SYS2-001", "防夹力限制", "张伟", "接受"],
+                ["SYS2-002", "反转响应时间", "李娜", "开发"],
+                ["SYS2-003", "异常处理", "王强", "待评审"],
+                ["SYS2-004", "未知状态", "赵敏", "??"]
+            ]));
+
+        var result = TraceExcelImporter.ConvertFile(path);
+
+        Assert.Equal("approved", Assert.Single(result.Items, item => item.Id == "SYS2-001").Status);
+        Assert.Equal("draft", Assert.Single(result.Items, item => item.Id == "SYS2-002").Status);
+        Assert.Equal("in_review", Assert.Single(result.Items, item => item.Id == "SYS2-003").Status);
+        Assert.Equal(string.Empty, Assert.Single(result.Items, item => item.Id == "SYS2-004").Status);
+        Assert.All(result.Items, item => Assert.False(string.IsNullOrWhiteSpace(item.Owner)));
+        Assert.Contains(result.Checklist, entry => entry.Code == TraceImportChecklistCode.UnknownStatus);
+
+        temp.WriteFile("imports/tracking.md", result.Markdown);
+        var scan = await new MarkdownTraceScanner().ScanAsync(temp.Root);
+        var approved = Assert.Single(scan.Declarations, item => item.Id == "SYS2-001");
+        Assert.Equal("approved", approved.GetAttribute(TraceAttributeNames.Status));
+        Assert.Equal("张伟", approved.GetAttribute(TraceAttributeNames.Owner));
     }
 }

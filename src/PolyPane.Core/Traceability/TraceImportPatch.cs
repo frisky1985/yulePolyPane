@@ -218,6 +218,8 @@ public static class TraceImportPatcher
             }
 
             declaration["kind"] = entry.Item.Kind.ToString();
+            UpdateAttribute(declaration, TraceAttributeNames.Owner, entry.Item.Owner);
+            UpdateAttribute(declaration, TraceAttributeNames.Status, entry.Item.Status);
             if (entry.UpdatesLinks)
             {
                 var links = new JsonArray();
@@ -248,6 +250,22 @@ public static class TraceImportPatcher
         }
 
         return new TraceImportPatchResult(files, skipped, appended, rewritten);
+    }
+
+    private static void UpdateAttribute(JsonObject declaration, string name, string value)
+    {
+        if (value.Length == 0)
+        {
+            return;
+        }
+
+        if (declaration["attributes"] is not JsonObject attributes)
+        {
+            attributes = [];
+            declaration["attributes"] = attributes;
+        }
+
+        attributes[name] = value;
     }
 
     private static (int Open, int Close)? FindBlock(List<string> lines, string nodeId)

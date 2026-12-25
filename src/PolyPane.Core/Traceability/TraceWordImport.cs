@@ -50,6 +50,12 @@ public sealed record TraceImportItem
     public required TraceNodeKind Kind { get; init; }
     public string Body { get; init; } = string.Empty;
 
+    /// <summary>Owner column, when the source carries one.</summary>
+    public string Owner { get; init; } = string.Empty;
+
+    /// <summary>Canonical status value, when the source carries one.</summary>
+    public string Status { get; init; } = string.Empty;
+
     /// <summary>Relations resolved from the source's downstream or test-case columns.</summary>
     public IReadOnlyList<TraceLinkDeclaration> Links { get; init; } = [];
 }

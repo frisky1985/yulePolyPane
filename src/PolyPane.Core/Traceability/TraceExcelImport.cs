@@ -145,6 +145,49 @@ public static class TraceExcelImporter
 
     private sealed class Converter
     {
+        /// <summary>Status words used by real templates, mapped onto the canonical values.</summary>
+        private static readonly Dictionary<string, string> StatusAliases = new(StringComparer.Ordinal)
+        {
+            ["draft"] = "draft",
+            ["wip"] = "draft",
+            ["inprogress"] = "draft",
+            ["开发"] = "draft",
+            ["开发中"] = "draft",
+            ["进行中"] = "draft",
+            ["草稿"] = "draft",
+            ["新建"] = "draft",
+            ["待定"] = "draft",
+            ["inreview"] = "in_review",
+            ["review"] = "in_review",
+            ["underreview"] = "in_review",
+            ["评审"] = "in_review",
+            ["评审中"] = "in_review",
+            ["审核中"] = "in_review",
+            ["待评审"] = "in_review",
+            ["approved"] = "approved",
+            ["accept"] = "approved",
+            ["accepted"] = "approved",
+            ["release"] = "approved",
+            ["released"] = "approved",
+            ["接受"] = "approved",
+            ["已接受"] = "approved",
+            ["批准"] = "approved",
+            ["已批准"] = "approved",
+            ["通过"] = "approved",
+            ["发布"] = "approved",
+            ["已发布"] = "approved",
+            ["rejected"] = "rejected",
+            ["reject"] = "rejected",
+            ["拒绝"] = "rejected",
+            ["驳回"] = "rejected",
+            ["不通过"] = "rejected",
+            ["obsolete"] = "obsolete",
+            ["deprecated"] = "obsolete",
+            ["废弃"] = "obsolete",
+            ["作废"] = "obsolete",
+            ["失效"] = "obsolete"
+        };
+
         private readonly string _fileName;
         private readonly TraceNodeKind _defaultKind;
         private readonly HashSet<uint> _dateStyles;
@@ -342,18 +385,22 @@ public static class TraceExcelImporter
 
                 _seenIds[key] = location;
                 var kind = ResolveKind(name, id, location, Cell(cells, columns, TraceExcelColumnRole.Kind));
+                var owner = Cell(cells, columns, TraceExcelColumnRole.Owner);
+                var status = ResolveStatus(id, location, Cell(cells, columns, TraceExcelColumnRole.Status));
                 var item = new TraceImportItem
                 {
                     Id = id,
                     Title = Cell(cells, columns, TraceExcelColumnRole.Title),
-                    Kind = kind
+                    Kind = kind,
+                    Owner = owner,
+                    Status = status ?? string.Empty
                 };
                 _items.Add(item);
                 var draft = new DraftItem
                 {
                     Item = item,
-                    Owner = Cell(cells, columns, TraceExcelColumnRole.Owner),
-                    Status = ResolveStatus(id, location, Cell(cells, columns, TraceExcelColumnRole.Status))
+                    Owner = owner,
+                    Status = status
                 };
                 if (_inferLinks)
                 {
@@ -500,6 +547,11 @@ public static class TraceExcelImporter
                 {
                     return candidate;
                 }
+            }
+
+            if (StatusAliases.TryGetValue(TraceExcelLayout.Normalize(value), out var canonical))
+            {
+                return canonical;
             }
 
             _checklist.Add(new TraceImportChecklistEntry

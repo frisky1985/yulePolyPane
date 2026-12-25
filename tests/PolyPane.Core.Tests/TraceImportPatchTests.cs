@@ -31,7 +31,7 @@ public sealed class TraceImportPatchTests
         var graph = await ScanAsync(root);
 
         var import = Import(
-            Item("SYS-001", "Brake force", new TraceLinkDeclaration(TraceRelationKind.AllocatedTo, "SYSA-001")),
+            Item("SYS-001", "Brake force", "李娜", "in_review", new TraceLinkDeclaration(TraceRelationKind.AllocatedTo, "SYSA-001")),
             Item("SYS-003", "Parking brake"));
         var plan = TraceImportPatcher.Plan(import, graph, root, "imports/spec.md");
 
@@ -51,7 +51,8 @@ public sealed class TraceImportPatchTests
 
         var rewritten = await File.ReadAllTextAsync(Path.Combine(root, "requirements.md"));
         Assert.Contains("\"title\":\"Brake force\"", rewritten, StringComparison.Ordinal);
-        Assert.Contains("\"owner\":\"张伟\"", rewritten, StringComparison.Ordinal);
+        Assert.Contains("\"owner\":\"李娜\"", rewritten, StringComparison.Ordinal);
+        Assert.Contains("\"status\":\"in_review\"", rewritten, StringComparison.Ordinal);
         Assert.Contains("allocated_to", rewritten, StringComparison.Ordinal);
 
         var rescan = await ScanAsync(root);
@@ -140,11 +141,18 @@ public sealed class TraceImportPatchTests
         Items = items
     };
 
-    private static TraceImportItem Item(string id, string title, params TraceLinkDeclaration[] links) => new()
+    private static TraceImportItem Item(
+        string id,
+        string title,
+        string owner = "",
+        string status = "",
+        params TraceLinkDeclaration[] links) => new()
     {
         Id = id,
         Kind = TraceNodeKind.SystemRequirement,
         Title = title,
+        Owner = owner,
+        Status = status,
         Links = links
     };
 }

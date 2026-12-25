@@ -73,7 +73,7 @@ public sealed class TraceImportDiffTests
 
         var unchanged = TraceImportDiffer.Compare(
             Import(
-                Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake", new TraceLinkDeclaration(TraceRelationKind.AllocatedTo, "SYSA-001")),
+                Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake", links: [new TraceLinkDeclaration(TraceRelationKind.AllocatedTo, "SYSA-001")]),
                 Item("SYS-002", TraceNodeKind.SystemRequirement, "Steer")),
             graph);
         Assert.True(unchanged.IsEmpty);
@@ -81,7 +81,7 @@ public sealed class TraceImportDiffTests
 
         var changed = TraceImportDiffer.Compare(
             Import(
-                Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake", new TraceLinkDeclaration(TraceRelationKind.VerifiedBy, "SYSQ-001")),
+                Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake", links: [new TraceLinkDeclaration(TraceRelationKind.VerifiedBy, "SYSQ-001")]),
                 Item("SYS-002", TraceNodeKind.SystemRequirement, "Steer")),
             graph);
         Assert.Equal(1, changed.LinksAdded);
@@ -108,6 +108,44 @@ public sealed class TraceImportDiffTests
 
         Assert.Equal(0, diff.LinksRemoved);
         Assert.Equal(0, diff.LinksAdded);
+        Assert.True(diff.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Owner_and_status_changes_are_reported()
+    {
+        using var temp = new TempDirectory();
+        var graph = await BuildGraphAsync(temp, """
+            ```polypane
+            {"id":"SYS-001","kind":"SystemRequirement","title":"Brake","attributes":{"owner":"张伟","status":"approved"}}
+            ```
+            """);
+
+        var diff = TraceImportDiffer.Compare(
+            Import(Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake", "李娜", "in_review")),
+            graph);
+
+        Assert.Equal(2, diff.Changed);
+        Assert.Contains(diff.Changes, change =>
+            change.Detail == "owner '张伟' → '李娜'");
+        Assert.Contains(diff.Changes, change =>
+            change.Detail == "status 'approved' → 'in_review'");
+    }
+
+    [Fact]
+    public async Task An_import_without_attributes_never_reports_attribute_changes()
+    {
+        using var temp = new TempDirectory();
+        var graph = await BuildGraphAsync(temp, """
+            ```polypane
+            {"id":"SYS-001","kind":"SystemRequirement","title":"Brake","attributes":{"owner":"张伟","status":"approved"}}
+            ```
+            """);
+
+        var diff = TraceImportDiffer.Compare(
+            Import(Item("SYS-001", TraceNodeKind.SystemRequirement, "Brake")),
+            graph);
+
         Assert.True(diff.IsEmpty);
     }
 
@@ -145,11 +183,15 @@ public sealed class TraceImportDiffTests
         string id,
         TraceNodeKind kind,
         string title,
+        string owner = "",
+        string status = "",
         params TraceLinkDeclaration[] links) => new()
     {
         Id = id,
         Kind = kind,
         Title = title,
+        Owner = owner,
+        Status = status,
         Links = links
     };
 }
