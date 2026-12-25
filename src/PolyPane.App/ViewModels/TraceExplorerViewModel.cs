@@ -83,6 +83,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isActivityExpanded;
 
+    public string ConnectStatusText =>
+        !string.IsNullOrWhiteSpace(FeishuStatusText) ? FeishuStatusText :
+        !string.IsNullOrWhiteSpace(GitLabStatusText) ? GitLabStatusText :
+        !string.IsNullOrWhiteSpace(TeamStatusText) ? TeamStatusText :
+        "No connector status yet.";
+
+    public string DeliverStatusText => $"{BaselineTitle} · {ExportTitle}";
+
     public IReadOnlyList<TraceGlossaryEntry> GlossaryEntries => TraceGlossary.Entries;
 
     public ObservableCollection<WelcomeStepViewModel> WelcomeSteps { get; } = [];
@@ -148,6 +156,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private bool _hasAssessments;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeliverStatusText))]
     private string _baselineTitle = "No frozen baseline";
 
     [ObservableProperty]
@@ -169,6 +178,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private bool _exportPdf = true;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeliverStatusText))]
     private string _exportTitle = "No review package exported";
 
     [ObservableProperty]
@@ -342,6 +352,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private AssuranceViewMode _assuranceView = AssuranceViewMode.VModel;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectStatusText))]
     private string _teamStatusText = "Team server not configured.";
 
     [ObservableProperty]
@@ -1346,6 +1357,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private bool _hasCoverageExport;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectStatusText))]
     private string _feishuStatusText = "Open a folder to enable Feishu sync.";
 
     [ObservableProperty]
@@ -1385,6 +1397,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private bool _hasFeishuDocPreview;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConnectStatusText))]
     private string _gitLabStatusText = "Open a folder to enable GitLab sync.";
 
     [ObservableProperty]
@@ -3468,7 +3481,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             var query = text[5..].Trim();
             (string Label, string Detail, Action Expand)[] sections =
             [
-                ("assess", "Show the assurance, coverage and item detail cards", () => IsAssessExpanded = true),
+                ("assess", "Show only the assurance, coverage and item detail cards", () =>
+                {
+                    IsAssessExpanded = true;
+                    IsDeliverExpanded = false;
+                    IsConnectExpanded = false;
+                    IsActivityExpanded = false;
+                }),
                 ("deliver", "Show baseline, exports, templates and rules", () => IsDeliverExpanded = true),
                 ("connect", "Show Feishu, docs, GitLab, team and approvals", () => IsConnectExpanded = true),
                 ("activity", "Show audit and the recent operations log", () => IsActivityExpanded = true)

@@ -617,8 +617,9 @@
             <Expander.Header>
               <StackPanel Spacing="0">
                 <TextBlock Classes="eyebrow" Text="CONNECT" />
-                <TextBlock Text="Feishu, docs, GitLab, team and approvals"
+                <TextBlock Text="{Binding ConnectStatusText}"
                            FontSize="10"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
             </Expander.Header>
@@ -1387,8 +1388,9 @@
             <Expander.Header>
               <StackPanel Spacing="0">
                 <TextBlock Classes="eyebrow" Text="DELIVER" />
-                <TextBlock Text="Baseline, review exports, templates and rules"
+                <TextBlock Text="{Binding DeliverStatusText}"
                            FontSize="10"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
             </Expander.Header>
@@ -2145,8 +2147,9 @@
             <Expander.Header>
               <StackPanel Spacing="0">
                 <TextBlock Classes="eyebrow" Text="ACTIVITY LOG" />
-                <TextBlock Text="Audit trail and recent operations"
+                <TextBlock Text="{Binding AuditStatusText}"
                            FontSize="10"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
             </Expander.Header>

@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PolyPane.Server</RootNamespace>
-    <Version>2.20.0</Version>
+    <Version>2.20.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="9.0.4" />

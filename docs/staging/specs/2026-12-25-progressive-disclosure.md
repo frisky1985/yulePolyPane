@@ -1,6 +1,6 @@
 # 渐进披露：把 17 张卡折成三段
 
-- 版本：v2.20.0
+- 版本：v2.20.0 / v2.20.1
 - 关联：[专家检视](../assessments/2026-12-25-expert-panel-review.md)（S5）
 
 ## 1. 问题
@@ -25,19 +25,19 @@
 
 ### 2.2 状态不外泄
 
-折叠不等于隐藏信息：每段标题右侧保留一行摘要，绑定既有属性，不新增计算：
+折叠不等于隐藏信息：每段标题保留下方一行摘要，直接绑定既有状态属性；只有组合文本使用只读计算属性，不引入新的业务计算：
 
 | 段 | 摘要来源 |
 | --- | --- |
-| `CONNECT` | `FeishuStatusText`、`GitLabStatusText`、`TeamStatusText` 中首个非空，前缀 `CONNECT ·` |
-| `DELIVER` | `BaselineTitle`、`ExportTitle` |
+| `CONNECT` | `ConnectStatusText`：取 `FeishuStatusText`、`GitLabStatusText`、`TeamStatusText` 中首个非空值 |
+| `DELIVER` | `DeliverStatusText`：组合 `BaselineTitle` 与 `ExportTitle` |
 | `ACTIVITY` | `AuditStatusText` |
 
 ### 2.3 ViewModel
 
 新增四个 `ObservableProperty`（默认 `IsConnectExpanded = IsDeliverExpanded = IsActivityExpanded = false`）与 `IsAssessExpanded = true`；不新增配置文件——展开状态只活在本次会话，记为有意保留。
 
-命令面板 `view` 分支增加四个命中项：`view assess` / `view deliver` / `view connect` / `view activity`，执行即展开对应段（`Expander` 双向绑定，展开后用户自己滚动）。
+命令面板 `view` 分支增加四个命中项：`view assess` / `view deliver` / `view connect` / `view activity`。后三项展开对应段；`view assess` 将 `IsAssessExpanded` 置为 true 并收起其余三段，保证命令有可见效果（`Expander` 双向绑定，展开后用户自己滚动）。
 
 ## 3. 有意保留
 
@@ -48,6 +48,7 @@
 ## 4. 验收
 
 - 新图扫描后：`IsAssessExpanded = true`，`IsDeliverExpanded`、`IsConnectExpanded`、`IsActivityExpanded` 均为 false。
-- 面板 `view deliver` 命中后 `IsDeliverExpanded = true`。
-- 全量 `dotnet test`：477 全绿；`dotnet build`：0 警告。
+- 面板 `view deliver` 命中后 `IsDeliverExpanded = true`；随后执行 `view assess`，其余三段全部收起。
+- 段标题摘要随连接器、基线与导出状态更新；`CONNECT` 在前一状态为空时回落到下一项。
+- 全量 `dotnet test`：478 全绿（Core 470 + App 8）；`dotnet build`：0 警告。
 - XAML 编译绑定不报错（`Expander.Header` 内容仍是普通 `TextBlock`，模板 `x:DataType` 未变）。

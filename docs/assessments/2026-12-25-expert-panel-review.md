@@ -152,7 +152,7 @@
 | 版本 | 内容 | 设计稿 |
 | --- | --- | --- |
 | v2.19.0 | S1–S4：三步入职卡（现行短语法示例）、下一步提示（含冻结门禁原因）、内置术语表与 `glossary` 命令、导航去行话 | `docs/staging/specs/2026-12-25-first-run-and-glossary.md` |
-| v2.20.0 | S5：集成、交付、活动三段折叠，默认只留判定与条目区 | `docs/staging/specs/2026-12-25-progressive-disclosure.md` |
+| v2.20.0 / v2.20.1 | S5：集成、交付、活动三段折叠，默认只留判定与条目区；段标题显示实时状态，`view assess` 一键回到判定区 | `docs/staging/specs/2026-12-25-progressive-disclosure.md` |
 
 ## 11. 方法边界
 

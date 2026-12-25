@@ -198,6 +198,38 @@ public sealed class TraceExplorerViewModelTests
         entry.RunCommand.Execute(null);
 
         Assert.True(viewModel.IsDeliverExpanded);
+
+        viewModel.IsConnectExpanded = true;
+        viewModel.IsActivityExpanded = true;
+        viewModel.OpenCommandPalette();
+        viewModel.CommandPaletteText = "view assess";
+        entry = viewModel.CommandPaletteItems
+            .First(item => item.Label.Contains("assess", StringComparison.OrdinalIgnoreCase));
+        entry.RunCommand.Execute(null);
+
+        Assert.True(viewModel.IsAssessExpanded);
+        Assert.False(viewModel.IsDeliverExpanded);
+        Assert.False(viewModel.IsConnectExpanded);
+        Assert.False(viewModel.IsActivityExpanded);
+    }
+
+    [AvaloniaFact]
+    public void Collapsed_headers_expose_live_status()
+    {
+        var viewModel = new TraceExplorerViewModel(
+            () => string.Empty,
+            _ => Task.CompletedTask,
+            _ => { });
+
+        Assert.Equal(viewModel.FeishuStatusText, viewModel.ConnectStatusText);
+
+        viewModel.FeishuStatusText = string.Empty;
+        viewModel.GitLabStatusText = "GitLab ready";
+        Assert.Equal("GitLab ready", viewModel.ConnectStatusText);
+
+        viewModel.BaselineTitle = "Baseline BL-1";
+        viewModel.ExportTitle = "4 formats exported";
+        Assert.Equal("Baseline BL-1 · 4 formats exported", viewModel.DeliverStatusText);
     }
 }
 
