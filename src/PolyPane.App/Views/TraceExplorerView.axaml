@@ -340,6 +340,10 @@
                        TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button Classes="primary" Content="Write import" Command="{Binding WriteImportCommand}" />
+              <Button Content="Apply changes"
+                      Command="{Binding ApplyImportCommand}"
+                      IsEnabled="{Binding CanApplyImportChanges}"
+                      ToolTip.Tip="Append new items and update titles, kinds and links in the target Markdown; the source file stays read-only" />
               <Button Content="Cancel" Command="{Binding CancelImportCommand}" />
             </StackPanel>
           </StackPanel>

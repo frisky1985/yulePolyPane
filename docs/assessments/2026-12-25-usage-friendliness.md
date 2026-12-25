@@ -57,3 +57,4 @@
 | v2.11.0 | 改进项 2：导出 `Coverage scope` / `Trace gaps` / `Link evidence` 三页，JSON/HTML/DOCX/PDF 同源；元数据增加覆盖范围、复算说明与工具版本 | `docs/staging/specs/2026-12-25-audit-evidence-export.md` |
 | v2.12.0 | 改进项 1：`links` 接受字符串三种语序，`kind` 接受归一化枚举名、过程简写与无歧义别名；对象写法不变 | `docs/staging/specs/2026-12-25-declaration-shorthand.md` |
 | v2.13.0 | 改进项 3：导入差异清单（新增/变化/缺失/关系增删，限覆盖种类），摘要进导入面板、明细进 REVIEW NOTES | `docs/staging/specs/2026-12-25-import-diff.md` |
+| v2.14.0 | 改进项 3 收口：`Apply changes` 把差异写成 Markdown 变更——新条目追加、已有声明就地改写 `title`/`kind`/`links` 并保留其余键；缺失不删、冲突跳过、幂等 | `docs/staging/specs/2026-12-25-import-patch-apply.md` |

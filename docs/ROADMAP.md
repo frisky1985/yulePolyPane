@@ -29,6 +29,7 @@
 - [x] M2 扩展: 审核侧自助核验——导出新增 `Scope`（21 个过程是否纳入规则、条目与缺口数）、`Gaps`（条目 × 过程缺口、责任人、规则期望）与 `Evidence`（每条关系声明来源与两端 `file:line`、修订）三页，HTML/DOCX/PDF/XLSX 同源；元数据增加覆盖范围声明、复算说明与工具版本（v2.11.0，见 `docs/staging/specs/2026-12-25-audit-evidence-export.md` 与 `docs/assessments/2026-12-25-usage-friendliness.md`）。
 - [x] M2 扩展: 声明最小语法——`links` 接受字符串（`目标 关系`、`关系 目标`、`起点 -> 关系 -> 目标` 三种语序），`kind` 接受枚举名归一化、`SYS.x`/`SWE.x` 过程简写与 `stakeholder`/`code`/`unit test` 别名，对象写法与既有诊断不变（v2.12.0，见 `docs/staging/specs/2026-12-25-declaration-shorthand.md`）。
 - [x] M2 扩展: 导入差异清单——`TraceImportDiffer` 把导入条目与当前图比对（新增/标题与种类变化/缺失/关系增删，只限文件覆盖的种类，无关系列的文件不报删除），`TraceImportItem` 携带已解析关系；导入摘要给出计数、差异前 20 条进 REVIEW NOTES，写盘行为不变（v2.13.0，见 `docs/staging/specs/2026-12-25-import-diff.md`）。
+- [x] M2 扩展: 导入补丁——`TraceImportPatcher` 把差异转成可确认变更：新条目追加到目标 Markdown，已有声明就地改写 `title`/`kind`/`links`（保留 `processes`、`attributes` 与其余键，原子写、中文不转义），缺失项不删、块缺失即 `Skip`；界面 `Apply changes` + `trace.import.apply` 审计，应用后重扫且幂等（v2.14.0，见 `docs/staging/specs/2026-12-25-import-patch-apply.md`）。
 - [x] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。（M4.1 快照服务、M4.2 角色与四眼审批、M4.3 组织模板与跨项目审计已完成，v2.8.0 收口）
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。

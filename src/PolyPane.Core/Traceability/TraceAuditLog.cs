@@ -31,6 +31,7 @@ public static class TraceAuditActions
     public const string ApprovalWithdraw = "approval.withdraw";
     public const string TeamAuditUpload = "team.audit";
     public const string TemplateApply = "template.apply";
+    public const string TraceImportApply = "trace.import.apply";
 }
 
 public sealed record TraceAuditEntry

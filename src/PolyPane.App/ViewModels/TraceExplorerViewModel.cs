@@ -1056,6 +1056,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             ImportSummary = _graph.IsEmpty
                 ? $"{Count(result.ItemCount, "item")} · {Count(result.Checklist.Count, "review note")} · the source file is only read"
                 : $"{Count(result.ItemCount, "item")} · {Count(result.Checklist.Count, "review note")} · {diff.Summary}";
+            CanApplyImportChanges = !diff.IsEmpty;
             ImportPreview = result.Markdown;
             ImportStatusText = string.Empty;
             ImportItems.Clear();
@@ -1120,6 +1121,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _importSourcePath = string.Empty;
         _importResult = null;
         _importRoot = string.Empty;
+        CanApplyImportChanges = false;
         ImportItems.Clear();
         ImportChecklist.Clear();
         ImportPreview = string.Empty;
@@ -1173,6 +1175,49 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    [RelayCommand]
+    private async Task ApplyImportAsync()
+    {
+        if (_importResult is null || _scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        var target = ImportTargetPath.Length > 0
+            ? ImportTargetPath
+            : TraceImportPaths.SuggestedPath(_importResult.SourceFileName);
+        try
+        {
+            var plan = TraceImportPatcher.Plan(_importResult, _graph, _scannedRoot, target);
+            if (plan.IsEmpty)
+            {
+                ImportStatusText = "Nothing to apply: the file matches the graph.";
+                return;
+            }
+
+            var result = await TraceImportPatcher.ApplyAsync(plan);
+            var summary = result.Summary;
+            if (result.Skipped.Count > 0)
+            {
+                summary += " · " + string.Join("; ", result.Skipped.Take(3));
+            }
+
+            var source = _importResult.SourceFileName;
+            CancelImport();
+            await ScanAsync(_scannedRoot);
+            await TryAuditAsync(TraceAuditActions.TraceImportApply, source, result.Summary);
+            await RefreshAuditAsync();
+            StatusText = $"Applied import to {Count(result.Files.Count, "file")}: {summary}";
+            _reportStatus(StatusText);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException
+                                             or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            ImportStatusText = exception.Message;
+            _reportStatus($"Apply failed: {exception.Message}");
+        }
+    }
 
     [RelayCommand]
     private async Task SaveAttributesAsync()
@@ -1388,6 +1433,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasImportChecklist;
+
+    [ObservableProperty]
+    private bool _canApplyImportChanges;
 
     [ObservableProperty]
     private bool _isExcelImport;
