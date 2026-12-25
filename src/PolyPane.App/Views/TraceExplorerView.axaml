@@ -225,6 +225,25 @@
           </StackPanel>
         </Border>
 
+        <Border IsVisible="{Binding HasNextStep}"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource AccentBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,8">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding NextStepText}"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap" />
+            <Button Grid.Column="1"
+                    Classes="primary"
+                    Content="Do it"
+                    Margin="10,0,0,0"
+                    Command="{Binding GoToNextStepCommand}"
+                    ToolTip.Tip="Run the suggested next action" />
+          </Grid>
+        </Border>
+
         <Border IsVisible="{Binding IsImporting}"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource AccentBrush}"
@@ -592,6 +611,7 @@
                                      TextWrapping="Wrap" />
               </StackPanel>
             </Border>
+
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
@@ -919,6 +939,7 @@
                 </Border>
               </StackPanel>
             </Border>
+
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
@@ -2129,6 +2150,33 @@
                         ToolTip.Tip="Show .polypane/trace/audit.jsonl in the Files view" />
               </StackPanel>
             </Border>
+
+            <Border Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
+              <Expander HorizontalAlignment="Stretch"
+                        IsExpanded="{Binding IsGlossaryExpanded, Mode=TwoWay}"
+                        ToolTip.Tip="Plain-language definitions for the workbench terms">
+                <Expander.Header>
+                  <TextBlock Classes="eyebrow" Text="GLOSSARY" />
+                </Expander.Header>
+                <ItemsControl ItemsSource="{Binding GlossaryEntries}" Margin="0,4,0,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceGlossaryEntry">
+                      <StackPanel Spacing="0" Margin="0,0,0,5">
+                        <TextBlock Text="{Binding Term}" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Meaning}"
+                                   FontSize="10"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Expander>
+            </Border>
           </StackPanel>
         </Grid>
 
@@ -2138,23 +2186,51 @@
                 BorderThickness="1"
                 CornerRadius="6"
                 Padding="24">
-          <StackPanel Spacing="8" HorizontalAlignment="Center" MaxWidth="560">
-            <TextBlock Text="No trace items yet" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <StackPanel Spacing="10" HorizontalAlignment="Stretch" MaxWidth="640">
+            <TextBlock Text="{Binding EmptyTitle}" FontSize="18" FontWeight="SemiBold" />
             <TextBlock Text="{Binding EmptyMessage}"
+                       FontSize="12"
                        TextWrapping="Wrap"
-                       TextAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <ItemsControl ItemsSource="{Binding WelcomeSteps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:WelcomeStepViewModel">
+                  <Border Background="{DynamicResource SurfaceAltBrush}"
+                          CornerRadius="4"
+                          Padding="10,8"
+                          Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="24,*">
+                      <TextBlock Grid.Column="0"
+                                 Text="{Binding Number}"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource AccentBrush}"
+                                 VerticalAlignment="Top" />
+                      <StackPanel Grid.Column="1" Spacing="3">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
+                        <TextBlock Text="{Binding Detail}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                        <Button Content="Start"
+                                HorizontalAlignment="Left"
+                                FontSize="11"
+                                Padding="10,2"
+                                Command="{Binding Command}" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="The shortest declaration you can write:"
+                       FontSize="11"
                        Foreground="{DynamicResource MutedTextBrush}" />
             <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="4" Padding="10">
               <TextBlock FontFamily="Consolas, Menlo, monospace"
                          FontSize="12"
                          TextWrapping="Wrap"
-                         Text='Add a fenced block named polypane with JSON: {&quot;id&quot;:&quot;SYSREQ-001&quot;,&quot;kind&quot;:&quot;SystemRequirement&quot;,&quot;processes&quot;:[&quot;SYS.2&quot;],&quot;links&quot;:[{&quot;type&quot;:&quot;allocated_to&quot;,&quot;target&quot;:&quot;SWEREQ-001&quot;}]}' />
+                         Text='```polypane&#10;{&quot;id&quot;:&quot;SYSREQ-001&quot;,&quot;kind&quot;:&quot;SystemRequirement&quot;,&quot;links&quot;:[&quot;SWEREQ-001 allocated_to&quot;]}&#10;```' />
             </Border>
-            <Button Classes="primary"
-                    Content="Create demo project"
-                    HorizontalAlignment="Center"
-                    Command="{Binding CreateDemoCommand}"
-                    ToolTip.Tip="Writes a polypane-demo folder into the active folder and scans it" />
           </StackPanel>
         </Border>
 

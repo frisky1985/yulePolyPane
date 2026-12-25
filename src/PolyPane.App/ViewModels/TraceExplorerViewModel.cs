@@ -60,6 +60,22 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _emptyMessage = "Scan a folder to find polypane trace blocks.";
 
     [ObservableProperty]
+    private string _emptyTitle = "Open a project folder";
+
+    [ObservableProperty]
+    private string _nextStepText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasNextStep;
+
+    [ObservableProperty]
+    private bool _isGlossaryExpanded;
+
+    public IReadOnlyList<TraceGlossaryEntry> GlossaryEntries => TraceGlossary.Entries;
+
+    public ObservableCollection<WelcomeStepViewModel> WelcomeSteps { get; } = [];
+
+    [ObservableProperty]
     private string _selectionTitle = "No item selected";
 
     [ObservableProperty]
@@ -376,6 +392,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
+        WelcomeSteps.Add(new WelcomeStepViewModel(
+            "1",
+            "Open a project folder",
+            "PolyPane only reads Markdown. Pick any folder and every polypane block inside becomes a trace item.",
+            SelectProjectFolderCommand));
+        WelcomeSteps.Add(new WelcomeStepViewModel(
+            "2",
+            "Try the sample project",
+            "Writes polypane-demo with a full SYS.1 to SWE.6 chain and scans it.",
+            CreateDemoCommand));
+        WelcomeSteps.Add(new WelcomeStepViewModel(
+            "3",
+            "Bring your own table",
+            "Import an Excel or Word template, review the mapping, then write it into Markdown.",
+            ImportCommand));
         VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
         Coverage.EditLink = EditCoverageLinkAsync;
         Coverage.UndoEdit = UndoCoverageEditAsync;
@@ -1551,6 +1582,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             RefreshTemplateState();
             await SaveSnapshotAsync(graph, scan.Revision, cancellation.Token);
             await LoadLatestBaselineAsync();
+            RefreshNextStep();
             await RefreshFeishuCardAsync();
             await RefreshGitLabCardAsync();
             await RefreshCoverageUndoAsync();
@@ -2535,6 +2567,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 $"{_baseline.NodeCount} item(s) · {_baseline.RelationCount} link(s)");
             await RefreshAuditAsync();
             await RefreshReviewsAsync();
+            RefreshNextStep();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or InvalidDataException)
@@ -2600,6 +2633,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 result.BaselineId,
                 string.Join(", ", result.Files.Select(file => file.Name)));
             await RefreshAuditAsync();
+            RefreshNextStep();
         }
         catch (Exception exception)
         {
@@ -3406,6 +3440,17 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 Add($"Search items for '{query}'", "Filter the trace table", () => TableSearch = query);
             }
         }
+        else if (text.StartsWith("glossary", StringComparison.OrdinalIgnoreCase))
+        {
+            var query = text.Length > 8 ? text[9..].Trim() : string.Empty;
+            foreach (var entry in TraceGlossary.Entries
+                         .Where(entry => entry.Term.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         entry.Meaning.Contains(query, StringComparison.OrdinalIgnoreCase))
+                         .Take(20))
+            {
+                Add($"Glossary: {entry.Term}", entry.Meaning, () => IsGlossaryExpanded = true);
+            }
+        }
         else if (text.StartsWith("view ", StringComparison.OrdinalIgnoreCase))
         {
             var query = text[5..].Trim();
@@ -3425,7 +3470,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 ("Compare baselines", "Baseline-to-baseline diff", () => CompareBaselinesCommand.Execute(null)),
                 ("Reset rules", "Restore the built-in rule set", () => ResetRulesCommand.Execute(null)),
                 ("Open audit log", "Show .polypane/trace/audit.jsonl", () => OpenAuditLogCommand.Execute(null)),
-                ("Open reviews folder", "Show review session files", () => OpenReviewsFolderCommand.Execute(null))
+                ("Open reviews folder", "Show review session files", () => OpenReviewsFolderCommand.Execute(null)),
+                ("Glossary", "Explain the workbench terms (or type 'glossary <term>')", () => IsGlossaryExpanded = true)
             ];
             foreach (var command in commands.Where(command => command.Label.Contains(text, StringComparison.OrdinalIgnoreCase)))
             {
@@ -4951,6 +4997,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             : $"{graph.Nodes.Count} items · {graph.Relations.Count} links · {gapTotal} gaps · {suspectTotal} suspect · {dataIssues} data issue(s)";
         IsEmpty = graph.IsEmpty;
         OnPropertyChanged(nameof(HasNodes));
+        if (graph.IsEmpty)
+        {
+            EmptyTitle = _scannedRoot.Length == 0 ? "Open a project folder" : "No trace items in this folder";
+            EmptyMessage = _scannedRoot.Length == 0
+                ? "PolyPane only reads Markdown. Point it at a folder and every polypane block inside becomes a trace item."
+                : "Nothing in this folder declares a polypane block yet. Create the sample project, or import an Excel or Word table.";
+        }
 
         LoadDiagnostics(graph);
         RefreshAssurance(graph);
@@ -4967,6 +5020,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         selection ??= Groups.SelectMany(group => group.Nodes).FirstOrDefault();
         SelectNode(selection);
+        RefreshNextStep();
     }
 
     private void RefreshAssurance(TraceGraph graph)
@@ -4989,6 +5043,91 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         FreezeBaselineCommand.NotifyCanExecuteChanged();
         ShowImpactCommand.NotifyCanExecuteChanged();
         BuildEvidencePackageCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Keeps one actionable hint in front of the user: what to do next with the graph
+    /// they are looking at, and why a gated action is still disabled.
+    /// </summary>
+    private void RefreshNextStep()
+    {
+        HasNextStep = !_graph.IsEmpty;
+        if (!HasNextStep)
+        {
+            NextStepText = string.Empty;
+            return;
+        }
+
+        var gaps = _graph.Diagnostics.Count(diagnostic => IsGap(diagnostic.Code));
+        if (gaps > 0)
+        {
+            NextStepText = gaps == 1
+                ? "1 gap to close. Next: open the first item and add the missing link."
+                : $"{gaps} gaps to close. Next: open the first item and add the missing link.";
+            return;
+        }
+
+        if (_baseline is null)
+        {
+            NextStepText = CanFreezeBaseline()
+                ? "No gaps. Next: freeze a baseline so reviewers get a frozen package."
+                : $"No gaps. Next: clear what blocks the baseline freeze — {FreezeBlockerText()}.";
+            return;
+        }
+
+        NextStepText = HasExport
+            ? "Baseline frozen and review package exported. Next: hand the Gaps page to your auditor."
+            : "Baseline frozen. Next: export the review package.";
+    }
+
+    private string FreezeBlockerText()
+    {
+        var blockers = new List<string>();
+        if (_assurance.ErrorCount > 0)
+        {
+            blockers.Add(_assurance.ErrorCount == 1 ? "1 graph error" : $"{_assurance.ErrorCount} graph errors");
+        }
+
+        var unapproved = _documents.Count(document => !document.IsApproved);
+        if (unapproved > 0)
+        {
+            blockers.Add(unapproved == 1 ? "1 document not approved" : $"{unapproved} documents not approved");
+        }
+
+        return blockers.Count == 0 ? "no blocker is reported yet" : string.Join(" and ", blockers);
+    }
+
+    [RelayCommand]
+    private void GoToNextStep()
+    {
+        if (_graph.IsEmpty)
+        {
+            SelectProjectFolderCommand.Execute(null);
+            return;
+        }
+
+        var firstGap = _graph.Diagnostics
+            .FirstOrDefault(diagnostic => IsGap(diagnostic.Code) && diagnostic.NodeId is not null);
+        if (firstGap?.NodeId is not null)
+        {
+            SelectNodeById(firstGap.NodeId);
+            return;
+        }
+
+        if (_baseline is null)
+        {
+            if (FreezeBaselineCommand.CanExecute(null))
+            {
+                FreezeBaselineCommand.Execute(null);
+            }
+
+            return;
+        }
+
+        if (ExportReviewCommand.CanExecute(null))
+        {
+            ExportReviewCommand.Execute(null);
+        }
     }
 
     private void LoadDiagnostics(TraceGraph graph)

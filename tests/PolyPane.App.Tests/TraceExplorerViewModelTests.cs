@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using PolyPane.App.ViewModels;
+using PolyPane.Core.Traceability;
 using Xunit;
 using S = DocumentFormat.OpenXml.Spreadsheet;
 
@@ -124,6 +125,53 @@ public sealed class TraceExplorerViewModelTests
         Assert.Contains("\"status\":\"in_review\"", updated, StringComparison.Ordinal);
         Assert.False(viewModel.CanApplyImportChanges);
         Assert.Equal(5, viewModel.TableRows.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Empty_folder_shows_the_three_step_welcome()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.IsEmpty);
+        Assert.Equal("No trace items in this folder", viewModel.EmptyTitle);
+        Assert.Equal(3, viewModel.WelcomeSteps.Count);
+        Assert.All(viewModel.WelcomeSteps, step => Assert.NotNull(step.Command));
+    }
+
+    [AvaloniaFact]
+    public async Task Scan_with_gaps_points_at_the_first_gap()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.HasNextStep);
+        Assert.Contains("gap", viewModel.NextStepText, StringComparison.OrdinalIgnoreCase);
+
+        viewModel.GoToNextStepCommand.Execute(null);
+
+        Assert.NotNull(viewModel.SelectedNode);
+        Assert.True(viewModel.SelectedNode!.HasGaps);
+    }
+
+    [Fact]
+    public void Glossary_covers_every_process_the_rules_use()
+    {
+        foreach (var process in TraceProcessValues.All)
+        {
+            Assert.Contains(TraceGlossary.Entries, entry => entry.Term == process);
+        }
     }
 }
 

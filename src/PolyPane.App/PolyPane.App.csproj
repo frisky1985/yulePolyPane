@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>PolyPane</AssemblyName>
     <RootNamespace>PolyPane.App</RootNamespace>
-    <Version>2.18.0</Version>
+    <Version>2.19.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\polypane.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>

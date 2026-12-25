@@ -234,9 +234,9 @@
                     ToolTip.Tip="Browse folders and files (Ctrl+Shift+1)" />
             <Button Classes="nav-mode"
                     Classes.active="{Binding IsProcessView}"
-                    Content="Process"
+                    Content="Trace"
                     Command="{Binding ShowProcessCommand}"
-                    ToolTip.Tip="Browse SYS/SWE trace items (Ctrl+Shift+2)" />
+                    ToolTip.Tip="Trace workbench: SYS, SWE and HWE items, gaps and reviews (Ctrl+Shift+2)" />
           </StackPanel>
 
           <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsFilesView}">

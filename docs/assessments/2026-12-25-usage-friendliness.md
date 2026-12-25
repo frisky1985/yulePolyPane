@@ -62,3 +62,4 @@
 | v2.16.0 | 验证/结果列：`verification`/`result` 角色与模板词归一，贯通条目、差异、补丁与模板回填 | `docs/staging/specs/2026-12-25-verification-result-columns.md` |
 | v2.17.0 | HWE 全链路：新增四种硬件工作产品与 HWE.1-4 规则，补齐导入提示与关系推断、测试/设计分类、链路图层；整备度只统计有条目的过程，Scope 动态声明 | `docs/staging/specs/2026-12-25-hardware-trace-rules.md` |
 | v2.18.0 | UI 侧走查收口：`tests/PolyPane.App.Tests` 用 Avalonia headless 在 Dispatcher 线程上驱动真实 ViewModel，覆盖扫描（表格/整备度/诊断）、空目录与「Excel 改两笔 → `Apply changes` → 写回 Markdown → 重扫」 | `docs/staging/specs/2026-12-25-headless-ui-smoke.md` |
+| v2.19.0 | 学习成本：三步入职卡（短语法示例）、下一步提示（含冻结门禁原因）、内置术语表、导航去行话 | `docs/staging/specs/2026-12-25-first-run-and-glossary.md` |
