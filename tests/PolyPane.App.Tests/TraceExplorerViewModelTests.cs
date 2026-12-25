@@ -1,0 +1,207 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using PolyPane.App.ViewModels;
+using Xunit;
+using S = DocumentFormat.OpenXml.Spreadsheet;
+
+[assembly: AvaloniaTestApplication(typeof(PolyPane.App.Tests.TestAppBuilder))]
+
+namespace PolyPane.App.Tests;
+
+/// <summary>
+/// Boots Avalonia headless with Skia so the view models can build V-model geometry
+/// without a visible window.
+/// </summary>
+public static class TestAppBuilder
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<Application>()
+        .UseSkia()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+/// <summary>
+/// Headless walkthrough of the explorer: the same view model the window binds to,
+/// driven on the Avalonia dispatcher but without a visible window. Compiled bindings
+/// cover the XAML wiring at build time; these tests cover what the commands do to the data.
+/// </summary>
+public sealed class TraceExplorerViewModelTests
+{
+    private const string Requirements = """
+        ```polypane
+        {"id":"STKH-001","kind":"StakeholderRequirement","title":"避障","processes":["SYS.1"],"links":["SYS2-001 refines"]}
+        ```
+
+        ```polypane
+        {"id":"SYS2-001","kind":"SystemRequirement","title":"防夹力","processes":["SYS.2"],"links":["SYS3-001 allocated_to","SYS5-001 verified_by"]}
+        ```
+
+        ```polypane
+        {"id":"SYS3-001","kind":"SystemArchitecture","title":"门控模块","processes":["SYS.3"],"links":["SYS4-001 verified_by"]}
+        ```
+
+        ```polypane
+        {"id":"SYS4-001","kind":"SystemIntegrationTest","title":"集成验证","processes":["SYS.4"],"attributes":{"verification":"test","result":"pass"}}
+        ```
+
+        ```polypane
+        {"id":"SYS5-001","kind":"SystemQualificationTest","title":"合格性验证","processes":["SYS.5"],"attributes":{"verification":"test","result":"pass"}}
+        ```
+        """;
+
+    [AvaloniaFact]
+    public async Task Scan_populates_the_explorer_and_its_assurance_without_a_ui()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var statuses = new List<string>();
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            statuses.Add);
+
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.Equal(temp.Root, viewModel.ProjectPath);
+        Assert.Equal(5, viewModel.TableRows.Count);
+        Assert.False(viewModel.IsEmpty);
+        Assert.Contains(viewModel.Assessments, row => row.Process == "SYS.1" && row.IsReady);
+        Assert.DoesNotContain(
+            viewModel.Diagnostics,
+            row => row.Message.Contains("duplicate", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(statuses);
+    }
+
+    [AvaloniaFact]
+    public async Task Scanning_an_empty_folder_leaves_the_explorer_empty()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.IsEmpty);
+        Assert.Empty(viewModel.TableRows);
+        Assert.DoesNotContain(viewModel.Assessments, row => row.IsReady);
+    }
+
+    [AvaloniaFact]
+    public async Task Apply_changes_writes_the_excel_edit_back_into_the_markdown()
+    {
+        using var temp = new TempDirectory();
+        var sourcePath = Path.Combine(temp.Root, "requirements.md");
+        await File.WriteAllTextAsync(sourcePath, Requirements);
+        var excelPath = Path.Combine(temp.Root, "review.xlsx");
+        ExcelTemplate.Write(excelPath, "系统需求", [
+            ["ID", "标题", "负责人", "状态", "验证方法", "验证结果"],
+            ["SYS2-001", "防夹力（评审后）", "李雷", "审核中", "测试", "通过"]
+        ]);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            pickImportFile: _ => Task.FromResult<string?>(excelPath));
+
+        await viewModel.ScanAsync(temp.Root);
+        await viewModel.ImportCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.CanApplyImportChanges);
+        Assert.Contains(viewModel.ImportChecklist, entry => entry.CodeText == "DIFF CHANGE");
+
+        await viewModel.ApplyImportCommand.ExecuteAsync(null);
+
+        var updated = await File.ReadAllTextAsync(sourcePath);
+        Assert.Contains("防夹力（评审后）", updated, StringComparison.Ordinal);
+        Assert.Contains("\"owner\":\"李雷\"", updated, StringComparison.Ordinal);
+        Assert.Contains("\"status\":\"in_review\"", updated, StringComparison.Ordinal);
+        Assert.False(viewModel.CanApplyImportChanges);
+        Assert.Equal(5, viewModel.TableRows.Count);
+    }
+}
+
+/// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>
+internal static class ExcelTemplate
+{
+    public static void Write(string path, string sheetName, string[][] rows)
+    {
+        using var document = SpreadsheetDocument.Create(path, SpreadsheetDocumentType.Workbook);
+        var workbookPart = document.AddWorkbookPart();
+        workbookPart.Workbook = new S.Workbook();
+        var sheets = workbookPart.Workbook.AppendChild(new S.Sheets());
+        var sharedPart = workbookPart.AddNewPart<SharedStringTablePart>();
+        sharedPart.SharedStringTable = new S.SharedStringTable();
+        var shared = new Dictionary<string, int>(StringComparer.Ordinal);
+        var worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
+        var sheetData = new S.SheetData();
+        for (var rowIndex = 0; rowIndex < rows.Length; rowIndex++)
+        {
+            var row = new S.Row { RowIndex = (uint)(rowIndex + 1) };
+            for (var columnIndex = 0; columnIndex < rows[rowIndex].Length; columnIndex++)
+            {
+                row.Append(new S.Cell
+                {
+                    CellReference = $"{(char)('A' + columnIndex)}{rowIndex + 1}",
+                    DataType = S.CellValues.SharedString,
+                    CellValue = new S.CellValue(SharedIndex(rows[rowIndex][columnIndex]).ToString(CultureInfo.InvariantCulture))
+                });
+            }
+
+            sheetData.Append(row);
+        }
+
+        worksheetPart.Worksheet = new S.Worksheet(sheetData);
+        sheets.Append(new S.Sheet
+        {
+            Id = workbookPart.GetIdOfPart(worksheetPart),
+            SheetId = 1,
+            Name = sheetName
+        });
+        workbookPart.Workbook.Save();
+
+        int SharedIndex(string value)
+        {
+            if (shared.TryGetValue(value, out var existing))
+            {
+                return existing;
+            }
+
+            var index = shared.Count;
+            shared[value] = index;
+            sharedPart.SharedStringTable.AppendChild(new S.SharedStringItem(new S.Text(value)));
+            return index;
+        }
+    }
+}
+
+internal sealed class TempDirectory : IDisposable
+{
+    public TempDirectory()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "polypane-app-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Root);
+    }
+
+    public string Root { get; }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
