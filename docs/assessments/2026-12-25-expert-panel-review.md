@@ -153,6 +153,7 @@
 | --- | --- | --- |
 | v2.19.0 | S1–S4：三步入职卡（现行短语法示例）、下一步提示（含冻结门禁原因）、内置术语表与 `glossary` 命令、导航去行话 | `docs/staging/specs/2026-12-25-first-run-and-glossary.md` |
 | v2.20.0–v2.20.2 | S5：集成、交付、活动三段折叠，默认只留判定与条目区；段标题显示实时状态，`view assess` 一键回到判定区；新建条目/文档入口自动展开创作面板 | `docs/staging/specs/2026-12-25-progressive-disclosure.md` |
+| v2.21.0 | F6 的后续：滚动预算——页面级滚动改为区域级（判定与清单常驻、两列各自滚动），判定卡可收起，嵌套列表滚动 14 → 3 | `docs/staging/specs/2026-12-26-scroll-budget.md` |
 
 ## 11. 方法边界
 

@@ -83,6 +83,19 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isActivityExpanded;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAssuranceContentVisible))]
+    [NotifyPropertyChangedFor(nameof(AssuranceToggleLabel))]
+    private bool _isAssuranceCollapsed;
+
+    public bool IsAssuranceContentVisible => !IsAssuranceCollapsed;
+
+    public string AssuranceToggleLabel => IsAssuranceCollapsed ? "Show views" : "Hide views";
+
+    /// <summary>Lets the reader trade the assessment views for room in the list and detail column.</summary>
+    [RelayCommand]
+    private void ToggleAssurance() => IsAssuranceCollapsed = !IsAssuranceCollapsed;
+
     public string ConnectStatusText =>
         !string.IsNullOrWhiteSpace(FeishuStatusText) ? FeishuStatusText :
         !string.IsNullOrWhiteSpace(GitLabStatusText) ? GitLabStatusText :
