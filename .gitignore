@@ -17,3 +17,5 @@ Data/
 # Local toolchain (installed per session, never committed)
 .dotnet-sdk/
 demos/
+.release-build/
+.release-tools/
