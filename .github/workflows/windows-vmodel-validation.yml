@@ -1,0 +1,39 @@
+name: Windows V-model validation
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download PolyPane 2.23.0
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:RUNNER_TEMP "PolyPane-2.23.0-win-x64.zip"
+          $packageRoot = Join-Path $env:RUNNER_TEMP "polypane-package"
+          Invoke-WebRequest -Uri "https://github.com/frisky1985/yulePolyPane/releases/download/v2.23.0/PolyPane-2.23.0-win-x64.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $packageRoot -Force
+
+      - name: Validate V-model through Windows UI Automation
+        shell: powershell
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP "polypane-package/PolyPane-2.23.0-win-x64/PolyPane.exe"
+          $evidence = Join-Path $env:RUNNER_TEMP "vmodel-windows-evidence"
+          & .github/scripts/Test-WindowsVModel.ps1 -AppPath $app -OutputDirectory $evidence
+
+      - name: Upload Windows validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-vmodel-validation
+          path: ${{ runner.temp }}/vmodel-windows-evidence
+          if-no-files-found: error
