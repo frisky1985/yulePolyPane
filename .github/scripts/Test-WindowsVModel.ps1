@@ -108,6 +108,32 @@ function Invoke-Button {
     Start-Sleep -Milliseconds 250
 }
 
+function Invoke-ZoomOut {
+    param([System.Windows.Automation.AutomationElement]$Root)
+    $plus = Wait-Named -Root $Root -Name "+" -ButtonOnly $true
+    $plusRect = $plus.Current.BoundingRectangle
+    $buttonCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)
+    $buttons = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition)
+    $candidate = $null
+    foreach ($button in $buttons) {
+        $rect = $button.Current.BoundingRectangle
+        if ([Math]::Abs($rect.Top - $plusRect.Top) -lt 4 -and
+            $rect.Right -lt $plusRect.Left -and
+            ($null -eq $candidate -or $rect.Right -gt $candidate.Current.BoundingRectangle.Right)) {
+            $candidate = $button
+        }
+    }
+    if ($null -eq $candidate) {
+        throw "Could not locate the zoom out button to the left of +"
+    }
+    $pattern = $candidate.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $pattern.Invoke()
+    Write-Log "Clicked zoom out (UIA name=$($candidate.Current.Name))"
+    Start-Sleep -Milliseconds 250
+}
+
 function Wait-Window {
     param([System.Diagnostics.Process]$Process)
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
@@ -136,15 +162,12 @@ function Write-UiTree {
         [System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)
     $lines = [System.Collections.Generic.List[string]]::new()
-    $limit = [Math]::Min($elements.Count, 700)
     $index = 0
     foreach ($element in $elements) {
-        if ($index -ge $limit) {
+        if ($index -ge 700) {
             break
         }
-        $current = $element.Current
-        $rect = $current.BoundingRectangle
-        $lines.Add("$($current.ControlType.ProgrammaticName) | $($current.Name) | offscreen=$($current.IsOffscreen) | rect=$([int]$rect.Left),$([int]$rect.Top),$([int]$rect.Width),$([int]$rect.Height)")
+        $lines.Add("$($element.Current.ControlType.ProgrammaticName) | $($element.Current.Name)")
         $index++
     }
     Set-Content -Path $path -Value $lines
@@ -230,10 +253,10 @@ try {
     $script:Results.reset100 = $true
 
     for ($index = 0; $index -lt 6; $index++) {
-        Invoke-Button -Root $script:Window -Name "−"
+        Invoke-ZoomOut -Root $script:Window
     }
     Wait-Named -Root $script:Window -Name "50%" | Out-Null
-    Invoke-Button -Root $script:Window -Name "−"
+    Invoke-ZoomOut -Root $script:Window
     Wait-Named -Root $script:Window -Name "50%" | Out-Null
     $script:Results.zoomOutAndClamp50 = $true
     Save-WindowScreenshot -Root $script:Window -Name "03-windows-zoom-out-50.png"
