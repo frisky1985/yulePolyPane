@@ -137,10 +137,15 @@ function Write-UiTree {
         [System.Windows.Automation.Condition]::TrueCondition)
     $lines = [System.Collections.Generic.List[string]]::new()
     $limit = [Math]::Min($elements.Count, 700)
-    for ($index = 0; $index -lt $limit; $index++) {
-        $current = $elements[$index].Current
+    $index = 0
+    foreach ($element in $elements) {
+        if ($index -ge $limit) {
+            break
+        }
+        $current = $element.Current
         $rect = $current.BoundingRectangle
         $lines.Add("$($current.ControlType.ProgrammaticName) | $($current.Name) | offscreen=$($current.IsOffscreen) | rect=$([int]$rect.Left),$([int]$rect.Top),$([int]$rect.Width),$([int]$rect.Height)")
+        $index++
     }
     Set-Content -Path $path -Value $lines
 }
@@ -225,10 +230,10 @@ try {
     $script:Results.reset100 = $true
 
     for ($index = 0; $index -lt 6; $index++) {
-        Invoke-Button -Root $script:Window -Name "-"
+        Invoke-Button -Root $script:Window -Name "−"
     }
     Wait-Named -Root $script:Window -Name "50%" | Out-Null
-    Invoke-Button -Root $script:Window -Name "-"
+    Invoke-Button -Root $script:Window -Name "−"
     Wait-Named -Root $script:Window -Name "50%" | Out-Null
     $script:Results.zoomOutAndClamp50 = $true
     Save-WindowScreenshot -Root $script:Window -Name "03-windows-zoom-out-50.png"
