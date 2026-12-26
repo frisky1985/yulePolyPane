@@ -274,11 +274,47 @@
       <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="Button.zoom">
+      <Setter Property="MinHeight" Value="22" />
+      <Setter Property="Padding" Value="8,1" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto">
-    <!-- V toolbar: coverage selection, issue filter, legend -->
-    <StackPanel Grid.Row="0" Spacing="6" IsVisible="{Binding IsVModelMode}">
+    <!-- V toolbar: zoom, coverage selection, issue filter, legend -->
+    <StackPanel Grid.Row="0" Spacing="6" IsVisible="{Binding ShowVToolbar}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <Button x:Name="VModelZoomOutButton"
+                Classes="zoom"
+                Content="−"
+                Command="{Binding ZoomVModelOutCommand}"
+                ToolTip.Tip="Zoom out" />
+        <TextBlock Text="{Binding VModelZoomText}"
+                   MinWidth="38"
+                   FontSize="11"
+                   TextAlignment="Center"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+        <Button x:Name="VModelZoomInButton"
+                Classes="zoom"
+                Content="+"
+                Command="{Binding ZoomVModelInCommand}"
+                ToolTip.Tip="Zoom in" />
+        <Button x:Name="VModelResetZoomButton"
+                Classes="zoom"
+                Content="Reset"
+                Command="{Binding ResetVModelZoomCommand}"
+                ToolTip.Tip="Restore 100% zoom" />
+        <TextBlock Text="Ctrl + wheel · 50%–200%"
+                   FontSize="10"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+      </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="Evidence coverage"
                    FontSize="11"
@@ -332,15 +368,27 @@
 
     <!-- V canvas, matrix, drill and link share the same row -->
     <Grid Grid.Row="1">
-      <Border IsVisible="{Binding ShowVCanvas}"
-              Height="440"
-              Background="{DynamicResource SurfaceAltBrush}"
-              BorderBrush="{DynamicResource BorderBrush}"
-              BorderThickness="1"
-              CornerRadius="8"
-              ClipToBounds="True">
-        <Grid>
-          <Grid x:Name="VCanvas" SizeChanged="OnCanvasSizeChanged">
+      <ScrollViewer x:Name="VModelScrollViewer"
+                    IsVisible="{Binding ShowVCanvas}"
+                    HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollBarVisibility="Disabled"
+                    SizeChanged="OnVViewportSizeChanged"
+                    PointerWheelChanged="OnVModelWheel">
+        <Border Width="{Binding VCanvasDisplayWidth}"
+                Height="{Binding VCanvasDisplayHeight}"
+                Background="{DynamicResource SurfaceAltBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                ClipToBounds="True">
+          <Grid Width="{Binding VCanvasWidth}"
+                Height="440"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                RenderTransformOrigin="0%,0%">
+            <Grid.RenderTransform>
+              <ScaleTransform ScaleX="{Binding VModelZoom}" ScaleY="{Binding VModelZoom}" />
+            </Grid.RenderTransform>
             <Path Classes="pair" Data="{Binding PairsGeometry}" />
             <Path Classes="spine" Data="{Binding SpineGeometry}" />
             <Path Classes="spine" Data="{Binding StemGeometry}" />
@@ -414,25 +462,23 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock Text="Scan a folder to place the eleven processes on the V."
+                       IsVisible="{Binding !HasStations}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}" />
           </Grid>
-          <TextBlock Text="Scan a folder to place the eleven processes on the V."
-                     IsVisible="{Binding !HasStations}"
-                     HorizontalAlignment="Center"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource MutedTextBrush}" />
-        </Grid>
-      </Border>
+        </Border>
+      </ScrollViewer>
 
-      <Border IsVisible="{Binding ShowFallbackNotice}"
-              Padding="18"
+      <Border IsVisible="{Binding ShowFoldedSummary}"
+              Padding="12"
               Background="{DynamicResource SurfaceAltBrush}"
               BorderBrush="{DynamicResource BorderBrush}"
               BorderThickness="1"
               CornerRadius="8">
-        <TextBlock Text="The panel is too narrow for the V canvas (900 px minimum). Switch to Matrix or Grid to inspect the processes."
+        <TextBlock Text="{Binding VModelFoldedSummary}"
                    TextWrapping="Wrap"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
                    Foreground="{DynamicResource MutedTextBrush}" />
       </Border>
 

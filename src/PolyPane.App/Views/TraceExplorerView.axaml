@@ -390,11 +390,19 @@
                               CornerRadius="6"
                               Padding="12">
                         <StackPanel Spacing="6">
-                          <WrapPanel>
+                          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
                             <TextBlock Classes="eyebrow"
                                        Text="PROCESS ASSURANCE"
-                                       Margin="0,0,10,6"
                                        VerticalAlignment="Center" />
+                            <Button x:Name="VModelFoldButton"
+                                    Grid.Column="1"
+                                    Classes="mode"
+                                    Content="{Binding VModel.VModelFoldButtonText}"
+                                    Command="{Binding VModel.ToggleVModelFoldCommand}"
+                                    IsVisible="{Binding VModel.IsVModelMode}"
+                                    ToolTip.Tip="Fold or unfold the V model canvas" />
+                          </Grid>
+                          <WrapPanel>
                             <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsVModelSelected}" Content="V model" Command="{Binding SetAssuranceViewCommand}" CommandParameter="VModel" ToolTip.Tip="Eleven processes on the V with evidence chips" />
                             <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsMatrixSelected}" Content="Matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Matrix" ToolTip.Tip="Process by evidence package matrix" />
                             <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsTraceMatrixSelected}" Content="Trace matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="TraceMatrix" ToolTip.Tip="Items by process: self, coverage, source, gaps and suspect links" />

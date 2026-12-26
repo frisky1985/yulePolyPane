@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -261,6 +262,58 @@ public sealed class TraceExplorerViewModelTests
         Assert.True(viewModel.IsDeliverExpanded);
     }
 
+    [AvaloniaFact]
+    public async Task V_model_controls_are_wired_in_the_views()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var scroll = Assert.Single(
+                view.GetVisualDescendants().OfType<ScrollViewer>(),
+                control => control.Name == "VModelScrollViewer");
+            Assert.Equal(ScrollBarVisibility.Auto, scroll.HorizontalScrollBarVisibility);
+
+            var zoomIn = Assert.Single(
+                view.GetVisualDescendants().OfType<Button>(),
+                control => control.Name == "VModelZoomInButton");
+            var zoomOut = Assert.Single(
+                view.GetVisualDescendants().OfType<Button>(),
+                control => control.Name == "VModelZoomOutButton");
+            var reset = Assert.Single(
+                view.GetVisualDescendants().OfType<Button>(),
+                control => control.Name == "VModelResetZoomButton");
+            var fold = Assert.Single(
+                view.GetVisualDescendants().OfType<Button>(),
+                control => control.Name == "VModelFoldButton");
+
+            zoomIn.Command!.Execute(null);
+            Assert.Equal(1.1, viewModel.VModel.VModelZoom, 3);
+            zoomOut.Command!.Execute(null);
+            Assert.Equal(1, viewModel.VModel.VModelZoom, 3);
+            zoomIn.Command.Execute(null);
+            reset.Command!.Execute(null);
+            Assert.Equal(1, viewModel.VModel.VModelZoom, 3);
+
+            fold.Command!.Execute(null);
+            Assert.True(viewModel.VModel.IsVModelFolded);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     /// <summary>
     /// XAML smoke only: the view must construct, attach and show without throwing.
     /// This environment performs no real layout pass (every ScrollViewer reports a zero
@@ -295,7 +348,95 @@ public sealed class TraceExplorerViewModelTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
+    public void V_model_zoom_scales_display_without_changing_station_layout()
+    {
+        var viewModel = new VModelViewModel(_ => { });
+        viewModel.Update(TraceAssurance.Assess(TraceGraph.Empty), TraceGraph.Empty, [], null, []);
+        viewModel.SetViewport(560);
+        var originalPositions = viewModel.Stations
+            .Select(station => (station.Process, station.X, station.Y))
+            .ToArray();
+
+        Assert.Equal(900, viewModel.VCanvasWidth, 3);
+        Assert.Equal(1, viewModel.VModelZoom, 3);
+        Assert.Equal(900, viewModel.VCanvasDisplayWidth, 3);
+        Assert.Equal(440, viewModel.VCanvasDisplayHeight, 3);
+
+        viewModel.ZoomVModelInCommand.Execute(null);
+
+        Assert.Equal(1.1, viewModel.VModelZoom, 3);
+        Assert.Equal("110%", viewModel.VModelZoomText);
+        Assert.Equal(900, viewModel.VCanvasWidth, 3);
+        Assert.Equal(990, viewModel.VCanvasDisplayWidth, 3);
+        Assert.Equal(484, viewModel.VCanvasDisplayHeight, 3);
+        Assert.Equal(originalPositions, viewModel.Stations
+            .Select(station => (station.Process, station.X, station.Y))
+            .ToArray());
+
+        viewModel.ZoomVModelOutCommand.Execute(null);
+        Assert.Equal(1, viewModel.VModelZoom, 3);
+
+        viewModel.ResetVModelZoomCommand.Execute(null);
+        Assert.Equal(1, viewModel.VModelZoom, 3);
+        Assert.Equal("100%", viewModel.VModelZoomText);
+    }
+
+    [AvaloniaFact]
+    public void V_model_zoom_is_clamped_to_the_accepted_range()
+    {
+        var viewModel = new VModelViewModel(_ => { });
+
+        viewModel.SetVModelZoom(0.01);
+        Assert.Equal(0.5, viewModel.VModelZoom, 3);
+
+        viewModel.SetVModelZoom(3);
+        Assert.Equal(2, viewModel.VModelZoom, 3);
+    }
+
+    [AvaloniaFact]
+    public void Fold_hides_the_v_canvas_and_toolbar_without_resetting_zoom()
+    {
+        var viewModel = new VModelViewModel(_ => { });
+        viewModel.Update(TraceAssurance.Assess(TraceGraph.Empty), TraceGraph.Empty, [], null, []);
+        viewModel.SetVModelZoom(1.1);
+
+        Assert.False(viewModel.IsVModelFolded);
+        Assert.True(viewModel.ShowVCanvas);
+        Assert.True(viewModel.ShowVToolbar);
+        Assert.False(viewModel.ShowFoldedSummary);
+        Assert.Equal("Fold", viewModel.VModelFoldButtonText);
+
+        viewModel.ToggleVModelFoldCommand.Execute(null);
+
+        Assert.True(viewModel.IsVModelFolded);
+        Assert.False(viewModel.ShowVCanvas);
+        Assert.False(viewModel.ShowVToolbar);
+        Assert.True(viewModel.ShowFoldedSummary);
+        Assert.Equal("Unfold", viewModel.VModelFoldButtonText);
+        Assert.Equal(1.1, viewModel.VModelZoom, 3);
+        Assert.Contains("11 stations", viewModel.VModelFoldedSummary, StringComparison.Ordinal);
+        Assert.Contains("5 verification pairs", viewModel.VModelFoldedSummary, StringComparison.Ordinal);
+
+        viewModel.ToggleVModelFoldCommand.Execute(null);
+
+        Assert.False(viewModel.IsVModelFolded);
+        Assert.True(viewModel.ShowVCanvas);
+        Assert.True(viewModel.ShowVToolbar);
+        Assert.Equal(1.1, viewModel.VModelZoom, 3);
+    }
+
+    [AvaloniaFact]
+    public void Narrow_viewport_keeps_the_v_canvas_visible()
+    {
+        var viewModel = new VModelViewModel(_ => { });
+
+        viewModel.SetViewport(560);
+
+        Assert.True(viewModel.ShowVCanvas);
+    }
+
+    [AvaloniaFact]
     public void Split_ratio_is_clamped_and_defaults_to_the_left_column_share()
     {
         var viewModel = new TraceExplorerViewModel(

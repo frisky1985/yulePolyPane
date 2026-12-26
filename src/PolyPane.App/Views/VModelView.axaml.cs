@@ -19,12 +19,28 @@ public partial class VModelView : UserControl
     private void OnCanvasSizeChanged(object? sender, SizeChangedEventArgs e) =>
         UpdateViewport(e.NewSize.Width);
 
+    private void OnVViewportSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        UpdateViewport(e.NewSize.Width);
+
     private void UpdateViewport(double width)
     {
         if (width > 0)
         {
             ViewModel?.SetViewport(width);
         }
+    }
+
+    private void OnVModelWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (ViewModel is not { } viewModel ||
+            !e.KeyModifiers.HasFlag(KeyModifiers.Control) ||
+            e.Delta.Y == 0)
+        {
+            return;
+        }
+
+        viewModel.SetVModelZoom(viewModel.VModelZoom + (e.Delta.Y > 0 ? 0.1 : -0.1));
+        e.Handled = true;
     }
 
     private void OnStationPointerPressed(object? sender, PointerPressedEventArgs e)

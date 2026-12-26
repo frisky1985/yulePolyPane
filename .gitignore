@@ -19,3 +19,4 @@ Data/
 demos/
 .release-build/
 .release-tools/
+.uitest/

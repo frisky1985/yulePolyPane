@@ -1,6 +1,6 @@
 # 左右分栏与可调栏宽
 
-- 版本：v2.22.0（候选，待真实渲染验证后发布）
+- 版本：v2.22.0（已发布）；v2.23.0 扩展见第 6 节
 - 原型：本地单页原型（对照用，不入库）
 - 关联：[滚动预算](2026-12-26-scroll-budget.md)（v2.21.0，已回滚）
 
@@ -50,3 +50,29 @@
 2. V-model 11 站点完整、无重叠、无压缩。
 3. 拖动分隔条：左栏不窄于 420、右栏不窄于 340，表格与详情内容不被清空。
 4. 最小窗口 960×620 下不出现控件错位或无法操作。
+
+## 6. v2.23.0：V-model 窄栏可见、折叠与缩放
+
+### 问题与约束
+
+v2.22.0 在视口低于 900 px 时把 `ShowVCanvas` 设为 false，并显示「The panel is too narrow for the V canvas」提示。分栏后左栏可接近 420 px 最小值，因此点击 V model 会看到提示而不是图。v2.23.0 要求始终保留 11 个站点、5 对验证关系和原有 V 形，不裁剪、不简化。
+
+### 行为
+
+- `ApplyLayout` 以 `max(viewport, 900)` 计算基准几何；视口只决定可见区域，不足部分由 V-model 自己的 `ScrollViewer` 横向滚动。
+- 删除 App 层 `UseGridFallback` / `ShowFallbackNotice` 及提示卡片；Core 纯几何类型不改。
+- Fold/Unfold 默认展开。Fold 只隐藏画布与工具条并显示动态摘要，Unfold 保留缩放、站点坐标和选择数据。
+- Zoom In/Out 为 50%–200%、10% 步进，Reset 为 100%，画布内 Ctrl+滚轮使用相同夹取逻辑。
+- 缩放通过 `ScaleTransform` 与显示尺寸绑定实现；基准布局不随缩放重建。显示宽度为 `VCanvasWidth × VModelZoom`，显示高度为 `440 × VModelZoom`。
+
+### 改前 / 改后证据
+
+- 改前回归：560 px 视口调用 `SetViewport` 后 `ShowVCanvas=false`；新增测试以此失败证明原问题。
+- 改后自动化：同一条件为 true，基准画布 900×440；110% 为 990×484，50% 为 450×220，200% 为 1800×880；缩放前后站点坐标逐项一致。
+- 真实渲染：Linux Xvfb 中运行实际 Avalonia 窗口（1280×720，左栏约 420 px），内置 demo 扫描 12 条目。逐张检查 100%、110%、50%、Fold、Unfold、Reset、Ctrl+滚轮 110%/200% 截图。
+- 200% 时左栏底部出现 V-model 横向滚动条，拖动后可查看右侧站点，右栏保持原位。50% → Fold → Unfold 后仍为 50%，Reset 回到 100%。
+- 验收截图保存在发布前验证记录 `artifacts/vmodel-product-validation/`（本地证据，不作为产品运行依赖）。
+
+### 验证边界
+
+`dotnet test` 486 全绿（Core 470 + App 16），`dotnet build` 0 警告、0 错误。视觉证据来自 Linux Xvfb 的真实 Avalonia 渲染，不是 headless 冒烟；Windows x64 包已构建，但未在 Windows 上启动。

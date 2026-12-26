@@ -54,11 +54,12 @@ public sealed partial class VModelViewModel : ObservableObject
     private AssuranceViewMode _mode = AssuranceViewMode.VModel;
     private string? _selectedPackageId;
     private double _viewportWidth;
+    private double _vModelZoom = 1;
+    private bool _isVModelFolded;
     private VModelStationViewModel? _selectedStation;
     private string _summaryText = "No assessment yet.";
     private string _documentsText = string.Empty;
     private string _coverageHint = string.Empty;
-    private bool _useGridFallback;
     private Geometry _spineGeometry = new StreamGeometry();
     private Geometry _stemGeometry = new StreamGeometry();
     private Geometry _pairsGeometry = new StreamGeometry();
@@ -126,7 +127,13 @@ public sealed partial class VModelViewModel : ObservableObject
     public string SummaryText
     {
         get => _summaryText;
-        private set => SetProperty(ref _summaryText, value);
+        private set
+        {
+            if (SetProperty(ref _summaryText, value))
+            {
+                OnPropertyChanged(nameof(VModelFoldedSummary));
+            }
+        }
     }
 
     public string DocumentsText
@@ -142,21 +149,6 @@ public sealed partial class VModelViewModel : ObservableObject
     }
 
     public bool HasCoverageHint => CoverageHint.Length > 0;
-
-    public bool UseGridFallback
-    {
-        get => _useGridFallback;
-        private set
-        {
-            if (!SetProperty(ref _useGridFallback, value))
-            {
-                return;
-            }
-
-            OnPropertyChanged(nameof(ShowVCanvas));
-            OnPropertyChanged(nameof(ShowFallbackNotice));
-        }
-    }
 
     public Geometry SpineGeometry
     {
@@ -514,9 +506,72 @@ public sealed partial class VModelViewModel : ObservableObject
 
     public bool IsTraceMatrixMode => Mode == AssuranceViewMode.TraceMatrix;
 
-    public bool ShowVCanvas => IsVModelMode && !UseGridFallback;
+    public bool ShowVCanvas => IsVModelMode && !IsVModelFolded;
 
-    public bool ShowFallbackNotice => IsVModelMode && UseGridFallback;
+    public bool ShowVToolbar => IsVModelMode && !IsVModelFolded;
+
+    public bool ShowFoldedSummary => IsVModelMode && IsVModelFolded;
+
+    public bool IsVModelFolded
+    {
+        get => _isVModelFolded;
+        private set
+        {
+            if (!SetProperty(ref _isVModelFolded, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(ShowVCanvas));
+            OnPropertyChanged(nameof(ShowVToolbar));
+            OnPropertyChanged(nameof(ShowFoldedSummary));
+            OnPropertyChanged(nameof(VModelFoldButtonText));
+        }
+    }
+
+    public string VModelFoldButtonText => IsVModelFolded ? "Unfold" : "Fold";
+
+    public string VModelFoldedSummary =>
+        $"V model · {VModelStations.All.Count} stations · {VModelStations.Pairs.Count} verification pairs · {SummaryText}";
+
+    [RelayCommand]
+    private void ToggleVModelFold() => IsVModelFolded = !IsVModelFolded;
+
+    public double VCanvasWidth => _layout.Width;
+
+    public double VCanvasDisplayWidth => VCanvasWidth * VModelZoom;
+
+    public double VCanvasDisplayHeight => CanvasHeight * VModelZoom;
+
+    public double VModelZoom
+    {
+        get => _vModelZoom;
+        private set
+        {
+            if (!SetProperty(ref _vModelZoom, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(VModelZoomText));
+            OnPropertyChanged(nameof(VCanvasDisplayWidth));
+            OnPropertyChanged(nameof(VCanvasDisplayHeight));
+        }
+    }
+
+    public string VModelZoomText => $"{VModelZoom * 100:0}%";
+
+    public void SetVModelZoom(double value) =>
+        VModelZoom = Math.Round(Math.Clamp(value, 0.5, 2), 2);
+
+    [RelayCommand]
+    private void ZoomVModelIn() => SetVModelZoom(VModelZoom + 0.1);
+
+    [RelayCommand]
+    private void ZoomVModelOut() => SetVModelZoom(VModelZoom - 0.1);
+
+    [RelayCommand]
+    private void ResetVModelZoom() => SetVModelZoom(1);
 
     public bool ShowDetail => HasSelectedStation && !IsGridMode && !IsTraceMatrixMode;
 
@@ -536,7 +591,8 @@ public sealed partial class VModelViewModel : ObservableObject
         OnPropertyChanged(nameof(IsGridMode));
         OnPropertyChanged(nameof(IsTraceMatrixMode));
         OnPropertyChanged(nameof(ShowVCanvas));
-        OnPropertyChanged(nameof(ShowFallbackNotice));
+        OnPropertyChanged(nameof(ShowVToolbar));
+        OnPropertyChanged(nameof(ShowFoldedSummary));
         OnPropertyChanged(nameof(ShowDetail));
     }
 
@@ -611,8 +667,8 @@ public sealed partial class VModelViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Called from the view whenever the canvas width changes. The V shape needs
-    /// roughly 900 px; narrower panels fall back to the matrix.
+    /// Called from the view whenever the viewport width changes. Narrow panels
+    /// keep a 900 px canvas and expose the overflow through the view's scroll viewer.
     /// </summary>
     public void SetViewport(double width)
     {
@@ -728,15 +784,9 @@ public sealed partial class VModelViewModel : ObservableObject
 
     private void ApplyLayout(double width)
     {
-        _layout = VModelLayout.Build(width, CanvasHeight);
-        UseGridFallback = _layout.UseGridFallback;
-        if (_layout.UseGridFallback)
-        {
-            SpineGeometry = new StreamGeometry();
-            StemGeometry = new StreamGeometry();
-            return;
-        }
-
+        _layout = VModelLayout.Build(Math.Max(width, VModelLayout.MinimumWidth), CanvasHeight);
+        OnPropertyChanged(nameof(VCanvasWidth));
+        OnPropertyChanged(nameof(VCanvasDisplayWidth));
         foreach (var station in Stations)
         {
             if (_layout.Cards.TryGetValue(station.Process, out var card))
