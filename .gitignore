@@ -13,3 +13,7 @@ Data/
 .trae-html-share-packages/
 
 .uploads/
+
+# Local toolchain (installed per session, never committed)
+.dotnet-sdk/
+demos/

@@ -350,6 +350,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private bool _documentHasBom;
 
     private AssuranceViewMode _assuranceView = AssuranceViewMode.VModel;
+    private double _splitRatio = 0.38;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectStatusText))]
@@ -529,6 +530,26 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     public bool ShowAssessmentViews => AssuranceView is not (AssuranceViewMode.Grid or AssuranceViewMode.Coverage);
+
+    private const double MinSplitRatio = 0.29;
+    private const double MaxSplitRatio = 0.76;
+
+    /// <summary>
+    /// Share of the window width given to the left column (assessment and item list).
+    /// The view writes it back after a splitter drag and applies it on load, so a
+    /// widened item list survives a restart.
+    /// </summary>
+    public double SplitRatio
+    {
+        get => _splitRatio;
+        set
+        {
+            var normalized = double.IsFinite(value)
+                ? Math.Clamp(value, MinSplitRatio, MaxSplitRatio)
+                : 0.38;
+            SetProperty(ref _splitRatio, normalized);
+        }
+    }
 
     public bool ShowAssessmentGrid => AssuranceView == AssuranceViewMode.Grid;
 

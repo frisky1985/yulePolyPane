@@ -287,11 +287,35 @@ public sealed class TraceExplorerViewModelTests
 
             Assert.True(window.IsVisible);
             Assert.Contains(view.GetVisualDescendants(), visual => visual is ScrollViewer);
+            Assert.Contains(view.GetVisualDescendants(), visual => visual is GridSplitter);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    [Fact]
+    public void Split_ratio_is_clamped_and_defaults_to_the_left_column_share()
+    {
+        var viewModel = new TraceExplorerViewModel(
+            () => string.Empty,
+            _ => Task.CompletedTask,
+            _ => { });
+
+        Assert.Equal(0.38, viewModel.SplitRatio, 3);
+
+        viewModel.SplitRatio = 0.5;
+        Assert.Equal(0.5, viewModel.SplitRatio, 3);
+
+        viewModel.SplitRatio = 0.05;
+        Assert.Equal(0.29, viewModel.SplitRatio, 3);
+
+        viewModel.SplitRatio = 0.95;
+        Assert.Equal(0.76, viewModel.SplitRatio, 3);
+
+        viewModel.SplitRatio = double.NaN;
+        Assert.Equal(0.38, viewModel.SplitRatio, 3);
     }
 }
 

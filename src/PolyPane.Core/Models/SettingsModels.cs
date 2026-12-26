@@ -12,6 +12,7 @@ public sealed class AppSettings
     public double TwoPaneColumnRatio { get; set; } = 0.5;
     public double FourPaneColumnRatio { get; set; } = 0.5;
     public double FourPaneRowRatio { get; set; } = 0.5;
+    public double TraceSplitRatio { get; set; } = 0.38;
     public List<FavoriteItem> Favorites { get; set; } = [];
     public List<PaneSettings> Panes { get; set; } = [];
 }

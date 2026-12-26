@@ -170,6 +170,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         TwoPaneColumnRatio = NormalizePaneRatio(settings.TwoPaneColumnRatio);
         FourPaneColumnRatio = NormalizePaneRatio(settings.FourPaneColumnRatio);
         FourPaneRowRatio = NormalizePaneRatio(settings.FourPaneRowRatio);
+        TraceExplorer.SplitRatio = settings.TraceSplitRatio;
     }
 
     protected override void CaptureAdditionalSettings(AppSettings settings)
@@ -180,6 +181,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         settings.TwoPaneColumnRatio = NormalizePaneRatio(TwoPaneColumnRatio);
         settings.FourPaneColumnRatio = NormalizePaneRatio(FourPaneColumnRatio);
         settings.FourPaneRowRatio = NormalizePaneRatio(FourPaneRowRatio);
+        settings.TraceSplitRatio = TraceExplorer.SplitRatio;
     }
 
     private static double NormalizePaneRatio(double value) =>

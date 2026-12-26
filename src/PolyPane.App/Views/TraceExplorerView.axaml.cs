@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -17,6 +18,39 @@ public sealed partial class TraceExplorerView : UserControl
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+        AttachedToVisualTree += (_, _) => ApplySplitRatio();
+        this.FindControl<GridSplitter>("TraceColumnSplitter")!.DragCompleted += OnSplitDragCompleted;
+    }
+
+    /// <summary>Puts the persisted column share back on the two star columns.</summary>
+    private void ApplySplitRatio()
+    {
+        if (this.FindControl<Grid>("TraceSplitGrid") is not { } grid || grid.ColumnDefinitions.Count < 3)
+        {
+            return;
+        }
+
+        var ratio = _viewModel?.SplitRatio ?? 0.38;
+        grid.ColumnDefinitions[0].Width = new GridLength(ratio, GridUnitType.Star);
+        grid.ColumnDefinitions[2].Width = new GridLength(1 - ratio, GridUnitType.Star);
+    }
+
+    /// <summary>Writes the dragged column share back so the next start keeps it.</summary>
+    private void OnSplitDragCompleted(object? sender, VectorEventArgs e)
+    {
+        if (this.FindControl<Grid>("TraceSplitGrid") is not { } grid || _viewModel is null)
+        {
+            return;
+        }
+
+        var columns = grid.ColumnDefinitions;
+        var space = columns[0].ActualWidth + columns[2].ActualWidth;
+        if (space <= 0)
+        {
+            return;
+        }
+
+        _viewModel.SplitRatio = columns[0].ActualWidth / space;
     }
 
     public void FocusCommandPalette() => Dispatcher.UIThread.Post(
@@ -83,6 +117,7 @@ public sealed partial class TraceExplorerView : UserControl
         {
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             RenderMarkdown();
+            ApplySplitRatio();
         }
     }
 
