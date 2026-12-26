@@ -256,27 +256,6 @@ public sealed class TraceExplorerViewModelTests
         Assert.True(viewModel.IsDocumentTemplate);
         Assert.True(viewModel.IsDeliverExpanded);
     }
-
-    [Fact]
-    public void Assessment_views_can_be_collapsed_to_free_room()
-    {
-        var viewModel = new TraceExplorerViewModel(
-            () => string.Empty,
-            _ => Task.CompletedTask,
-            _ => { });
-
-        Assert.True(viewModel.IsAssuranceContentVisible);
-        Assert.Equal("Hide views", viewModel.AssuranceToggleLabel);
-
-        viewModel.ToggleAssuranceCommand.Execute(null);
-
-        Assert.False(viewModel.IsAssuranceContentVisible);
-        Assert.Equal("Show views", viewModel.AssuranceToggleLabel);
-
-        viewModel.ToggleAssuranceCommand.Execute(null);
-
-        Assert.True(viewModel.IsAssuranceContentVisible);
-    }
 }
 
 /// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>

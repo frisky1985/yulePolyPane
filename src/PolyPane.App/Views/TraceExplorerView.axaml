@@ -210,8 +210,8 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="14">
-      <StackPanel Grid.Row="0" Spacing="12">
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="14" Spacing="12">
         <Border Background="{DynamicResource SurfaceAltBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
@@ -367,13 +367,8 @@
             </StackPanel>
           </StackPanel>
         </Border>
-      </StackPanel>
 
-      <Grid Grid.Row="1"
-            IsVisible="{Binding HasNodes}"
-            ColumnDefinitions="*,350"
-            RowDefinitions="Auto,Auto,*"
-            Margin="0,12,0,0">
+        <Grid IsVisible="{Binding HasNodes}" ColumnDefinitions="*,350" RowDefinitions="Auto,Auto,Auto">
           <Border Grid.Row="0"
                   Grid.ColumnSpan="2"
                   Background="{DynamicResource SurfaceBrush}"
@@ -387,11 +382,6 @@
                            Text="PROCESS ASSURANCE"
                            Margin="0,0,10,6"
                            VerticalAlignment="Center" />
-                <Button Classes="mode"
-                        Margin="0,0,8,4"
-                        Content="{Binding AssuranceToggleLabel}"
-                        Command="{Binding ToggleAssuranceCommand}"
-                        ToolTip.Tip="Hide the assessment views to give the item list and the detail column more room" />
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsVModelSelected}" Content="V model" Command="{Binding SetAssuranceViewCommand}" CommandParameter="VModel" ToolTip.Tip="Eleven processes on the V with evidence chips" />
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsMatrixSelected}" Content="Matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Matrix" ToolTip.Tip="Process by evidence package matrix" />
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsTraceMatrixSelected}" Content="Trace matrix" Command="{Binding SetAssuranceViewCommand}" CommandParameter="TraceMatrix" ToolTip.Tip="Items by process: self, coverage, source, gaps and suspect links" />
@@ -400,7 +390,6 @@
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsGridSelected}" Content="Grid" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Grid" ToolTip.Tip="The original four-column assessment grid" />
                 <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsCoverageSelected}" Content="Coverage" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Coverage" ToolTip.Tip="Requirements by verification tests, with a focused chain" />
               </WrapPanel>
-              <StackPanel Spacing="6" IsVisible="{Binding IsAssuranceContentVisible}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <TextBlock Text="{Binding VModel.DocumentsText}"
                            FontSize="11"
@@ -450,7 +439,6 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </StackPanel>
             </StackPanel>
           </Border>
 
@@ -564,11 +552,7 @@
           </Border>
 
 
-          <ScrollViewer Grid.Row="2"
-                        Grid.Column="0"
-                        VerticalScrollBarVisibility="Auto"
-                        Margin="0,12,12,0">
-          <StackPanel Spacing="14">
+          <StackPanel Grid.Row="2" Grid.Column="0" Spacing="14" Margin="0,12,12,0">
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1"
@@ -595,7 +579,7 @@
                           Command="{Binding ExportCoverageCommand}"
                           FontSize="11" />
                 </Grid>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
                   <ItemsControl ItemsSource="{Binding CoverageRows}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:TraceCoverageRowViewModel">
@@ -667,7 +651,7 @@
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
                 <TextBlock Text="{Binding FeishuReconciliationText}" FontSize="10" TextWrapping="Wrap" />
-                <ScrollViewer 
+                <ScrollViewer MaxHeight="160"
                               VerticalScrollBarVisibility="Auto"
                               IsVisible="{Binding HasFeishuRows}">
                   <ItemsControl ItemsSource="{Binding FeishuRows}">
@@ -727,7 +711,7 @@
                               FontSize="11"
                               ToolTip.Tip="Read the bound cloud documents into the local cache; references appear after the next sync" />
                     </Grid>
-                    <ScrollViewer 
+                    <ScrollViewer MaxHeight="110"
                                   VerticalScrollBarVisibility="Auto"
                                   IsVisible="{Binding HasFeishuDocRows}">
                       <ItemsControl ItemsSource="{Binding FeishuDocumentRows}">
@@ -747,7 +731,7 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                     </ScrollViewer>
-                    <ScrollViewer 
+                    <ScrollViewer MaxHeight="160"
                                   VerticalScrollBarVisibility="Auto"
                                   IsVisible="{Binding HasFeishuDocPreview}">
                       <SelectableTextBlock Text="{Binding FeishuDocPreview}"
@@ -794,7 +778,7 @@
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
                 <TextBlock Text="{Binding GitLabReconciliationText}" FontSize="10" TextWrapping="Wrap" />
-                <ScrollViewer 
+                <ScrollViewer MaxHeight="160"
                               VerticalScrollBarVisibility="Auto"
                               IsVisible="{Binding HasGitLabRows}">
                   <ItemsControl ItemsSource="{Binding GitLabRows}">
@@ -907,7 +891,7 @@
                                IsVisible="{Binding HasApprovalResult}"
                                FontSize="10"
                                TextWrapping="Wrap" />
-                    <ScrollViewer 
+                    <ScrollViewer MaxHeight="160"
                                   VerticalScrollBarVisibility="Auto"
                                   IsVisible="{Binding HasApprovals}">
                       <ItemsControl ItemsSource="{Binding ApprovalRows}">
@@ -1368,7 +1352,7 @@
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}"
                            IsVisible="{Binding !HasDiagnostics}" />
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasDiagnostics}">
+                <ScrollViewer Grid.Row="2" MaxHeight="320" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasDiagnostics}">
                   <ItemsControl ItemsSource="{Binding Diagnostics}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:TraceDiagnosticViewModel">
@@ -1397,13 +1381,8 @@
               </Grid>
             </Border>
           </StackPanel>
-          </ScrollViewer>
 
-          <ScrollViewer Grid.Row="2"
-                        Grid.Column="1"
-                        VerticalScrollBarVisibility="Auto"
-                        Margin="0,12,0,0">
-          <StackPanel Spacing="12">
+          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="12" Margin="0,12,0,0">
           <Expander IsExpanded="{Binding IsDeliverExpanded, Mode=TwoWay}"
                     HorizontalAlignment="Stretch">
             <Expander.Header>
@@ -1631,7 +1610,7 @@
                            FontSize="11"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="210" VerticalScrollBarVisibility="Auto">
                   <ItemsControl ItemsSource="{Binding RuleRows}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:TraceRuleRowViewModel">
@@ -1690,7 +1669,7 @@
                            FontSize="10"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <ScrollViewer 
+                <ScrollViewer MaxHeight="150"
                               VerticalScrollBarVisibility="Auto"
                               IsVisible="{Binding HasTemplateDocuments}">
                   <ItemsControl ItemsSource="{Binding TemplateDocuments}">
@@ -1820,7 +1799,7 @@
                            FontSize="11"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
                   <ItemsControl ItemsSource="{Binding ReviewRows}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:TraceReviewRowViewModel">
@@ -1884,7 +1863,7 @@
                              FontSize="11"
                              Foreground="{DynamicResource MutedTextBrush}"
                              TextWrapping="Wrap" />
-                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
                     <ItemsControl ItemsSource="{Binding ReviewComments}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:TraceReviewCommentRowViewModel">
@@ -1956,7 +1935,7 @@
                            FontSize="11"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <ScrollViewer VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasDocuments}">
+                <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasDocuments}">
                   <ItemsControl ItemsSource="{Binding Documents}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:SupDocumentViewModel">
@@ -2043,7 +2022,7 @@
                            FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
                   <ItemsControl ItemsSource="{Binding Impacts}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:TraceImpactItemViewModel">
@@ -2121,7 +2100,7 @@
                            FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
                   <ItemsControl ItemsSource="{Binding DiffRows}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:TraceDiffRowViewModel">
@@ -2241,11 +2220,9 @@
               </Expander>
             </Border>
           </StackPanel>
-          </ScrollViewer>
         </Grid>
 
-        <Border Grid.Row="2"
-                IsVisible="{Binding IsEmpty}"
+        <Border IsVisible="{Binding IsEmpty}"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1"
@@ -2298,7 +2275,9 @@
             </Border>
           </StackPanel>
         </Border>
-    </Grid>
+
+      </StackPanel>
+    </ScrollViewer>
 
     <Border Grid.RowSpan="3"
             IsVisible="{Binding IsCommandPaletteOpen}"
