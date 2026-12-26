@@ -1,10 +1,14 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using PolyPane.App.ViewModels;
+using PolyPane.App.Views;
 using PolyPane.Core.Traceability;
 using Xunit;
 using S = DocumentFormat.OpenXml.Spreadsheet;
@@ -255,6 +259,39 @@ public sealed class TraceExplorerViewModelTests
 
         Assert.True(viewModel.IsDocumentTemplate);
         Assert.True(viewModel.IsDeliverExpanded);
+    }
+
+    /// <summary>
+    /// XAML smoke only: the view must construct, attach and show without throwing.
+    /// This environment performs no real layout pass (every ScrollViewer reports a zero
+    /// extent and viewport), so it cannot prove anything about visual size. Layout and
+    /// sizing claims must be verified on a machine with a real display.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Explorer_view_constructs_and_shows_headlessly()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(window.IsVisible);
+            Assert.Contains(view.GetVisualDescendants(), visual => visual is ScrollViewer);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }
 

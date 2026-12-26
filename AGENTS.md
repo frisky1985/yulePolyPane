@@ -17,3 +17,12 @@
 
 - 路线图见 `docs/ROADMAP.md`，技术规格见 `docs/staging/specs/`。
 - 验证顺序：`dotnet test PolyPane.slnx -c Release`，再 `dotnet build PolyPane.slnx -c Release`，要求 0 警告。
+
+## UI 发布门槛（强制）
+
+任何改动 `*.axaml`、控件样式或布局尺寸的提交，发布前必须同时具备：
+
+1. 在**有真实显示的环境**完成渲染验证（截图或布局测量），并把证据写进发布说明；
+2. 滚动、折叠、尺寸类改动必须给出「改前 / 改后」两组测量值，不允许只写「结构保证」「布局推算」；
+3. 本仓库的 headless 环境只能做到视图实例化冒烟（`Explorer_view_constructs_and_shows_headlessly`）：它**不执行真实布局**，所有 `ScrollViewer` 的 extent/viewport 均为 0，因此不构成视觉验证，禁止据此发布布局改动；
+4. 未经渲染验证的布局改动一律回滚，不得以「先发了再看」收尾。
