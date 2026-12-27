@@ -1,0 +1,152 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyPane.App.Views.HelpAboutDialog"
+        Width="650"
+        MaxHeight="650"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Title="Help &amp; About"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        KeyDown="OnKeyDown">
+  <Window.Styles>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Border.step">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style Selector="Border.step-number">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Margin" Value="0,0,11,0" />
+    </Style>
+    <Style Selector="Border.step-number TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.shortcut-row">
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="7,10" />
+    </Style>
+    <Style Selector="Border.key">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="13">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+      <StackPanel Grid.Column="0" Spacing="3">
+        <TextBlock x:Name="DialogEyebrowText" Classes="eyebrow" />
+        <TextBlock x:Name="DialogTitleText" FontSize="20" FontWeight="SemiBold" />
+      </StackPanel>
+      <Button x:Name="CloseDialogButton" Grid.Column="1" Classes="quiet" Content="×" Width="30" Height="30" Padding="0"
+              FontSize="20" AutomationProperties.Name="Close dialog" ToolTip.Tip="Close" Click="OnCloseClick" />
+    </Grid>
+    <ScrollViewer Grid.Row="1" MaxHeight="475" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Grid>
+        <StackPanel x:Name="GuidePanel">
+          <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="20" Margin="0,0,0,15"
+                     Text="从本地文件到完整追溯链，帮助入口集中说明最常用的工作路径。" />
+          <Border Classes="step">
+            <Grid ColumnDefinitions="38,*">
+              <Border Classes="step-number"><TextBlock Text="1" /></Border>
+              <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Text="选择项目目录" FontWeight="SemiBold" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19"
+                           Text="在 Files 中打开包含 Markdown 追溯声明的目录，或进入 Trace 后创建内置 Demo。" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Classes="step">
+            <Grid ColumnDefinitions="38,*">
+              <Border Classes="step-number"><TextBlock Text="2" /></Border>
+              <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Text="扫描并检查 V-model" FontWeight="SemiBold" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19"
+                           Text="选择 Scan folder 重建追溯图。V-model 支持 Fold/Unfold、50%–200% 缩放及画布内横向滚动。" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Classes="step">
+            <Grid ColumnDefinitions="38,*">
+              <Border Classes="step-number"><TextBlock Text="3" /></Border>
+              <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Text="关闭缺口并形成交付" FontWeight="SemiBold" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19"
+                           Text="从 Items 定位缺口，检查关系和验证证据，再冻结基线或导出评审材料。" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </StackPanel>
+        <StackPanel x:Name="ShortcutsPanel">
+          <Border Classes="shortcut-row">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="切换到 Files" /><Border Grid.Column="1" Classes="key"><TextBlock Text="Ctrl + Shift + 1" FontFamily="Consolas, monospace" FontSize="11" /></Border></Grid>
+          </Border>
+          <Border Classes="shortcut-row">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="切换到 Trace" /><Border Grid.Column="1" Classes="key"><TextBlock Text="Ctrl + Shift + 2" FontFamily="Consolas, monospace" FontSize="11" /></Border></Grid>
+          </Border>
+          <Border Classes="shortcut-row">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="撤销 / 重做文件操作" /><Border Grid.Column="1" Classes="key"><TextBlock Text="Ctrl + Z / Ctrl + Y" FontFamily="Consolas, monospace" FontSize="11" /></Border></Grid>
+          </Border>
+          <Border Classes="shortcut-row">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="刷新当前目录" /><Border Grid.Column="1" Classes="key"><TextBlock Text="F5" FontFamily="Consolas, monospace" FontSize="11" /></Border></Grid>
+          </Border>
+          <Border Classes="shortcut-row">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="缩放 V-model" /><Border Grid.Column="1" Classes="key"><TextBlock Text="Ctrl + 鼠标滚轮" FontFamily="Consolas, monospace" FontSize="11" /></Border></Grid>
+          </Border>
+          <Border Classes="shortcut-row">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="关闭菜单或说明" /><Border Grid.Column="1" Classes="key"><TextBlock Text="Esc" FontFamily="Consolas, monospace" FontSize="11" /></Border></Grid>
+          </Border>
+        </StackPanel>
+        <StackPanel x:Name="AboutPanel">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,18">
+            <Image Grid.Column="0" Source="/Assets/polypane.png" Width="45" Height="45" Margin="0,0,14,0" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="PolyPane" FontSize="22" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" Text="File manager &amp; ASPICE Trace Explorer" />
+            </StackPanel>
+            <Border Grid.Column="2" VerticalAlignment="Center" Background="{DynamicResource AccentMutedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="12" Padding="9,3">
+              <TextBlock x:Name="VersionText" Foreground="{DynamicResource AccentBrush}" FontFamily="Consolas, monospace" FontSize="12" />
+            </Border>
+          </Grid>
+          <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,17,0,0">
+            <Grid ColumnDefinitions="125,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+              <TextBlock Grid.Row="0" Classes="muted" Text="Release" />
+              <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ReleaseText" />
+              <TextBlock Grid.Row="1" Classes="muted" Text="Runtime" />
+              <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RuntimeText" />
+              <TextBlock Grid.Row="2" Classes="muted" Text="Package" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Text="Windows x64 Release package" />
+              <TextBlock Grid.Row="3" Classes="muted" Text="Core workflow" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Text="Requirements → Architecture → Verification" TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+          <Border Margin="0,18,0,0" Padding="12" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="3,0,0,0">
+            <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" FontSize="12"
+                       Text="用于本地文件管理、结构化追溯、缺口检查、验证证据与基线交付。帮助信息在本地展示，不需要新增联网服务。" />
+          </Border>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+    <Button Grid.Row="2" Content="Close" Classes="primary" MinWidth="90" HorizontalAlignment="Right" Click="OnCloseClick" />
+  </Grid>
+</Window>

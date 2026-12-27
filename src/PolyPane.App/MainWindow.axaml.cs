@@ -289,6 +289,15 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private async void OnUserGuideClick(object? sender, RoutedEventArgs e) =>
+        await new HelpAboutDialog(HelpAboutSection.Guide).ShowDialog(this);
+
+    private async void OnShortcutsClick(object? sender, RoutedEventArgs e) =>
+        await new HelpAboutDialog(HelpAboutSection.Shortcuts).ShowDialog(this);
+
+    private async void OnAboutClick(object? sender, RoutedEventArgs e) =>
+        await new HelpAboutDialog(HelpAboutSection.About).ShowDialog(this);
+
     private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_allowClose)
