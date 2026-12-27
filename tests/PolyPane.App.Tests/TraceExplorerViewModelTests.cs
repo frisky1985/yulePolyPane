@@ -321,6 +321,132 @@ public sealed class TraceExplorerViewModelTests
     /// sizing claims must be verified on a machine with a real display.
     /// </summary>
     [AvaloniaFact]
+    public async Task Document_lifecycle_diff_draft_and_skeleton_commands_work()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        var docPath = Path.Combine(temp.Root, "docs", "doc.md");
+        await File.WriteAllTextAsync(docPath, """
+            # Controlled document
+
+            ```polypane-doc
+            {"id":"DOC-1","version":"1.0","status":"Draft","owner":"owner","processes":["SUP.9"],"evidenceType":"problem-record"}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.HasSelectedDocument);
+        Assert.Equal("DOC-1", viewModel.SelectedDocument!.Id);
+
+        viewModel.LifecycleActor = "author";
+        await viewModel.ApplyDocumentTransitionCommand.ExecuteAsync("SubmitForReview");
+        Assert.Equal(SupDocumentStatus.InReview, DocumentStatusAssertions.StatusOf(viewModel, "DOC-1"));
+
+        viewModel.LifecycleActor = "lead";
+        viewModel.LifecycleApprovalId = "APR-1";
+        viewModel.LifecycleApprovedAt = "2026-12-27T10:00:00Z";
+        await viewModel.ApplyDocumentTransitionCommand.ExecuteAsync("Approve");
+        var approved = viewModel.Documents.Single(item => item.Id == "DOC-1").Document;
+        Assert.Equal(SupDocumentStatus.Approved, approved.Status);
+        Assert.Equal("lead", approved.ApprovedBy);
+        Assert.Contains("APR-1", await File.ReadAllTextAsync(docPath), StringComparison.Ordinal);
+
+        var scan = await new MarkdownTraceScanner().ScanAsync(temp.Root);
+        var graph = TraceGraphBuilder.Build(scan);
+        var documents = (await new SupDocumentScanner().ScanAsync(temp.Root)).Documents;
+        var freeze = await new TraceBaselineStore(temp.Root).FreezeAsync(
+            graph,
+            scan.Revision,
+            new DateTimeOffset(2026, 12, 27, 11, 0, 0, TimeSpan.Zero),
+            documents);
+        Assert.True(freeze.Frozen);
+        await viewModel.ScanAsync(temp.Root);
+
+        await File.AppendAllTextAsync(docPath, "\nExtra note after the freeze.\n");
+        await viewModel.LoadDocumentDiffCommand.ExecuteAsync(null);
+        Assert.True(viewModel.HasDocumentDiff);
+        Assert.Contains("+ docs/doc.md:", viewModel.DocumentDiffText, StringComparison.Ordinal);
+
+        await viewModel.CreateDocumentDraftCommand.ExecuteAsync(null);
+        var draft = viewModel.SelectedDocument!;
+        Assert.EndsWith("-DRAFT", draft.Id, StringComparison.Ordinal);
+        Assert.Equal(SupDocumentStatus.Draft, draft.Document.Status);
+        Assert.Equal("DOC-1", draft.Document.Supersedes);
+        Assert.Contains("supersedes DOC-1", viewModel.DocumentLifecycleMessage, StringComparison.OrdinalIgnoreCase);
+
+        viewModel.SelectedEvidenceTemplate = viewModel.EvidenceTemplateOptions
+            .Single(option => option.Id == "risk-register");
+        viewModel.EvidenceDraftId = "RISK-1";
+        await viewModel.CreateEvidenceSkeletonCommand.ExecuteAsync(null);
+        var risk = viewModel.Documents.Single(item => item.Id == "RISK-1").Document;
+        Assert.Equal(SupDocumentStatus.Draft, risk.Status);
+        Assert.Equal(["MAN.5"], risk.Processes);
+        Assert.Equal("risk-register", risk.EvidenceType);
+        Assert.True(File.Exists(Path.Combine(temp.Root, "docs", "02-risk-register.md")));
+    }
+
+    [AvaloniaFact]
+    public async Task Evidence_mode_lists_catalog_slots_and_filters()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "docs", "plan.md"), """
+            # Project plan
+
+            ```polypane-doc
+            {"id":"MAN3-PLAN","version":"1.0","status":"Approved","owner":"pm","approvedBy":"lead","processes":["MAN.3"],"evidenceType":"project-plan"}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.Equal(23, viewModel.ProcessEvidence.Count);
+        var plan = Assert.Single(viewModel.ProcessEvidence, row => row.Entry.SlotId == "MAN.3-PLAN");
+        Assert.True(plan.IsAvailable);
+        Assert.True(plan.HasSource);
+        Assert.Contains(Aspice31EvidenceCatalog.CatalogVersion, viewModel.EvidenceSummaryText, StringComparison.Ordinal);
+
+        viewModel.AssuranceView = AssuranceViewMode.Evidence;
+        Assert.True(viewModel.IsEvidenceSelected);
+        Assert.False(viewModel.ShowAssessmentViews);
+        Assert.True(viewModel.HasEvidenceFirstGap);
+
+        viewModel.SelectedEvidenceState = "Missing";
+        Assert.NotEmpty(viewModel.ProcessEvidence);
+        Assert.All(viewModel.ProcessEvidence, row => Assert.Equal("Missing", row.State));
+
+        viewModel.SelectedEvidenceArea = "Management/Support";
+        Assert.All(viewModel.ProcessEvidence, row => Assert.Equal("Management/Support", row.Entry.Area));
+
+        viewModel.SelectedEvidenceState = "All states";
+        Assert.Equal(23, viewModel.ProcessEvidence.Count);
+
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(window.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Explorer_view_constructs_and_shows_headlessly()
     {
         using var temp = new TempDirectory();
@@ -537,4 +663,10 @@ internal sealed class TempDirectory : IDisposable
         {
         }
     }
+}
+
+internal static class DocumentStatusAssertions
+{
+    public static SupDocumentStatus StatusOf(TraceExplorerViewModel viewModel, string id) =>
+        viewModel.Documents.Single(item => item.Id == id).Document.Status;
 }

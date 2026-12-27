@@ -8,214 +8,268 @@ internal static class TraceReviewPdf
 {
     public static void Write(string path, TraceReviewPackage package)
     {
+        ArgumentNullException.ThrowIfNull(package);
+        var model = TracePublicationModel.Build(package);
         QuestPDF.Settings.License = LicenseType.Community;
         Document.Create(document =>
         {
             document.Page(page =>
             {
-                page.Size(PageSizes.A4.Landscape());
-                page.Margin(30);
-                page.DefaultTextStyle(style => style.FontSize(8));
-                page.Header()
-                    .BorderBottom(1)
-                    .BorderColor(Colors.Grey.Lighten2)
-                    .PaddingBottom(5)
-                    .Row(row =>
-                    {
-                        row.RelativeItem().Text($"{package.ProjectName} · Trace review").FontSize(11).SemiBold();
-                        row.ConstantItem(300).AlignRight().Text(package.Baseline.BaselineId).FontSize(7);
-                    });
-                page.Content().Column(column =>
+                ConfigurePage(page, model, false);
+                page.Content().PaddingVertical(28).Column(column =>
                 {
-                    column.Spacing(5);
-                    column.Item().PaddingTop(6).Text("Derived review artifact · Markdown remains the only source of truth")
-                        .FontSize(8)
-                        .FontColor(Colors.Grey.Darken1);
-                    AddTable(
-                        column,
-                        "Review metadata",
-                        ["Field", "Value"],
-                        TraceReviewContent.Metadata(package).Select(item => (IReadOnlyList<string>)[item.Label, item.Value]).ToList(),
-                        [1, 5]);
-                    AddTable(column, "Process assurance", ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"], TraceReviewContent.ProcessRows(package), [2, 2, 1, 1, 1, 1]);
-                    AddTable(column, "Coverage scope", TraceReviewEvidence.ScopeHeaders(), TraceReviewEvidence.ScopeRows(package), [2, 2, 1, 1, 1]);
-                    AddTable(column, "Trace gaps", TraceReviewEvidence.GapHeaders(), TraceReviewEvidence.GapRows(package), [2, 3, 3, 2, 2, 2, 2, 5]);
-                    AddTable(column, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package), [2, 3, 1, 2, 2, 2, 3]);
-                    AddTable(column, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package), [2, 3, 3, 2, 2, 2, 2, 2, 4]);
-                    AddTable(column, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package), [3, 2, 3, 2, 2]);
-                    AddTable(column, "Link evidence", TraceReviewEvidence.EvidenceHeaders(), TraceReviewEvidence.EvidenceRows(package), [2, 2, 2, 2, 2, 3, 3, 3]);
-                    AddTable(
-                        column,
-                        "Trace chains",
-                        ["Requirement", "Design", "Code", "Verification tests", "Breaks"],
-                        TraceReviewContent.ChainRows(package),
-                        [3, 5, 4, 5, 5]);
-
-                    column.Item().PageBreak();
-                    column.Item().Text("Test coverage").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
-                    column.Item().Text("Requirements counted by the result their verification tests recorded; the page lists facts only.")
-                        .FontSize(8)
-                        .FontColor(Colors.Grey.Darken1);
-                    AddTable(
-                        column,
-                        TraceReviewContent.CoverageSummary(TraceReviewContent.Coverage(package)),
-                        ["Field", "Value"],
-                        TraceReviewContent.CoverageMetadata(package)
-                            .Select(item => (IReadOnlyList<string>)[item.Label, item.Value])
-                            .ToList(),
-                        [1, 5]);
-                    AddTable(
-                        column,
-                        "Requirements",
-                        ["Requirement", "State", "Verification tests"],
-                        TraceReviewContent.CoverageRows(package),
-                        [3, 2, 6]);
-
-                    column.Item().PageBreak();
-                    column.Item().Text("Traceability matrix").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
-                    column.Item().Text("Rows are items, columns are the eleven processes. A cell records self, coverage, source, gaps and suspect links; no score is computed.")
-                        .FontSize(8)
-                        .FontColor(Colors.Grey.Darken1);
-                    AddMatrixTable(column, TraceReviewContent.MatrixHeaders(), TraceReviewContent.MatrixRows(package));
-
-                    if (package.Reviews.Count > 0)
+                    column.Spacing(10);
+                    if (model.Logo is { HasContent: true })
                     {
-                        column.Item().PageBreak();
-                        column.Item().Text("Reviews").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
-                        column.Item().Text("Closed review sessions anchored to this baseline; conclusions are records, not signatures.")
-                            .FontSize(8)
-                            .FontColor(Colors.Grey.Darken1);
-                        foreach (var review in package.Reviews)
-                        {
-                            AddTable(
-                                column,
-                                review.Title,
-                                ["Field", "Value"],
-                                TraceReviewContent.ReviewMetadata(review)
-                                    .Select(item => (IReadOnlyList<string>)[item.Label, item.Value])
-                                    .ToList(),
-                                [1, 5]);
-                            AddTable(
-                                column,
-                                "Comments",
-                                ["Time", "Author", "Item", "Kind", "Text"],
-                                TraceReviewContent.ReviewCommentRows(review),
-                                [2, 2, 2, 2, 5]);
-                        }
+                        column.Item().MaxHeight(80).Image(model.Logo.Content).FitArea();
                     }
 
-                    if (package.SourceDocuments.Count > 0)
-                    {
-                        column.Item().PageBreak();
-                        column.Item().Text("Source documents").FontSize(16).SemiBold().FontColor(Colors.Blue.Darken2);
-                        foreach (var source in package.SourceDocuments)
-                        {
-                            column.Item().PaddingTop(12).Text(source.Title).FontSize(12).SemiBold();
-                            column.Item().Text($"{source.RelativePath} · items: {string.Join(", ", source.ItemIds)}")
-                                .FontSize(7)
-                                .FontColor(Colors.Grey.Darken1);
-                            column.Item().Border(1)
-                                .BorderColor(Colors.Grey.Lighten2)
-                                .Background(Colors.Grey.Lighten4)
-                                .Padding(8)
-                                .Text(source.Markdown)
-                                .FontSize(8)
-                                .LineHeight(1.3f);
-                        }
-                    }
-                });
-                page.Footer().AlignRight().Text(text =>
-                {
-                    text.Span($"Revision {package.Baseline.SourceRevision} · Page ").FontSize(7);
-                    text.CurrentPageNumber().FontSize(7);
-                    text.Span(" / ").FontSize(7);
-                    text.TotalPages().FontSize(7);
+                    column.Item().PaddingTop(18).Text(model.CoverTitle).FontSize(26).SemiBold().FontColor(Colors.Blue.Darken2);
+                    column.Item().Text(model.ProjectName).FontSize(15).FontColor(Colors.Grey.Darken2);
+                    AddTable(column, new TracePublicationTable(
+                        ["Field", "Value"],
+                        [
+                            (IReadOnlyList<string>)["Document number", model.DocumentNumber],
+                            (IReadOnlyList<string>)["Version", model.Version],
+                            (IReadOnlyList<string>)["Publication date", model.PublicationDate],
+                            (IReadOnlyList<string>)["Approval", model.ApprovalSummary],
+                            (IReadOnlyList<string>)["Baseline", model.BaselineId],
+                            (IReadOnlyList<string>)["Source revision", model.SourceRevision]
+                        ],
+                        [1, 4]));
+                    column.Item().PaddingTop(12).BorderLeft(2).BorderColor(Colors.Blue.Darken2).PaddingLeft(10)
+                        .Text("Generated from a frozen baseline. Markdown remains the only source of truth.")
+                        .FontSize(9)
+                        .FontColor(Colors.Grey.Darken1);
                 });
             });
+
+            foreach (var section in model.Sections)
+            {
+                document.Page(page =>
+                {
+                    ConfigurePage(page, model, section.Landscape);
+                    page.Content().Column(column =>
+                    {
+                        column.Spacing(5);
+                        column.Item().Text(section.Title).FontSize(18).SemiBold().FontColor(Colors.Blue.Darken2);
+                        if (section.Note.Length > 0)
+                        {
+                            column.Item().PaddingBottom(5).Text(section.Note).FontSize(8).FontColor(Colors.Grey.Darken1);
+                        }
+
+                        foreach (var element in section.Elements)
+                        {
+                            AddElement(column, element);
+                        }
+                    });
+                });
+            }
         }).GeneratePdf(path);
     }
 
-    private static void AddMatrixTable(
-        ColumnDescriptor column,
-        IReadOnlyList<string> headers,
-        IReadOnlyList<IReadOnlyList<string>> rows)
+    private static void ConfigurePage(PageDescriptor page, TracePublicationDocument model, bool landscape)
     {
-        if (rows.Count == 0)
+        page.Size(landscape ? PageSizes.A4.Landscape() : PageSizes.A4.Portrait());
+        page.Margin(30);
+        page.DefaultTextStyle(style => style
+            .FontSize(8)
+            .FontColor(Colors.Grey.Darken3)
+            .DisableFontFeature(FontFeatures.StandardLigatures));
+        page.Header()
+            .BorderBottom(1)
+            .BorderColor(Colors.Grey.Lighten2)
+            .PaddingBottom(5)
+            .Row(row =>
+            {
+                row.RelativeItem().Text($"{model.ProjectName} · Trace review").FontSize(10).SemiBold();
+                row.ConstantItem(270).AlignRight().Text($"{model.DocumentNumber} · {model.BaselineId}").FontSize(7);
+            });
+        page.Footer().AlignRight().Text(text =>
         {
-            column.Item().Text("No entries.").FontColor(Colors.Grey.Darken1);
+            text.Span($"Revision {model.SourceRevision} · Page ").FontSize(7);
+            text.CurrentPageNumber().FontSize(7);
+            text.Span(" / ").FontSize(7);
+            text.TotalPages().FontSize(7);
+        });
+    }
+
+    private static void AddElement(ColumnDescriptor column, TracePublicationElement element)
+    {
+        switch (element)
+        {
+            case TracePublicationHeading heading:
+                column.Item().PaddingTop(10).Text(heading.Text).FontSize(heading.Level == 3 ? 13 : 11).SemiBold();
+                break;
+            case TracePublicationParagraph paragraph:
+                column.Item().PaddingTop(4).Text(paragraph.Text).FontSize(9).LineHeight(1.3f);
+                break;
+            case TracePublicationTable table:
+                AddTable(column, table);
+                break;
+            case TracePublicationMarkdown markdown:
+                AddMarkdown(column, markdown.Blocks);
+                break;
+        }
+    }
+
+    private static void AddMarkdown(ColumnDescriptor column, IReadOnlyList<TraceMarkdownBlock> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            switch (block.Kind)
+            {
+                case TraceMarkdownBlockKind.Heading:
+                    column.Item().PaddingTop(8).Text(block.Text)
+                        .FontSize(Math.Max(11, 17 - block.Level))
+                        .SemiBold()
+                        .FontColor(Colors.Blue.Darken3);
+                    break;
+                case TraceMarkdownBlockKind.Paragraph:
+                    column.Item().PaddingTop(4).Text(block.Text).FontSize(9).LineHeight(1.35f);
+                    break;
+                case TraceMarkdownBlockKind.List:
+                    AddList(column, block);
+                    break;
+                case TraceMarkdownBlockKind.Table:
+                    AddMarkdownTable(column, block);
+                    break;
+                case TraceMarkdownBlockKind.Code:
+                    column.Item().PaddingTop(5).Background(Colors.Grey.Lighten4).Padding(8)
+                        .Text(block.Text)
+                        .FontFamily("Consolas")
+                        .FontSize(8)
+                        .LineHeight(1.25f);
+                    break;
+                case TraceMarkdownBlockKind.Quote:
+                    column.Item().PaddingTop(5).BorderLeft(2).BorderColor(Colors.Blue.Darken2).PaddingLeft(9)
+                        .Text(block.Text)
+                        .FontSize(9)
+                        .Italic()
+                        .FontColor(Colors.Grey.Darken1);
+                    break;
+                case TraceMarkdownBlockKind.Image when block.Image is not null:
+                    AddImage(column, block.Image);
+                    break;
+            }
+        }
+    }
+
+    private static void AddList(ColumnDescriptor column, TraceMarkdownBlock block)
+    {
+        column.Item().PaddingTop(4).Column(list =>
+        {
+            list.Spacing(3);
+            for (var index = 0; index < block.Items.Count; index++)
+            {
+                var marker = block.Ordered ? $"{index + 1}." : "•";
+                var item = block.Items[index];
+                list.Item().Row(row =>
+                {
+                    row.ConstantItem(22).AlignRight().PaddingRight(5).Text(marker).FontSize(9);
+                    row.RelativeItem().Text(item).FontSize(9).LineHeight(1.25f);
+                });
+            }
+        });
+    }
+
+    private static void AddImage(ColumnDescriptor column, TracePublicationImage image)
+    {
+        if (image.HasContent)
+        {
+            column.Item().PaddingTop(6).MaxHeight(260).Image(image.Content).FitArea();
+        }
+        else
+        {
+            column.Item().PaddingTop(6).Border(1).BorderColor(Colors.Grey.Lighten2).Padding(8)
+                .Text($"{image.AltText} · {image.Reference}")
+                .FontSize(8)
+                .FontColor(Colors.Grey.Darken1);
+        }
+
+        column.Item().Text($"{image.AltText} · {image.Reference}").FontSize(7).FontColor(Colors.Grey.Darken1);
+    }
+
+    private static void AddMarkdownTable(ColumnDescriptor column, TraceMarkdownBlock block)
+    {
+        if (block.Rows.Count == 0)
+        {
             return;
         }
 
-        var weights = new List<float> { 2, 2, 3 };
-        for (var index = 0; index < TraceProcessValues.All.Count; index++)
-        {
-            weights.Add(1);
-        }
-
-        weights.Add(2);
-        weights.Add(1);
-
+        var columnCount = block.Rows.Max(row => row.Count);
         column.Item().PaddingTop(6).Table(table =>
         {
             table.ColumnsDefinition(columns =>
             {
-                foreach (var weight in weights)
+                for (var index = 0; index < columnCount; index++)
                 {
-                    columns.RelativeColumn(weight);
+                    columns.RelativeColumn();
                 }
             });
-            table.Header(header =>
+
+            for (var rowIndex = 0; rowIndex < block.Rows.Count; rowIndex++)
             {
-                foreach (var value in headers)
+                var header = rowIndex == 0 && block.HasHeader;
+                foreach (var value in block.Rows[rowIndex])
                 {
-                    header.Cell().Background(Colors.Blue.Lighten4).Padding(2).Text(value).FontSize(6).SemiBold();
-                }
-            });
-            foreach (var row in rows)
-            {
-                foreach (var value in row)
-                {
-                    table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(2).Text(value).FontSize(6);
+                    var cell = table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(4);
+                    if (header)
+                    {
+                        cell = cell.Background(Colors.Blue.Lighten4);
+                    }
+
+                    var text = cell.Text(value).FontSize(8);
+                    if (header)
+                    {
+                        text.SemiBold();
+                    }
                 }
             }
         });
     }
 
-    private static void AddTable(
-        ColumnDescriptor column,
-        string title,
-        IReadOnlyList<string> headers,
-        IReadOnlyList<IReadOnlyList<string>> rows,
-        IReadOnlyList<float> weights)
+    private static void AddTable(ColumnDescriptor column, TracePublicationTable publicationTable)
     {
-        column.Item().PaddingTop(12).Text(title).FontSize(12).SemiBold().FontColor(Colors.Blue.Darken2);
-        if (rows.Count == 0)
+        if (publicationTable.Title is not null)
+        {
+            column.Item().PaddingTop(10).Text(publicationTable.Title).FontSize(12).SemiBold();
+        }
+
+        if (publicationTable.Rows.Count == 0)
         {
             column.Item().Text("No entries.").FontColor(Colors.Grey.Darken1);
             return;
         }
 
-        column.Item().Table(table =>
+        var fontSize = publicationTable.Matrix ? 6 : 7;
+        column.Item().PaddingTop(6).Table(table =>
         {
             table.ColumnsDefinition(columns =>
             {
-                foreach (var weight in weights)
+                foreach (var weight in publicationTable.Weights)
                 {
                     columns.RelativeColumn(weight);
                 }
             });
             table.Header(header =>
             {
-                foreach (var value in headers)
+                foreach (var value in publicationTable.Headers)
                 {
-                    header.Cell().Background(Colors.Blue.Lighten4).Padding(4).Text(value).FontSize(7).SemiBold();
+                    header.Cell().Background(Colors.Blue.Lighten4).Padding(publicationTable.Matrix ? 2 : 4)
+                        .Text(value)
+                        .FontSize(fontSize)
+                        .SemiBold();
                 }
             });
-            foreach (var row in rows)
+            foreach (var row in publicationTable.Rows)
             {
                 foreach (var value in row)
                 {
-                    table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(4).Text(value).FontSize(7);
+                    table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3)
+                        .Padding(publicationTable.Matrix ? 2 : 4)
+                        .Text(value)
+                        .FontSize(fontSize);
                 }
             }
         });

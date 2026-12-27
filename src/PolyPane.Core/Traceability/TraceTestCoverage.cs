@@ -170,6 +170,9 @@ public sealed record TraceTestCoverage
     /// A pass anywhere wins; otherwise the strongest recorded state is reported.
     /// Missing results and explicit not_run both count as "not run".
     /// </summary>
+    public static TraceCoverageState StateOf(IReadOnlyList<TraceTestOutcome> outcomes) =>
+        Classify(outcomes);
+
     private static TraceCoverageState Classify(IReadOnlyList<TraceTestOutcome> outcomes)
     {
         if (outcomes.Count == 0)

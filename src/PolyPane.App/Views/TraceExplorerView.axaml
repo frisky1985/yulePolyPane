@@ -410,6 +410,7 @@
                             <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsLinkSelected}" Content="Links" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Link" ToolTip.Tip="Trace link graph layered by process" />
                             <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsGridSelected}" Content="Grid" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Grid" ToolTip.Tip="The original four-column assessment grid" />
                             <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsCoverageSelected}" Content="Coverage" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Coverage" ToolTip.Tip="Requirements by verification tests, with a focused chain" />
+                            <Button Classes="mode" Margin="0,0,8,4" Classes.on="{Binding IsEvidenceSelected}" Content="Evidence" Command="{Binding SetAssuranceViewCommand}" CommandParameter="Evidence" ToolTip.Tip="22 process evidence slots: state, owner, source and approval" />
                           </WrapPanel>
                           <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="{Binding VModel.DocumentsText}"
@@ -427,6 +428,93 @@
                         </Border>
                           <Border IsVisible="{Binding IsCoverageSelected}">
                             <views:CoverageView DataContext="{Binding Coverage}" />
+                          </Border>
+                          <Border x:Name="EvidencePanel" IsVisible="{Binding IsEvidenceSelected}">
+                            <StackPanel Spacing="6">
+                              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                                <ComboBox Margin="0,0,6,0"
+                                          MinHeight="26"
+                                          FontSize="11"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding EvidenceAreas}"
+                                          SelectedItem="{Binding SelectedEvidenceArea, Mode=TwoWay}"
+                                          ToolTip.Tip="Filter by ASPICE area" />
+                                <ComboBox Grid.Column="1"
+                                          Margin="0,0,0,0"
+                                          MinHeight="26"
+                                          FontSize="11"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding EvidenceStates}"
+                                          SelectedItem="{Binding SelectedEvidenceState, Mode=TwoWay}"
+                                          ToolTip.Tip="Filter by evidence state" />
+                                <TextBlock Grid.Row="1"
+                                           Grid.ColumnSpan="2"
+                                           Margin="0,6,0,0"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource MutedTextBrush}"
+                                           Text="{Binding EvidenceSummaryText}"
+                                           TextWrapping="Wrap" />
+                              </Grid>
+                              <TextBlock FontSize="11"
+                                         Foreground="{DynamicResource MutedTextBrush}"
+                                         IsVisible="{Binding HasEvidenceFirstGap}"
+                                         Text="{Binding EvidenceFirstGapText}"
+                                         TextWrapping="Wrap" />
+                              <TextBlock FontSize="11"
+                                         Foreground="{DynamicResource MutedTextBrush}"
+                                         IsVisible="{Binding !HasFilteredProcessEvidence}"
+                                         Text="No process evidence rows match this filter."
+                                         TextWrapping="Wrap" />
+                              <ItemsControl ItemsSource="{Binding ProcessEvidence}"
+                                            IsVisible="{Binding HasFilteredProcessEvidence}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:ProcessEvidenceRowViewModel">
+                                    <Border Margin="0,0,0,4"
+                                            Padding="8,6"
+                                            Background="{DynamicResource SurfaceAltBrush}"
+                                            BorderBrush="{DynamicResource BorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            ToolTip.Tip="{Binding Detail}">
+                                      <Grid ColumnDefinitions="56,*,Auto">
+                                        <TextBlock VerticalAlignment="Top"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Text="{Binding Process}" />
+                                        <StackPanel Grid.Column="1" Margin="0,0,8,0" Spacing="1">
+                                          <TextBlock FontSize="11"
+                                                     Text="{Binding Slot}"
+                                                     TextWrapping="Wrap" />
+                                          <TextBlock FontSize="10"
+                                                     Foreground="{DynamicResource MutedTextBrush}"
+                                                     Text="{Binding Detail}"
+                                                     TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2"
+                                                    HorizontalAlignment="Right"
+                                                    Spacing="3">
+                                          <TextBlock Classes="status"
+                                                     HorizontalAlignment="Right"
+                                                     Classes.ready="{Binding IsAvailable}"
+                                                     Classes.blocked="{Binding IsGap}"
+                                                     Text="{Binding State}" />
+                                          <Button Classes="doc-link"
+                                                  FontSize="10"
+                                                  Content="Source"
+                                                  Command="{Binding OpenSourceCommand}"
+                                                  IsVisible="{Binding HasSource}"
+                                                  ToolTip.Tip="{Binding Source}" />
+                                        </StackPanel>
+                                      </Grid>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <TextBlock FontSize="10"
+                                         Foreground="{DynamicResource MutedTextBrush}"
+                                         Text="Evidence coverage is not a compliance certification. Not applicable records are listed separately."
+                                         TextWrapping="Wrap" />
+                            </StackPanel>
                           </Border>
                           <ItemsControl ItemsSource="{Binding Assessments}" IsVisible="{Binding ShowAssessmentGrid}">
                             <ItemsControl.ItemsPanel>
@@ -570,7 +658,8 @@
                           <TextBlock Text="{Binding TableSummary}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
                         </StackPanel>
                       </Border>
-                <Border Background="{DynamicResource SurfaceBrush}"
+                <Border x:Name="CoverageCard"
+                        Background="{DynamicResource SurfaceBrush}"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="6"
@@ -607,7 +696,14 @@
                                            Classes="table-cell"
                                            Text="{Binding StateText}"
                                            Foreground="{DynamicResource MutedTextBrush}" />
-                                <TextBlock Grid.Column="2" Classes="table-cell" Text="{Binding TestsText}" />
+                                <StackPanel Grid.Column="2" Spacing="1">
+                                  <TextBlock Classes="table-cell" Text="{Binding TestsText}" />
+                                  <TextBlock FontSize="9"
+                                             Foreground="{DynamicResource MutedTextBrush}"
+                                             Text="{Binding ObservedText}"
+                                             TextWrapping="Wrap"
+                                             ToolTip.Tip="{Binding ObservedDetail}" />
+                                </StackPanel>
                                 <TextBlock Grid.Column="3"
                                            Classes="table-cell"
                                            Text="Locate"
@@ -626,6 +722,72 @@
                                          FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                                          Foreground="{DynamicResource MutedTextBrush}"
                                          TextWrapping="Wrap" />
+                    <Border Margin="0,4,0,0"
+                            Padding="8,6"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            CornerRadius="4">
+                      <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Classes="eyebrow" Text="OBSERVED VERIFICATION" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1"
+                                     Text="{Binding VerificationSummary}"
+                                     FontSize="10"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     TextWrapping="Wrap"
+                                     MaxWidth="240"
+                                     TextAlignment="Right" />
+                        </Grid>
+                        <TextBlock Text="Imported runs are observed facts. They never change the declared result on a trace item, and a conflict is never overwritten."
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextWrapping="Wrap" />
+                        <TextBox Watermark="Path to local verification JSON"
+                                 Text="{Binding VerificationImportPath}"
+                                 FontSize="11" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Button Content="Preview import"
+                                  Command="{Binding PreviewVerificationImportCommand}"
+                                  ToolTip.Tip="Parse and diff the file; nothing is written yet" />
+                          <Button Content="Confirm import"
+                                  Command="{Binding ApplyVerificationImportCommand}"
+                                  IsVisible="{Binding HasVerificationImport}"
+                                  ToolTip.Tip="Write only added rows; conflicts stay untouched" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding VerificationStatusText}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextWrapping="Wrap" />
+                        <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
+                          <ItemsControl ItemsSource="{Binding VerificationRows}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:TraceObservedRowViewModel">
+                                <Grid ColumnDefinitions="90,Auto,*,Auto" Margin="0,1" ToolTip.Tip="{Binding Detail}">
+                                  <TextBlock Grid.Column="0" Text="{Binding TestId}" FontSize="10" FontWeight="SemiBold" />
+                                  <TextBlock Grid.Column="1"
+                                             Text="{Binding Declared}"
+                                             FontSize="10"
+                                             Foreground="{DynamicResource MutedTextBrush}"
+                                             Margin="0,0,4,0" />
+                                  <TextBlock Grid.Column="2" Text="{Binding LatestObserved}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                  <StackPanel Grid.Column="3" Spacing="0" HorizontalAlignment="Right">
+                                    <TextBlock Text="{Binding Anomaly}"
+                                               FontSize="9"
+                                               MaxWidth="140"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource ErrorBrush}"
+                                               IsVisible="{Binding IsAnomaly}" />
+                                    <TextBlock Text="unknown test"
+                                               FontSize="9"
+                                               Foreground="{DynamicResource ErrorBrush}"
+                                               IsVisible="{Binding UnknownTest}" />
+                                  </StackPanel>
+                                </Grid>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </ScrollViewer>
+                      </StackPanel>
+                    </Border>
                   </StackPanel>
                 </Border>
 
@@ -2008,6 +2170,135 @@
                                FontSize="11"
                                Foreground="{DynamicResource MutedTextBrush}"
                                TextWrapping="Wrap" />
+                    <Border x:Name="DocumentLifecyclePanel"
+                            IsVisible="{Binding HasSelectedDocument}"
+                            Padding="8,6"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4">
+                      <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Classes="eyebrow" Text="DOCUMENT LIFECYCLE" />
+                          <TextBlock Grid.Column="1"
+                                     MaxWidth="260"
+                                     FontSize="10"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     Text="{Binding DocumentLifecycleStatus}"
+                                     TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" >
+                          <StackPanel Margin="0,0,6,4">
+                            <TextBlock FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       Text="Actor (declared)" />
+                            <TextBox MinHeight="26"
+                                     FontSize="11"
+                                     Watermark="reviewer"
+                                     Text="{Binding LifecycleActor}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Margin="0,0,0,4">
+                            <TextBlock FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       Text="Approval reference" />
+                            <TextBox MinHeight="26"
+                                     FontSize="11"
+                                     Watermark="APR-…"
+                                     Text="{Binding LifecycleApprovalId}" />
+                          </StackPanel>
+                          <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                            <TextBlock FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       Text="Approved at (ISO-8601)" />
+                            <TextBox MinHeight="26"
+                                     FontSize="11"
+                                     Watermark="2026-12-27T10:00:00Z"
+                                     Text="{Binding LifecycleApprovedAt}" />
+                          </StackPanel>
+                        </Grid>
+                        <WrapPanel>
+                          <Button Content="Submit"
+                                  Command="{Binding ApplyDocumentTransitionCommand}"
+                                  CommandParameter="SubmitForReview"
+                                  ToolTip.Tip="Draft → In review" />
+                          <Button Content="Approve"
+                                  Command="{Binding ApplyDocumentTransitionCommand}"
+                                  CommandParameter="Approve"
+                                  ToolTip.Tip="In review → Approved; actor, reference and time are required" />
+                          <Button Content="Return"
+                                  Command="{Binding ApplyDocumentTransitionCommand}"
+                                  CommandParameter="ReturnToDraft"
+                                  ToolTip.Tip="In review → Draft; clears the recorded approval" />
+                          <Button Content="Release"
+                                  Command="{Binding ApplyDocumentTransitionCommand}"
+                                  CommandParameter="Release"
+                                  ToolTip.Tip="Approved → Released" />
+                          <Button Content="Obsolete"
+                                  Command="{Binding ApplyDocumentTransitionCommand}"
+                                  CommandParameter="Obsolete"
+                                  ToolTip.Tip="Approved or Released → Obsolete" />
+                        </WrapPanel>
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Text="{Binding DocumentLifecycleNotice}"
+                                   TextWrapping="Wrap" />
+                        <WrapPanel>
+                          <Button Content="Version diff"
+                                  Command="{Binding LoadDocumentDiffCommand}"
+                                  ToolTip.Tip="Compare this Markdown with the frozen baseline copy" />
+                          <Button Content="Draft from baseline"
+                                  Command="{Binding CreateDocumentDraftCommand}"
+                                  ToolTip.Tip="Create a new Draft with a new id and supersedes; the frozen baseline is never changed" />
+                          <Button Content="Request team approval"
+                                  Command="{Binding RequestDocumentApprovalCommand}"
+                                  ToolTip.Tip="Ask the team workflow to approve this document at the current revision; four-eye rules stay server-side" />
+                        </WrapPanel>
+                        <TextBlock FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   IsVisible="{Binding HasDocumentDiff}"
+                                   Text="{Binding DocumentDiffSummary}"
+                                   TextWrapping="Wrap" />
+                        <ScrollViewer MaxHeight="140"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto"
+                                      IsVisible="{Binding HasDocumentDiff}">
+                          <SelectableTextBlock FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                               FontSize="10"
+                                               Text="{Binding DocumentDiffText}"
+                                               TextWrapping="NoWrap" />
+                        </ScrollViewer>
+                        <TextBlock FontSize="11"
+                                   IsVisible="{Binding HasDocumentLifecycleMessage}"
+                                   Text="{Binding DocumentLifecycleMessage}"
+                                   TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                    <Border Padding="8,6"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4">
+                      <StackPanel Spacing="4">
+                        <TextBlock Classes="eyebrow" Text="EVIDENCE DRAFT SKELETON" />
+                        <ComboBox ItemsSource="{Binding EvidenceTemplateOptions}"
+                                  SelectedItem="{Binding SelectedEvidenceTemplate}"
+                                  MinHeight="26"
+                                  FontSize="11"
+                                  HorizontalAlignment="Stretch"
+                                  ToolTip.Tip="MAN/SUP record templates; creating one writes a Draft only" />
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBox MinHeight="26"
+                                   FontSize="11"
+                                   Watermark="Record id"
+                                   Text="{Binding EvidenceDraftId}" />
+                          <Button Grid.Column="1"
+                                  Margin="6,0,0,0"
+                                  Content="Create skeleton"
+                                  Command="{Binding CreateEvidenceSkeletonCommand}"
+                                  ToolTip.Tip="Writes a Draft polypane-doc skeleton under docs/; no approval or conclusion is created" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
                     <StackPanel Spacing="1">
                       <TextBlock Text="{Binding EvidenceTitle}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" />
                       <TextBlock Text="{Binding EvidenceStatusText}"
@@ -2211,6 +2502,11 @@
                                FontSize="11"
                                Foreground="{DynamicResource MutedTextBrush}"
                                TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding AuditTrendText}"
+                               FontSize="10"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextWrapping="Wrap"
+                               ToolTip.Tip="Fact counts only; no compliance score, maturity level or pass rate." />
                     <Button Content="Open log"
                             HorizontalAlignment="Left"
                             Command="{Binding OpenAuditLogCommand}"

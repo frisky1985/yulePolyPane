@@ -4,7 +4,8 @@ namespace PolyPane.Core.Team;
 public enum ApprovalKind
 {
     BaselineFreeze,
-    ReqifExport
+    ReqifExport,
+    DocumentApproval
 }
 
 public enum ApprovalState
@@ -22,6 +23,7 @@ public static class ApprovalKinds
     {
         ApprovalKind.BaselineFreeze => "Freeze a baseline",
         ApprovalKind.ReqifExport => "Export ReqIF",
+        ApprovalKind.DocumentApproval => "Approve a document",
         _ => kind.ToString()
     };
 
@@ -44,6 +46,12 @@ public sealed record ApprovalSubmission
 
     /// <summary>Revision the approval is requested for; an empty value covers any revision.</summary>
     public string Revision { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Object inside the project the approval is about, such as a document id.
+    /// Empty keeps the approval project-wide for the requested revision.
+    /// </summary>
+    public string Subject { get; init; } = string.Empty;
 }
 
 public sealed record ApprovalRequest
@@ -59,6 +67,9 @@ public sealed record ApprovalRequest
     public string Detail { get; init; } = string.Empty;
 
     public string Revision { get; init; } = string.Empty;
+
+    /// <summary>Document id or other object the approval covers; empty means project-wide.</summary>
+    public string Subject { get; init; } = string.Empty;
 
     public ApprovalState State { get; init; } = ApprovalState.Draft;
 
@@ -84,6 +95,7 @@ public sealed record ApprovalRequest
             Title = submission.Title,
             Detail = submission.Detail,
             Revision = submission.Revision,
+            Subject = submission.Subject,
             SubmittedBy = submission.SubmittedBy,
             SubmittedAt = at
         };
@@ -238,13 +250,29 @@ public static class ApprovalGate
         ApprovalKind kind,
         string projectId,
         string revision,
-        IEnumerable<ApprovalRequest> requests)
+        IEnumerable<ApprovalRequest> requests) =>
+        Evaluate(kind, projectId, revision, requests, subject: null);
+
+    /// <summary>
+    /// Evaluates an approval for one object inside the project. A request with a subject only
+    /// covers that subject, so approving document A never unlocks document B. Older requests
+    /// without a subject are accepted only when their revision encodes <c>revision#subject</c>.
+    /// </summary>
+    public static ApprovalGateResult Evaluate(
+        ApprovalKind kind,
+        string projectId,
+        string revision,
+        IEnumerable<ApprovalRequest> requests,
+        string? subject)
     {
         ArgumentNullException.ThrowIfNull(requests);
+        var normalizedSubject = subject?.Trim() ?? string.Empty;
         var matching = requests
             .Where(request => request.Kind == kind)
             .Where(request => string.Equals(request.ProjectId, projectId, StringComparison.Ordinal))
-            .Where(request => CoversRevision(request.Revision, revision))
+            .Where(request => CoversRevision(request.Revision, revision) ||
+                              MatchesLegacySubject(request, normalizedSubject, revision))
+            .Where(request => CoversSubject(request, normalizedSubject, revision))
             .ToList();
 
         var approved = matching
@@ -287,4 +315,15 @@ public static class ApprovalGate
         requestRevision.Length == 0 ||
         revision.Length == 0 ||
         string.Equals(requestRevision, revision, StringComparison.Ordinal);
+
+    private static bool CoversSubject(ApprovalRequest request, string subject, string revision) =>
+        subject.Length == 0 ||
+        (request.Subject.Length > 0
+            ? string.Equals(request.Subject.Trim(), subject, StringComparison.Ordinal)
+            : string.Equals(request.Revision, $"{revision}#{subject}", StringComparison.Ordinal));
+
+    private static bool MatchesLegacySubject(ApprovalRequest request, string subject, string revision) =>
+        subject.Length > 0 &&
+        request.Subject.Length == 0 &&
+        string.Equals(request.Revision, $"{revision}#{subject}", StringComparison.Ordinal);
 }

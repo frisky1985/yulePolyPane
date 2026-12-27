@@ -76,6 +76,12 @@ public enum TraceDiagnosticCode
     MissingDocumentVersion,
     UnknownDocumentLink,
     UnapprovedDocument,
+    UnknownDocumentProcess,
+    UnknownDocumentEvidenceType,
+    IncompleteNotApplicableDocument,
+    InvalidEvidencePolicy,
+    MissingProcessEvidence,
+    UnreviewedProcessEvidence,
     InvalidAttributeValue,
     MissingTestResult
 }

@@ -37,6 +37,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _importRoot = string.Empty;
     private string _importSourcePath = string.Empty;
     private IReadOnlyList<TraceChainRowViewModel> _chainRowsAll = [];
+    private IReadOnlyList<ProcessEvidenceRowViewModel> _allProcessEvidenceRows = [];
+    private IReadOnlyList<string> _evidenceAreas = [AllEvidenceAreas];
+
+    private const string AllEvidenceAreas = "All areas";
+    private const string AllEvidenceStates = "All states";
 
     [ObservableProperty]
     private string _projectPath = "No folder selected";
@@ -257,6 +262,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _auditStatusText = "No activity recorded yet.";
 
     [ObservableProperty]
+    private string _auditTrendText = string.Empty;
+
+    [ObservableProperty]
     private bool _hasAuditEntries;
 
     [ObservableProperty]
@@ -288,6 +296,61 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasDocuments;
+
+    private SupDocumentViewModel? _selectedDocument;
+
+    [ObservableProperty]
+    private bool _hasSelectedDocument;
+
+    [ObservableProperty]
+    private string _documentLifecycleStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _documentLifecycleMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDocumentLifecycleMessage;
+
+    [ObservableProperty]
+    private string _lifecycleActor = string.Empty;
+
+    [ObservableProperty]
+    private string _lifecycleApprovalId = string.Empty;
+
+    [ObservableProperty]
+    private string _lifecycleApprovedAt = string.Empty;
+
+    [ObservableProperty]
+    private string _documentDiffSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _documentDiffText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDocumentDiff;
+
+    [ObservableProperty]
+    private EvidenceTemplateOption? _selectedEvidenceTemplate;
+
+    [ObservableProperty]
+    private string _evidenceDraftId = string.Empty;
+
+    public string DocumentLifecycleNotice => SupDocumentLifecycle.LocalApprovalNotice;
+
+    public ObservableCollection<EvidenceTemplateOption> EvidenceTemplateOptions { get; } = [];
+
+    public SupDocumentViewModel? SelectedDocument
+    {
+        get => _selectedDocument;
+        private set
+        {
+            if (SetProperty(ref _selectedDocument, value))
+            {
+                HasSelectedDocument = value is not null;
+                RefreshSelectedDocument();
+            }
+        }
+    }
 
     [ObservableProperty]
     private string _configurationText = string.Empty;
@@ -446,6 +509,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         SelectedTableKind = TableKinds[0];
 
+        foreach (var template in OrganizationEvidenceTemplateCatalog.All)
+        {
+            EvidenceTemplateOptions.Add(new EvidenceTemplateOption(
+                template.Id,
+                $"{template.Title} · {template.Process}",
+                template.Process,
+                template.EvidenceType,
+                template.FileName));
+        }
+
+        SelectedEvidenceTemplate = EvidenceTemplateOptions.FirstOrDefault();
+
         TableProcesses.Add(AllProcesses);
         foreach (var process in TraceProcessValues.All)
         {
@@ -526,10 +601,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OnPropertyChanged(nameof(IsGridSelected));
             OnPropertyChanged(nameof(IsTraceMatrixSelected));
             OnPropertyChanged(nameof(IsCoverageSelected));
+            OnPropertyChanged(nameof(IsEvidenceSelected));
         }
     }
 
-    public bool ShowAssessmentViews => AssuranceView is not (AssuranceViewMode.Grid or AssuranceViewMode.Coverage);
+    public bool ShowAssessmentViews => AssuranceView is not (AssuranceViewMode.Grid or AssuranceViewMode.Coverage or AssuranceViewMode.Evidence);
 
     private const double MinSplitRatio = 0.29;
     private const double MaxSplitRatio = 0.76;
@@ -566,6 +642,43 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsTraceMatrixSelected => AssuranceView == AssuranceViewMode.TraceMatrix;
 
     public bool IsCoverageSelected => AssuranceView == AssuranceViewMode.Coverage;
+
+    public bool IsEvidenceSelected => AssuranceView == AssuranceViewMode.Evidence;
+
+    /// <summary>Available state filters for the Evidence mode.</summary>
+    public IReadOnlyList<string> EvidenceStates { get; } =
+        [AllEvidenceStates, "Available", "Needs review", "Missing", "Not applicable"];
+
+    public IReadOnlyList<string> EvidenceAreas
+    {
+        get => _evidenceAreas;
+        private set => SetProperty(ref _evidenceAreas, value);
+    }
+
+    [ObservableProperty]
+    private string _selectedEvidenceState = AllEvidenceStates;
+
+    [ObservableProperty]
+    private string _selectedEvidenceArea = AllEvidenceAreas;
+
+    [ObservableProperty]
+    private string _evidenceSummaryText = "Scan a project to evaluate process evidence.";
+
+    [ObservableProperty]
+    private string _evidenceFirstGapText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasEvidenceFirstGap;
+
+    [ObservableProperty]
+    private bool _hasFilteredProcessEvidence;
+
+    /// <summary>Filtered rows rendered by the Evidence mode.</summary>
+    public ObservableCollection<ProcessEvidenceRowViewModel> ProcessEvidence { get; } = [];
+
+    partial void OnSelectedEvidenceStateChanged(string value) => RefreshProcessEvidenceRows();
+
+    partial void OnSelectedEvidenceAreaChanged(string value) => RefreshProcessEvidenceRows();
 
     partial void OnPinnedPathChanged(string value)
     {
@@ -887,7 +1000,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 continue;
             }
 
-            CoverageRows.Add(new TraceCoverageRowViewModel(entry, LocateCoverage));
+            CoverageRows.Add(new TraceCoverageRowViewModel(entry, LocateCoverage, _verificationLedger));
         }
     }
 
@@ -897,6 +1010,120 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         {
             SelectNode(node);
         }
+    }
+
+    private void RefreshVerificationRuns()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            _verificationRuns = [];
+            _verificationLedger = TraceVerificationLedger.Empty;
+            VerificationSummary = "No verification runs imported.";
+            VerificationRows.Clear();
+            return;
+        }
+
+        var catalog = TraceVerificationRunStore.Load(_scannedRoot);
+        _verificationRuns = catalog.Runs;
+        _verificationLedger = TraceVerificationLedger.Build(catalog.Runs, _scannedRoot);
+        var anomalies = _verificationLedger.AnomalyCount;
+        VerificationSummary = catalog.Runs.Count == 0
+            ? catalog.Problems.Count == 0
+                ? "No verification runs imported."
+                : string.Join(" ", catalog.Problems)
+            : $"{catalog.Runs.Count} observed run(s) · {_verificationLedger.LatestByTest.Count} test(s) have a latest result" +
+              (anomalies > 0 ? $" · {anomalies} attachment or field anomaly(ies)" : string.Empty);
+        if (catalog.Problems.Count > 0 && catalog.Runs.Count > 0)
+        {
+            VerificationSummary += " " + string.Join(" ", catalog.Problems);
+        }
+
+        VerificationRows.Clear();
+        foreach (var row in TraceVerificationComparison.Rows(_graph, _verificationLedger))
+        {
+            VerificationRows.Add(new TraceObservedRowViewModel(row));
+        }
+    }
+
+    [RelayCommand]
+    private async Task PreviewVerificationImportAsync()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            VerificationStatusText = "Open a project folder before importing verification runs.";
+            return;
+        }
+
+        var path = VerificationImportPath.Trim();
+        if (path.Length == 0 || !File.Exists(path))
+        {
+            VerificationStatusText = "Enter the path to a local JSON file that exists.";
+            return;
+        }
+
+        string json;
+        try
+        {
+            json = await File.ReadAllTextAsync(path);
+        }
+        catch (IOException exception)
+        {
+            VerificationStatusText = $"Could not read the import: {exception.Message}";
+            return;
+        }
+
+        var preview = TraceVerificationRunImport.Preview(json, _verificationRuns);
+        _verificationImport = preview;
+        HasVerificationImport = preview.Changes.Count > 0;
+        var parts = new List<string>
+        {
+            $"{preview.Added} added",
+            $"{preview.Updated} updated",
+            $"{preview.Unchanged} unchanged",
+            $"{preview.Conflicts} conflict(s)"
+        };
+        if (preview.Problems.Count > 0)
+        {
+            parts.Add(string.Join(" ", preview.Problems));
+        }
+
+        parts.Add(preview.HasChanges
+            ? "Confirm to write the added rows; conflicts stay untouched."
+            : "Nothing will be written.");
+        VerificationStatusText = string.Join(" · ", parts);
+    }
+
+    [RelayCommand]
+    private async Task ApplyVerificationImportAsync()
+    {
+        if (_scannedRoot.Length == 0 || _verificationImport is not { } preview || !preview.HasChanges)
+        {
+            return;
+        }
+
+        var runs = TraceVerificationRunImport.Apply(preview, _verificationRuns);
+        try
+        {
+            await TraceVerificationRunStore.SaveAsync(_scannedRoot, runs);
+        }
+        catch (IOException exception)
+        {
+            VerificationStatusText = $"Could not save verification runs: {exception.Message}";
+            return;
+        }
+
+        RefreshVerificationRuns();
+        _verificationImport = null;
+        HasVerificationImport = false;
+        VerificationStatusText =
+            $"Imported {preview.Added} new run(s) and {preview.Updated} update(s). " +
+            "Declared results on trace items were not changed.";
+        _reportStatus(VerificationStatusText);
+        await TryAuditAsync(
+            TraceAuditActions.VerificationImport,
+            $"verification-runs-{DateTimeOffset.Now:yyyyMMdd-HHmmss}",
+            $"{preview.Added} added · {preview.Updated} updated · {preview.Conflicts} conflict(s)");
+        await RefreshAuditAsync();
     }
 
     [RelayCommand]
@@ -1384,6 +1611,26 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasCoverageExport;
+
+    private TraceVerificationLedger _verificationLedger = TraceVerificationLedger.Empty;
+
+    private IReadOnlyList<TraceVerificationRun> _verificationRuns = [];
+
+    private TraceVerificationImportPreview? _verificationImport;
+
+    [ObservableProperty]
+    private string _verificationSummary = "No verification runs imported.";
+
+    [ObservableProperty]
+    private string _verificationImportPath = string.Empty;
+
+    [ObservableProperty]
+    private string _verificationStatusText = "Import a local JSON file to compare observed results; nothing is written before you confirm.";
+
+    [ObservableProperty]
+    private bool _hasVerificationImport;
+
+    public ObservableCollection<TraceObservedRowViewModel> VerificationRows { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectStatusText))]
@@ -2599,8 +2846,31 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         BaselineStatusText = "Freezing...";
         try
         {
+            var policy = TraceEvidencePolicy.Load(_scannedRoot);
+            if (!policy.IsValid)
+            {
+                BaselineStatusText =
+                    $"Freeze blocked: evidence policy is invalid. {string.Join(" ", policy.Diagnostics.Select(item => item.Message))}";
+                _reportStatus(BaselineStatusText);
+                return;
+            }
+
+            var executionContext = TraceBaselineExecutionContext.Create(
+                TraceBaselineExecutionContext.CurrentToolVersion,
+                SelectedTemplate?.Id ?? string.Empty,
+                Aspice31EvidenceCatalog.CatalogVersion,
+                _ruleConfiguration.Serialize(),
+                policy.RawJson);
+            var verificationRuns = TraceVerificationRunStore.Load(_scannedRoot).Runs;
             var store = new TraceBaselineStore(_scannedRoot);
-            var result = await store.FreezeAsync(_graph, _lastScanRevision, DateTimeOffset.Now, _documents);
+            var result = await store.FreezeAsync(
+                _graph,
+                _lastScanRevision,
+                DateTimeOffset.Now,
+                _documents,
+                executionContext,
+                cancellationToken: default,
+                verificationRuns: verificationRuns);
             if (!result.Frozen)
             {
                 BaselineStatusText = $"Freeze blocked by {result.Blockers.Count} blocker(s).";
@@ -4132,7 +4402,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private Task RequestReqifApprovalAsync() => SubmitApprovalAsync(ApprovalKind.ReqifExport);
 
-    private async Task SubmitApprovalAsync(ApprovalKind kind)
+    [RelayCommand]
+    private Task RequestDocumentApprovalAsync() =>
+        SelectedDocument is { } selected
+            ? SubmitApprovalAsync(
+                ApprovalKind.DocumentApproval,
+                _lastScanRevision,
+                $"{selected.Id} · {selected.Document.VersionText}",
+                selected.Id)
+            : Task.CompletedTask;
+
+    private async Task SubmitApprovalAsync(
+        ApprovalKind kind,
+        string? revision = null,
+        string? detail = null,
+        string? subject = null)
     {
         if (IsApprovalBusy)
         {
@@ -4154,14 +4438,16 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         var actor = CurrentTeamActor();
+        var submittedRevision = revision ?? _lastScanRevision;
         var submission = new ApprovalSubmission
         {
             ProjectId = projectId,
             Kind = kind,
             Title = ApprovalKinds.Describe(kind),
             SubmittedBy = actor,
-            Detail = $"{_graph.Nodes.Count} item(s) · revision {TraceNodeViewModel.ShortRevision(_lastScanRevision)}",
-            Revision = _lastScanRevision
+            Detail = detail ?? $"{_graph.Nodes.Count} item(s) · revision {TraceNodeViewModel.ShortRevision(_lastScanRevision)}",
+            Revision = submittedRevision,
+            Subject = subject ?? string.Empty
         };
 
         IsApprovalBusy = true;
@@ -4175,7 +4461,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 await TryAuditAsync(
                     TraceAuditActions.ApprovalSubmit,
                     result.Request?.Id ?? projectId,
-                    $"{kind} · revision {TraceNodeViewModel.ShortRevision(_lastScanRevision)}");
+                    $"{kind} · revision {TraceNodeViewModel.ShortRevision(submittedRevision)}");
                 await LoadApprovalsAsync(client, projectId);
             }
         }
@@ -4304,7 +4590,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// <c>POLYPANE_TEAM_APPROVALS=required</c>, and when it is on it fails closed: an unreachable
     /// approval service blocks the action instead of silently allowing it.
     /// </summary>
-    private async Task<(bool Allowed, string Reason)> CheckApprovalAsync(ApprovalKind kind)
+    private async Task<(bool Allowed, string Reason)> CheckApprovalAsync(
+        ApprovalKind kind,
+        string? revision = null,
+        string? subject = null)
     {
         var mode = Environment.GetEnvironmentVariable("POLYPANE_TEAM_APPROVALS");
         if (!string.Equals(mode?.Trim(), "required", StringComparison.OrdinalIgnoreCase))
@@ -4328,7 +4617,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         {
             var approvals = await client.ListApprovalsAsync(projectId);
             _approvals = approvals;
-            var gate = ApprovalGate.Evaluate(kind, projectId, _lastScanRevision, approvals);
+            var gate = ApprovalGate.Evaluate(kind, projectId, revision ?? _lastScanRevision, approvals, subject);
             return (gate.Allowed, gate.Reason);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
@@ -4715,12 +5004,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             var log = new TraceAuditLog(_scannedRoot);
-            var entries = await log.ReadAsync(8);
+            var entries = await log.ReadAsync(500);
             var verification = await log.VerifyAsync();
-            foreach (var entry in entries)
+            foreach (var entry in entries.Take(8))
             {
                 AuditEntries.Add(new TraceAuditRowViewModel(entry));
             }
+
+            AuditTrendText = TraceAuditTrends.Build(entries, DateTimeOffset.Now).Describe();
 
             HasAuditEntries = entries.Count > 0;
             AuditStatusText = verification.IsValid
@@ -4919,13 +5210,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private void ApplyDocuments(SupDocumentScanResult scan)
     {
+        var previousSelection = SelectedDocument?.Id;
         _documents = scan.Documents;
         Documents.Clear();
         foreach (var document in _documents
                      .OrderBy(value => TraceIdentity.CreateKey(value.Id), StringComparer.Ordinal))
         {
-            Documents.Add(new SupDocumentViewModel(document, CreateDocumentSelection(document)));
+            Documents.Add(new SupDocumentViewModel(document, () => SelectDocument(document)));
         }
+
+        SelectedDocument = Documents.FirstOrDefault(item =>
+                               string.Equals(item.Id, previousSelection, StringComparison.OrdinalIgnoreCase)) ??
+                           Documents.FirstOrDefault();
 
         var problems = scan.Diagnostics
             .Concat(SupDocuments.ValidateLinks(_documents, _graph))
@@ -4943,6 +5239,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 : $"{problems.Count} document diagnostic(s).";
         FreezeBaselineCommand.NotifyCanExecuteChanged();
         UpdateConfigurationSummary();
+        RefreshProcessEvidence();
     }
 
     private void UpdateConfigurationSummary()
@@ -4978,17 +5275,312 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             : $"{status.Summary} · {changes.Summary}";
     }
 
-    private Action? CreateDocumentSelection(SupDocument document)
+    private void SelectDocument(SupDocument document)
     {
+        SelectedDocument = Documents.FirstOrDefault(item =>
+            string.Equals(item.Id, document.Id, StringComparison.OrdinalIgnoreCase));
         foreach (var link in document.Links)
         {
             if (_nodesById.TryGetValue(TraceIdentity.CreateKey(link), out var viewModel))
             {
-                return () => SelectNode(viewModel);
+                SelectNode(viewModel);
+                return;
+            }
+        }
+    }
+
+    private void RefreshSelectedDocument()
+    {
+        DocumentDiffSummary = string.Empty;
+        DocumentDiffText = string.Empty;
+        HasDocumentDiff = false;
+        if (SelectedDocument is not { } selected)
+        {
+            DocumentLifecycleStatus = string.Empty;
+            DocumentLifecycleMessage = string.Empty;
+            LifecycleActor = string.Empty;
+            LifecycleApprovalId = string.Empty;
+            LifecycleApprovedAt = string.Empty;
+            EvidenceDraftId = string.Empty;
+            return;
+        }
+
+        var document = selected.Document;
+        DocumentLifecycleStatus =
+            $"{document.Id} · {document.VersionText} · {selected.StatusText} · {document.Source.DisplayName}";
+        LifecycleActor = document.ApprovedBy.Length > 0
+            ? document.ApprovedBy
+            : document.Owner;
+        LifecycleApprovalId = document.ApprovalId;
+        LifecycleApprovedAt = document.ApprovedAt.Length > 0
+            ? document.ApprovedAt
+            : DateTimeOffset.Now.ToString("O");
+        EvidenceDraftId = document.Id;
+        DocumentLifecycleMessage = document.Supersedes.Length > 0
+            ? $"Supersedes {document.Supersedes}."
+            : string.Empty;
+    }
+
+    partial void OnDocumentLifecycleMessageChanged(string value) =>
+        HasDocumentLifecycleMessage = !string.IsNullOrWhiteSpace(value);
+
+    [RelayCommand]
+    private async Task ApplyDocumentTransitionAsync(string? transition)
+    {
+        if (SelectedDocument is not { } selected ||
+            _scannedRoot.Length == 0 ||
+            !Enum.TryParse<SupDocumentTransition>(transition, ignoreCase: true, out var parsed))
+        {
+            return;
+        }
+
+        var document = _documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, selected.Id));
+        if (document is null)
+        {
+            DocumentLifecycleMessage = "The selected document is no longer present in the scan.";
+            return;
+        }
+
+        var result = SupDocumentLifecycle.Apply(
+            document,
+            parsed,
+            LifecycleActor,
+            LifecycleApprovalId,
+            LifecycleApprovedAt);
+        if (!result.Allowed)
+        {
+            DocumentLifecycleMessage = string.Join(" ", result.Problems);
+            return;
+        }
+
+        if (parsed == SupDocumentTransition.Approve)
+        {
+            var gate = await CheckApprovalAsync(
+                ApprovalKind.DocumentApproval,
+                _lastScanRevision,
+                document.Id);
+            if (!gate.Allowed)
+            {
+                DocumentLifecycleMessage = $"Team approval required: {gate.Reason}";
+                return;
             }
         }
 
-        return null;
+        var path = document.Source.FilePath;
+        if (!IsWritableMarkdown(_scannedRoot, path))
+        {
+            DocumentLifecycleMessage = "The document is outside the scanned project or is not Markdown.";
+            return;
+        }
+
+        try
+        {
+            var current = await ReadTextAsync(path);
+            var updated = SupDocumentEditor.SetFields(
+                current.Text,
+                document.Id,
+                SupDocumentLifecycle.Fields(result.Document!));
+            await WriteMarkdownAsync(path, updated, current.HasBom);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            DocumentLifecycleMessage = $"The transition could not be written: {exception.Message}";
+            _reportStatus(DocumentLifecycleMessage);
+            return;
+        }
+
+        var id = document.Id;
+        await ScanAsync(_scannedRoot);
+        if (_documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, id)) is { } refreshed)
+        {
+            SelectDocument(refreshed);
+        }
+
+        DocumentLifecycleMessage =
+            $"{id}: {result.From} → {result.To}. Declared actor: {LifecycleActor.Trim()}.";
+        _reportStatus(DocumentLifecycleMessage);
+        await TryAuditAsync(
+            TraceAuditActions.DocumentTransition,
+            id,
+            $"{result.From} -> {result.To} by {LifecycleActor.Trim()}");
+        await RefreshAuditAsync();
+    }
+
+    [RelayCommand]
+    private async Task LoadDocumentDiffAsync()
+    {
+        if (_baseline is null)
+        {
+            DocumentDiffSummary = "Freeze a baseline before comparing document versions.";
+            DocumentDiffText = string.Empty;
+            HasDocumentDiff = false;
+            return;
+        }
+
+        if (SelectedDocument is not { } selected || _scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        var document = _documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, selected.Id));
+        if (document is null)
+        {
+            DocumentDiffSummary = "The selected document is no longer present in the scan.";
+            DocumentDiffText = string.Empty;
+            HasDocumentDiff = false;
+            return;
+        }
+
+        try
+        {
+            var relative = Path.GetRelativePath(_scannedRoot, document.Source.FilePath).Replace('\\', '/');
+            var current = await ReadTextAsync(document.Source.FilePath);
+            var diff = TraceDocumentDiff.CompareToBaseline(_baseline, relative, current.Text);
+            if (diff is null)
+            {
+                DocumentDiffSummary = $"{relative} is not part of the frozen baseline.";
+                DocumentDiffText = string.Empty;
+                HasDocumentDiff = false;
+                return;
+            }
+
+            DocumentDiffSummary = diff.Summary + (diff.Truncated ? " · first 200 lines shown" : string.Empty);
+            DocumentDiffText = string.Join('\n', diff.Lines.Select(line => line.Kind == TraceDocumentDiffKind.Added
+                ? $"+ {diff.RelativePath}:{line.CurrentLine}  {line.Text}"
+                : $"- {diff.RelativePath} (baseline):{line.BaselineLine}  {line.Text}"));
+            HasDocumentDiff = diff.HasChanges;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            DocumentDiffSummary = $"The document could not be read: {exception.Message}";
+            DocumentDiffText = string.Empty;
+            HasDocumentDiff = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CreateDocumentDraftAsync()
+    {
+        if (_baseline is null)
+        {
+            DocumentLifecycleMessage = "Freeze a baseline before creating a draft from frozen history.";
+            return;
+        }
+
+        if (SelectedDocument is not { } selected || _scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        var current = _documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, selected.Id));
+        var frozen = _baseline.Documents.FirstOrDefault(item =>
+            current is not null && TraceIdentity.IsSameId(item.Id, current.Id));
+        if (frozen is null)
+        {
+            DocumentLifecycleMessage = "The selected document has no frozen record to draft from.";
+            return;
+        }
+
+        var newId = SupDocumentDrafts.UniqueId(
+            $"{frozen.Id}-DRAFT",
+            _documents.Select(document => document.Id));
+        var version = SupDocumentDrafts.NextVersion(frozen.Version);
+        var markdown = SupDocumentDrafts.CreateMarkdown(frozen, newId, version);
+        var relative = Path.Combine("docs", $"{newId}.md");
+        var path = UniquePath(Path.Combine(_scannedRoot, relative));
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await WriteMarkdownAsync(path, markdown, hasBom: false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            DocumentLifecycleMessage = $"The draft could not be written: {exception.Message}";
+            _reportStatus(DocumentLifecycleMessage);
+            return;
+        }
+
+        await ScanAsync(_scannedRoot);
+        if (_documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, newId)) is { } created)
+        {
+            SelectDocument(created);
+        }
+
+        DocumentLifecycleMessage =
+            $"Created draft {newId} v{version} from {frozen.Id}; it supersedes {frozen.Id}. " +
+            "The frozen baseline was not changed.";
+        _reportStatus(DocumentLifecycleMessage);
+        await TryAuditAsync(TraceAuditActions.DocumentDraft, newId, $"supersedes {frozen.Id} · v{version}");
+        await RefreshAuditAsync();
+    }
+
+    [RelayCommand]
+    private async Task CreateEvidenceSkeletonAsync()
+    {
+        if (SelectedEvidenceTemplate is not { } option ||
+            _scannedRoot.Length == 0 ||
+            OrganizationEvidenceTemplateCatalog.Find(option.Id) is not { } template)
+        {
+            return;
+        }
+
+        var requested = EvidenceDraftId.Trim();
+        if (requested.Length == 0)
+        {
+            DocumentLifecycleMessage = "Enter an id for the new record.";
+            return;
+        }
+
+        var id = SupDocumentDrafts.UniqueId(requested, _documents.Select(document => document.Id));
+        var markdown = OrganizationEvidenceTemplateCatalog.CreateSkeletonMarkdown(template, id, "0.1");
+        var fileName = Path.GetFileNameWithoutExtension(template.FileName);
+        var path = UniquePath(Path.Combine(_scannedRoot, "docs", $"{fileName}.md"));
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await WriteMarkdownAsync(path, markdown, hasBom: false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            DocumentLifecycleMessage = $"The skeleton could not be written: {exception.Message}";
+            _reportStatus(DocumentLifecycleMessage);
+            return;
+        }
+
+        await ScanAsync(_scannedRoot);
+        if (_documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, id)) is { } created)
+        {
+            SelectDocument(created);
+        }
+
+        DocumentLifecycleMessage =
+            $"Created {template.Process} draft {id}. Fill {string.Join(", ", template.RequiredFields)} before submitting for review.";
+        _reportStatus(DocumentLifecycleMessage);
+        await TryAuditAsync(TraceAuditActions.DocumentSkeleton, id, template.EvidenceType);
+        await RefreshAuditAsync();
+    }
+
+    private static string UniquePath(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return path;
+        }
+
+        var directory = Path.GetDirectoryName(path)!;
+        var name = Path.GetFileNameWithoutExtension(path);
+        var extension = Path.GetExtension(path);
+        for (var suffix = 2; suffix < 10_000; suffix++)
+        {
+            var candidate = Path.Combine(directory, $"{name}-{suffix}{extension}");
+            if (!File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException($"No free file name could be derived from '{path}'.");
     }
 
     private static string ShortHash(string hash) =>
@@ -5080,6 +5672,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         LoadDiagnostics(graph);
         RefreshAssurance(graph);
         RefreshTable();
+        RefreshVerificationRuns();
         RefreshCoverage(graph);
         UpdateConfigurationSummary();
         UpdateRuleSummary();
@@ -5112,9 +5705,92 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasAssessments = Assessments.Count > 0;
         AssuranceSummary = _assurance.Summary;
         VModel.Update(_assurance, graph, _evidenceEntries, _baseline, _documents);
+        RefreshProcessEvidence();
         FreezeBaselineCommand.NotifyCanExecuteChanged();
         ShowImpactCommand.NotifyCanExecuteChanged();
         BuildEvidencePackageCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Evaluates the twenty-two process evidence slots against the scanned documents
+    /// and the project policy. It reports facts; it never declares compliance.
+    /// </summary>
+    private void RefreshProcessEvidence()
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            _allProcessEvidenceRows = [];
+            ProcessEvidence.Clear();
+            HasFilteredProcessEvidence = false;
+            EvidenceAreas = [AllEvidenceAreas];
+            EvidenceSummaryText = "Scan a project to evaluate process evidence.";
+            EvidenceFirstGapText = string.Empty;
+            HasEvidenceFirstGap = false;
+            return;
+        }
+
+        var policy = TraceEvidencePolicy.Load(_scannedRoot);
+        var entries = TraceProcessEvidence.Evaluate(_documents, policy.Policy);
+        _allProcessEvidenceRows =
+        [
+            .. entries.Select(entry => new ProcessEvidenceRowViewModel(entry, OpenEvidenceSource))
+        ];
+
+        EvidenceAreas =
+        [
+            AllEvidenceAreas,
+            .. entries.Select(entry => entry.Area)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(area => area, StringComparer.Ordinal)
+        ];
+        if (!EvidenceAreas.Contains(SelectedEvidenceArea, StringComparer.Ordinal))
+        {
+            SelectedEvidenceArea = AllEvidenceAreas;
+        }
+
+        var summary = TraceProcessEvidence.Summarize(entries);
+        var policyNote = policy.IsValid ? string.Empty : " · policy rejected, defaults used";
+        EvidenceSummaryText =
+            $"{summary.Text} · catalog {Aspice31EvidenceCatalog.CatalogVersion}{policyNote}";
+
+        var firstGap = entries.FirstOrDefault(entry => entry.Required && entry.IsGap);
+        HasEvidenceFirstGap = firstGap is not null;
+        EvidenceFirstGapText = firstGap is null
+            ? "No required evidence gap in the current scan."
+            : $"First gap: {firstGap.Process} · {firstGap.SlotId} — {firstGap.Reason}";
+
+        RefreshProcessEvidenceRows();
+    }
+
+    private void RefreshProcessEvidenceRows()
+    {
+        ProcessEvidence.Clear();
+        foreach (var row in _allProcessEvidenceRows)
+        {
+            if (SelectedEvidenceArea != AllEvidenceAreas &&
+                !string.Equals(row.Entry.Area, SelectedEvidenceArea, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (SelectedEvidenceState != AllEvidenceStates &&
+                !string.Equals(row.State, SelectedEvidenceState, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            ProcessEvidence.Add(row);
+        }
+
+        HasFilteredProcessEvidence = ProcessEvidence.Count > 0;
+    }
+
+    private void OpenEvidenceSource(ProcessEvidenceRowViewModel row)
+    {
+        if (row.Entry.SourcePath.Length > 0)
+        {
+            _ = _openSource(row.Entry.SourcePath);
+        }
     }
 
     /// <summary>
@@ -6076,13 +6752,46 @@ public sealed class TraceFeishuDocRowViewModel
 /// <summary>One requirement row of the COVERAGE card.</summary>
 public sealed class TraceCoverageRowViewModel
 {
-    public TraceCoverageRowViewModel(TraceCoverageEntry entry, Action<TraceCoverageRowViewModel> locate)
+    public TraceCoverageRowViewModel(
+        TraceCoverageEntry entry,
+        Action<TraceCoverageRowViewModel> locate,
+        TraceVerificationLedger? ledger = null)
     {
         RequirementId = entry.RequirementId;
         State = entry.State;
         StateText = TraceCoverageExport.StateLabel(entry.State);
         TestsText = entry.TestIds.Count == 0 ? "no verification test" : string.Join(", ", entry.TestIds);
-        ToolTip = $"{RequirementId} · {StateText} · {TestsText}";
+        var observed = new List<TraceTestOutcome>();
+        var runIds = new List<string>();
+        var anomaly = false;
+        if (ledger is not null)
+        {
+            foreach (var testId in entry.TestIds)
+            {
+                var run = ledger.Latest(testId);
+                if (run is null)
+                {
+                    continue;
+                }
+
+                observed.Add(run.Result switch
+                {
+                    TraceVerificationResult.Pass => TraceTestOutcome.Pass,
+                    TraceVerificationResult.Fail => TraceTestOutcome.Fail,
+                    TraceVerificationResult.Blocked => TraceTestOutcome.Blocked,
+                    _ => TraceTestOutcome.NotRun
+                });
+                runIds.Add($"{testId}={run.Result} ({run.RunId})");
+                anomaly |= ledger.HasAnomaly(run.RunId);
+            }
+        }
+
+        ObservedText = observed.Count == 0
+            ? "Latest observed: not observed"
+            : $"Latest observed: {TraceCoverageExport.StateLabel(TraceTestCoverage.StateOf(observed))}" +
+              (anomaly ? " · anomaly" : string.Empty);
+        ObservedDetail = runIds.Count == 0 ? string.Empty : string.Join("; ", runIds);
+        ToolTip = $"{RequirementId} · declared {StateText} · {ObservedText} · {TestsText}";
         LocateCommand = new RelayCommand(() => locate(this));
     }
 
@@ -6094,9 +6803,48 @@ public sealed class TraceCoverageRowViewModel
 
     public string TestsText { get; }
 
+    public string ObservedText { get; }
+
+    public string ObservedDetail { get; }
+
     public string ToolTip { get; }
 
     public IRelayCommand LocateCommand { get; }
+}
+
+/// <summary>One test row comparing the declared result with the latest observed run.</summary>
+public sealed class TraceObservedRowViewModel
+{
+    public TraceObservedRowViewModel(TraceObservedComparisonRow row)
+    {
+        TestId = row.TestId;
+        Declared = row.Declared;
+        LatestObserved = row.LatestObserved;
+        RunId = row.RunId;
+        ExecutedAt = row.ExecutedAt;
+        Anomaly = row.Anomaly;
+        IsAnomaly = row.IsAnomaly;
+        UnknownTest = row.UnknownTest;
+        Detail = $"{TestId} · declared {Declared} · observed {LatestObserved} · {RunId} · {ExecutedAt}";
+    }
+
+    public string TestId { get; }
+
+    public string Declared { get; }
+
+    public string LatestObserved { get; }
+
+    public string RunId { get; }
+
+    public string ExecutedAt { get; }
+
+    public string Anomaly { get; }
+
+    public bool IsAnomaly { get; }
+
+    public bool UnknownTest { get; }
+
+    public string Detail { get; }
 }
 
 /// <summary>One member of the requirement chain shown in the CHAIN card.</summary>
@@ -6520,6 +7268,7 @@ public sealed class SupDocumentViewModel
 {
     public SupDocumentViewModel(SupDocument document, Action? select)
     {
+        Document = document;
         Id = document.Id;
         Title = document.DisplayTitle;
         var owner = string.IsNullOrWhiteSpace(document.Owner) ? string.Empty : $" · {document.Owner}";
@@ -6539,6 +7288,7 @@ public sealed class SupDocumentViewModel
         SelectCommand = new RelayCommand(() => select?.Invoke());
     }
 
+    public SupDocument Document { get; }
     public string Id { get; }
     public string Title { get; }
     public string Subtitle { get; }
@@ -6547,4 +7297,14 @@ public sealed class SupDocumentViewModel
     public bool IsApproved { get; }
     public bool IsUnapproved { get; }
     public IRelayCommand SelectCommand { get; }
+}
+
+public sealed record EvidenceTemplateOption(
+    string Id,
+    string Name,
+    string Process,
+    string EvidenceType,
+    string FileName)
+{
+    public override string ToString() => Name;
 }

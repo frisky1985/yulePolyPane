@@ -10,29 +10,7 @@ namespace PolyPane.Core.Traceability;
 internal static class TraceReviewEvidence
 {
     private static readonly IReadOnlyList<(string Process, string Area)> AuditScope =
-    [
-        ("SYS.1", "System"),
-        ("SYS.2", "System"),
-        ("SYS.3", "System"),
-        ("SYS.4", "System"),
-        ("SYS.5", "System"),
-        ("SWE.1", "Software"),
-        ("SWE.2", "Software"),
-        ("SWE.3", "Software"),
-        ("SWE.4", "Software"),
-        ("SWE.5", "Software"),
-        ("SWE.6", "Software"),
-        ("HWE.1", "Hardware"),
-        ("HWE.2", "Hardware"),
-        ("HWE.3", "Hardware"),
-        ("HWE.4", "Hardware"),
-        ("MAN.3", "Management"),
-        ("MAN.5", "Management"),
-        ("SUP.1", "Support"),
-        ("SUP.8", "Support"),
-        ("SUP.9", "Support"),
-        ("SUP.10", "Support")
-    ];
+        [.. Aspice31EvidenceCatalog.Processes.Select(item => (item.Process, item.Area))];
 
     public static IReadOnlyList<string> ScopeHeaders() => ["Process", "Area", "Gap rules", "Items", "Gaps"];
 
@@ -44,7 +22,7 @@ internal static class TraceReviewEvidence
         "From", "Relation", "To", "Link status", "Declared in", "From source", "To source", "Revisions"
     ];
 
-    /// <summary>One sentence naming what the gap rules do and do not cover.</summary>
+    /// <summary>One sentence naming what the gap rules and the evidence catalog each cover.</summary>
     public static string ScopeStatement()
     {
         var covered = AuditScope.Where(item => TraceProcessValues.IsKnown(item.Process))
@@ -55,7 +33,10 @@ internal static class TraceReviewEvidence
             .ToList();
         return $"Gap rules cover {covered.Count} of {AuditScope.Count} processes " +
                $"({string.Join(", ", covered)}). Not covered: {string.Join(", ", uncovered)}; " +
-               "those are process-level processes without item trace rules, and their items are listed as tables only.";
+               "those are process-level processes without item trace rules, and their items are listed as tables only. " +
+               $"Process evidence is registered for {AuditScope.Count} processes under {Aspice31EvidenceCatalog.Standard} " +
+               $"catalog {Aspice31EvidenceCatalog.CatalogVersion}, including SUP.7 document management. " +
+               "Evidence coverage is not a compliance certification.";
     }
 
     public static string ToolVersion

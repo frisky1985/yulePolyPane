@@ -40,6 +40,8 @@ public sealed record OrganizationTemplate
 
     public IReadOnlyList<TemplateDocument> Documents { get; init; } = [];
 
+    public TemplatePublication Publication { get; init; } = new();
+
     /// <summary>Turns the presets into a project configuration; unknown or non-rule codes are rejected.</summary>
     public TraceRuleConfiguration ToRuleConfiguration()
     {
@@ -60,6 +62,158 @@ public sealed record OrganizationTemplate
 }
 
 public sealed record TemplateDocumentStatus(TemplateDocument Document, bool Present);
+
+public sealed record TemplatePublication
+{
+    public string CoverTitle { get; init; } = string.Empty;
+    public string LogoPath { get; init; } = string.Empty;
+    public string DocumentNumberPrefix { get; init; } = string.Empty;
+    public string Version { get; init; } = string.Empty;
+}
+
+/// <summary>A Draft skeleton the organization may create for a support-process record.</summary>
+public sealed record EvidenceDocumentTemplate
+{
+    public required string Id { get; init; }
+
+    public required string Title { get; init; }
+
+    public required string Process { get; init; }
+
+    public required string EvidenceType { get; init; }
+
+    public required string FileName { get; init; }
+
+    /// <summary>Fields the author must fill before the record can be reviewed.</summary>
+    public required IReadOnlyList<string> RequiredFields { get; init; }
+}
+
+/// <summary>
+/// Skeleton catalog for MAN/SUP records. Creating one is always an explicit user
+/// action; the skeleton is a Draft with empty owner and no approval, and PolyPane
+/// never fills in risk conclusions, approvals or problem closures.
+/// </summary>
+public static class OrganizationEvidenceTemplateCatalog
+{
+    public static IReadOnlyList<EvidenceDocumentTemplate> All { get; } =
+    [
+        Template(
+            "project-plan",
+            "Project plan",
+            "MAN.3",
+            "project-plan",
+            "01-project-plan.md",
+            ["owner"]),
+        Template(
+            "risk-register",
+            "Risk register",
+            "MAN.5",
+            "risk-register",
+            "02-risk-register.md",
+            ["owner"]),
+        Template(
+            "quality-plan",
+            "Quality assurance plan",
+            "SUP.1",
+            "quality-plan",
+            "03-quality-assurance-plan.md",
+            ["owner"]),
+        Template(
+            "problem-record",
+            "Problem record",
+            "SUP.9",
+            "problem-record",
+            "04-problem-record.md",
+            ["owner"]),
+        Template(
+            "change-request",
+            "Change request",
+            "SUP.10",
+            "change-request",
+            "05-change-request.md",
+            ["owner"]),
+        Template(
+            "configuration-management",
+            "Configuration management",
+            "SUP.8",
+            "configuration-item-list",
+            "06-configuration-management.md",
+            ["owner"])
+    ];
+
+    public static EvidenceDocumentTemplate? Find(string? id) =>
+        string.IsNullOrWhiteSpace(id)
+            ? null
+            : All.FirstOrDefault(template => string.Equals(template.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public static IReadOnlyList<string> MissingFields(EvidenceDocumentTemplate template, SupDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(document);
+        var missing = new List<string>();
+        foreach (var field in template.RequiredFields)
+        {
+            var value = field switch
+            {
+                "owner" => document.Owner,
+                "approvedBy" => document.ApprovedBy,
+                "rationale" => document.Rationale,
+                _ => string.Empty
+            };
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                missing.Add(field);
+            }
+        }
+
+        return missing;
+    }
+
+    public static string CreateSkeletonMarkdown(
+        EvidenceDocumentTemplate template,
+        string id,
+        string version)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        var json = new System.Text.Json.Nodes.JsonObject
+        {
+            ["id"] = TraceIdentity.Normalize(id),
+            ["title"] = template.Title,
+            ["version"] = string.IsNullOrWhiteSpace(version) ? "0.1" : version.Trim(),
+            ["status"] = "Draft",
+            ["owner"] = string.Empty,
+            ["processes"] = new System.Text.Json.Nodes.JsonArray(template.Process),
+            ["evidenceType"] = template.EvidenceType
+        };
+        var body = json.ToJsonString(new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
+        return $"# {template.Title}\n\n```polypane-doc\n{body}\n```\n\n" +
+               $"> Draft skeleton for {template.Process} / {template.EvidenceType}. " +
+               $"Fill {string.Join(", ", template.RequiredFields)} and the real record before submitting for review. " +
+               "PolyPane does not create approvals, risk conclusions or closure evidence.\n";
+    }
+
+    private static EvidenceDocumentTemplate Template(
+        string id,
+        string title,
+        string process,
+        string evidenceType,
+        string fileName,
+        IReadOnlyList<string> requiredFields) => new()
+    {
+        Id = id,
+        Title = title,
+        Process = process,
+        EvidenceType = evidenceType,
+        FileName = fileName,
+        RequiredFields = requiredFields
+    };
+}
+
 
 public static class OrganizationTemplateCatalog
 {
@@ -82,7 +236,14 @@ public static class OrganizationTemplateCatalog
             Id = "aspice-baseline",
             Name = "ASPICE baseline",
             Description = "Built-in rules plus the seven process documents; no overrides.",
-            Documents = AspiceDocuments
+            Documents = AspiceDocuments,
+            Publication = new TemplatePublication
+            {
+                CoverTitle = "ASPICE engineering traceability review",
+                LogoPath = "assets/aspice-logo.png",
+                DocumentNumberPrefix = "PP-TRACE",
+                Version = "1.0"
+            }
         },
         new()
         {

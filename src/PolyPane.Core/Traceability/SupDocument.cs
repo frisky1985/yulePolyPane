@@ -57,6 +57,33 @@ public sealed record SupDocument
     public string Owner { get; init; } = string.Empty;
     public string ApprovedBy { get; init; } = string.Empty;
     public IReadOnlyList<string> Links { get; init; } = [];
+
+    /// <summary>
+    /// Processes this record provides evidence for. Empty means the legacy default,
+    /// a plain SUP.7 controlled document; engineering processes use trace items.
+    /// </summary>
+    public IReadOnlyList<string> Processes { get; init; } = [];
+
+    /// <summary>Catalog evidence type matched against <see cref="AspiceEvidenceSlot.EvidenceType"/>.</summary>
+    public string EvidenceType { get; init; } = string.Empty;
+
+    /// <summary>Explicit exemption; requires <see cref="Owner"/> and <see cref="Rationale"/>.</summary>
+    public bool NotApplicable { get; init; }
+
+    public string Rationale { get; init; } = string.Empty;
+
+    /// <summary>External pointer recorded by the project; never treated as verified evidence.</summary>
+    public string ExternalRef { get; init; } = string.Empty;
+
+    /// <summary>ISO-8601 time the approval was recorded, when the project declares it.</summary>
+    public string ApprovedAt { get; init; } = string.Empty;
+
+    /// <summary>Reference to the approval or review record, when one exists.</summary>
+    public string ApprovalId { get; init; } = string.Empty;
+
+    /// <summary>Id of the document this version replaces.</summary>
+    public string Supersedes { get; init; } = string.Empty;
+
     public required TraceSourceLocation Source { get; init; }
     public required string Revision { get; init; }
 
@@ -381,19 +408,122 @@ public sealed partial class SupDocumentScanner
                 ? explicitTitle.Trim()
                 : FindHeading(headings, openingIndex, closingIndex);
 
+            var owner = ReadString(rootElement, "owner")?.Trim() ?? string.Empty;
+            var processes = ReadProcesses(rootElement, normalizedId, source, diagnostics);
+            var evidenceType = ReadString(rootElement, "evidenceType")?.Trim() ?? string.Empty;
+            if (evidenceType.Length > 0 &&
+                !Aspice31EvidenceCatalog.AllSlots.Any(slot =>
+                    string.Equals(slot.EvidenceType, evidenceType, StringComparison.OrdinalIgnoreCase)))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.UnknownDocumentEvidenceType,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = normalizedId,
+                    Source = source,
+                    Message = $"Document '{normalizedId}' declares the unknown evidenceType '{evidenceType}'; it will not match any catalog slot."
+                });
+            }
+
+            var notApplicable = rootElement.TryGetProperty("notApplicable", out var notApplicableElement) &&
+                                notApplicableElement.ValueKind == JsonValueKind.True;
+            var rationale = ReadString(rootElement, "rationale")?.Trim() ?? string.Empty;
+            var externalRef = ReadString(rootElement, "externalRef")?.Trim() ?? string.Empty;
+            if (notApplicable && (owner.Length == 0 || rationale.Length == 0))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.IncompleteNotApplicableDocument,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = normalizedId,
+                    Source = source,
+                    Message = $"Document '{normalizedId}' is marked notApplicable but lacks 'owner' or 'rationale'; the exemption cannot be accepted."
+                });
+            }
+
             return new SupDocument
             {
                 Id = normalizedId,
                 Title = title ?? string.Empty,
                 Version = version,
                 Status = status,
-                Owner = ReadString(rootElement, "owner")?.Trim() ?? string.Empty,
+                Owner = owner,
                 ApprovedBy = ReadString(rootElement, "approvedBy")?.Trim() ?? string.Empty,
                 Links = links,
+                Processes = processes,
+                EvidenceType = evidenceType,
+                NotApplicable = notApplicable,
+                Rationale = rationale,
+                ExternalRef = externalRef,
+                ApprovedAt = ReadString(rootElement, "approvedAt")?.Trim() ?? string.Empty,
+                ApprovalId = ReadString(rootElement, "approvalId")?.Trim() ?? string.Empty,
+                Supersedes = ReadString(rootElement, "supersedes")?.Trim() ?? string.Empty,
                 Source = source,
                 Revision = revision
             };
         }
+    }
+
+    private static List<string> ReadProcesses(
+        JsonElement rootElement,
+        string documentId,
+        TraceSourceLocation source,
+        List<TraceDiagnostic> diagnostics)
+    {
+        var processes = new List<string>();
+        if (!rootElement.TryGetProperty("processes", out var processesElement))
+        {
+            processes.Add("SUP.7");
+            return processes;
+        }
+
+        if (processesElement.ValueKind != JsonValueKind.Array)
+        {
+            diagnostics.Add(new TraceDiagnostic
+            {
+                Code = TraceDiagnosticCode.UnknownDocumentProcess,
+                Severity = TraceDiagnosticSeverity.Warning,
+                NodeId = documentId,
+                Source = source,
+                Message = $"Document '{documentId}' declares 'processes' but it is not an array; no process evidence is assigned."
+            });
+            return processes;
+        }
+
+        foreach (var processElement in processesElement.EnumerateArray())
+        {
+            if (processElement.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var declared = processElement.GetString()?.Trim() ?? string.Empty;
+            if (declared.Length == 0)
+            {
+                continue;
+            }
+
+            if (!Aspice31EvidenceCatalog.IsKnownProcess(declared))
+            {
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.UnknownDocumentProcess,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = documentId,
+                    Source = source,
+                    Message = $"Document '{documentId}' declares the unknown process '{declared}'; it is ignored for process evidence."
+                });
+                continue;
+            }
+
+            var canonical = Aspice31EvidenceCatalog.Canonicalize(declared);
+            if (!processes.Contains(canonical, StringComparer.OrdinalIgnoreCase))
+            {
+                processes.Add(canonical);
+            }
+        }
+
+        return processes;
     }
 
     private static int FindClosingFence(string[] lines, int start, string openingFence)

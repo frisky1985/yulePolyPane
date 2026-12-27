@@ -15,7 +15,8 @@ public enum AssuranceViewMode
     Link,
     Grid,
     TraceMatrix,
-    Coverage
+    Coverage,
+    Evidence
 }
 
 public enum VModelStationState

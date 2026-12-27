@@ -30,6 +30,12 @@ public sealed record TraceReviewExportCoverage(
 
 public sealed record TraceReviewExportChains(int Requirements, int WithBreaks);
 
+public sealed record TraceReviewExportVerification(
+    int Runs,
+    int ObservedTests,
+    int Anomalies,
+    string Sha256);
+
 public sealed record TraceReviewExportManifest
 {
     public required string BaselineId { get; init; }
@@ -41,6 +47,11 @@ public sealed record TraceReviewExportManifest
     public IReadOnlyList<TraceReviewExportReview> Reviews { get; init; } = [];
     public TraceReviewExportCoverage? Coverage { get; init; }
     public TraceReviewExportChains? Chains { get; init; }
+    public string EvidenceCatalogVersion { get; init; } = string.Empty;
+    public string? ExecutionContextHash { get; init; }
+    public string ProcessEvidenceSha256 { get; init; } = string.Empty;
+    public TraceProcessEvidenceSummary? ProcessEvidence { get; init; }
+    public TraceReviewExportVerification? Verification { get; init; }
 }
 
 public sealed record TraceReviewExportResult(
@@ -66,6 +77,11 @@ public sealed record TraceReviewPackage
 
     /// <summary>Closed review sessions anchored to this baseline.</summary>
     public IReadOnlyList<TraceReviewSession> Reviews { get; init; } = [];
+
+    /// <summary>Project folder used to validate imported verification attachments.</summary>
+    public string ProjectRoot { get; init; } = string.Empty;
+
+    public IReadOnlyList<TraceVerificationRun> VerificationRuns => Baseline.VerificationRuns;
 }
 
 /// <summary>
@@ -194,7 +210,12 @@ public sealed class TraceReviewExporter
                 Files = files,
                 Reviews = reviewRefs,
                 Coverage = CreateCoverageSummary(TraceReviewContent.Coverage(package)),
-                Chains = CreateChainSummary(TraceReviewContent.Chains(package))
+                Chains = CreateChainSummary(TraceReviewContent.Chains(package)),
+                EvidenceCatalogVersion = TraceReviewContent.EvidenceCatalogVersion(package),
+                ExecutionContextHash = TraceReviewContent.ExecutionContextDigest(package),
+                ProcessEvidenceSha256 = TraceReviewContent.ProcessEvidenceDigest(package),
+                ProcessEvidence = TraceReviewContent.ProcessEvidenceSummary(package),
+                Verification = CreateVerificationSummary(package)
             };
             var manifestPath = Path.Combine(temporary, "manifest.json");
             await File.WriteAllTextAsync(
@@ -231,6 +252,16 @@ public sealed class TraceReviewExporter
     private static TraceReviewExportChains CreateChainSummary(IReadOnlyList<TraceChain> chains) => new(
         chains.Count,
         chains.Count(chain => chain.HasBreaks));
+
+    private static TraceReviewExportVerification CreateVerificationSummary(TraceReviewPackage package)
+    {
+        var rows = TraceVerificationComparison.Rows(package);
+        return new TraceReviewExportVerification(
+            package.VerificationRuns.Count,
+            rows.Count(row => row.LatestObserved != "not observed"),
+            rows.Count(row => row.IsAnomaly),
+            package.Baseline.VerificationRunsSha256);
+    }
 
     private static string CreatePackageName(string baselineId, DateTimeOffset exportedAt)
     {
@@ -270,7 +301,8 @@ internal static class TraceReviewContent
             Baseline = baseline,
             ExportedAt = exportedAt,
             ApprovalSummary = approval,
-            SourceDocuments = sources
+            SourceDocuments = sources,
+            ProjectRoot = Path.GetFullPath(projectRoot)
         };
     }
 
@@ -396,6 +428,85 @@ internal static class TraceReviewContent
                 process.ErrorCount.ToString()
             ])];
 
+    internal static IReadOnlyList<string> ProcessEvidenceHeaders() =>
+    [
+        "Process", "Slot", "GP group", "Required", "State", "Owner", "Source", "Revision", "Approval", "Rationale"
+    ];
+
+    internal static IReadOnlyList<IReadOnlyList<string>> ProcessEvidenceRows(TraceReviewPackage package) =>
+        [.. package.Baseline.ProcessEvidence
+            .OrderBy(entry => entry.Process, StringComparer.Ordinal)
+            .ThenBy(entry => entry.SlotId, StringComparer.Ordinal)
+            .Select(entry => (IReadOnlyList<string>)
+            [
+                entry.Process,
+                $"{entry.SlotId} · {entry.SlotTitle}",
+                entry.GpGroupText,
+                entry.Required ? "yes" : "no",
+                entry.StateText,
+                entry.Owner.Length > 0 ? entry.Owner : entry.OwnerRole,
+                entry.Source,
+                entry.Revision,
+                entry.Approval,
+                entry.Rationale.Length > 0 ? entry.Rationale : entry.Reason
+            ])];
+
+    /// <summary>Rows an auditor must follow up: missing or unverified evidence only.</summary>
+    internal static IReadOnlyList<IReadOnlyList<string>> ProcessEvidenceGapRows(TraceReviewPackage package) =>
+        [.. package.Baseline.ProcessEvidence
+            .Where(entry => entry.IsGap)
+            .OrderBy(entry => entry.Process, StringComparer.Ordinal)
+            .ThenBy(entry => entry.SlotId, StringComparer.Ordinal)
+            .Select(entry => (IReadOnlyList<string>)
+            [
+                entry.Process,
+                $"{entry.SlotId} · {entry.SlotTitle}",
+                entry.GpGroupText,
+                entry.Required ? "yes" : "no",
+                entry.StateText,
+                entry.Owner.Length > 0 ? entry.Owner : entry.OwnerRole,
+                entry.Source,
+                entry.Revision,
+                entry.Approval,
+                entry.Reason
+            ])];
+
+    internal static TraceProcessEvidenceSummary ProcessEvidenceSummary(TraceReviewPackage package) =>
+        TraceProcessEvidence.Summarize(package.Baseline.ProcessEvidence);
+
+    internal static string EvidenceCatalogVersion(TraceReviewPackage package) =>
+        package.Baseline.ExecutionContext?.EvidenceCatalogVersion ??
+        Aspice31EvidenceCatalog.CatalogVersion;
+
+    /// <summary>Stable reference to the frozen rule and policy inputs.</summary>
+    internal static string? ExecutionContextDigest(TraceReviewPackage package)
+    {
+        if (package.Baseline.ExecutionContext is not { } context)
+        {
+            return null;
+        }
+
+        var payload = $"{context.ToolVersion}\n{context.TemplateId}\n{context.EvidenceCatalogVersion}\n" +
+                      $"{context.RuleConfigurationSha256}\n{context.EvidencePolicySha256}";
+        return TraceBaselineHasher.ComputeSha256(new UTF8Encoding(false).GetBytes(payload));
+    }
+
+    /// <summary>Stable hash of the frozen evidence rows, for the manifest.</summary>
+    internal static string ProcessEvidenceDigest(TraceReviewPackage package)
+    {
+        var payload = package.Baseline.ProcessEvidence
+            .OrderBy(entry => entry.SlotId, StringComparer.Ordinal)
+            .Select(entry => new
+            {
+                slotId = entry.SlotId,
+                state = entry.State.ToString(),
+                required = entry.Required,
+                documentId = entry.DocumentId,
+                revision = entry.Revision
+            });
+        return TraceBaselineHasher.ComputeSha256(JsonSerializer.SerializeToUtf8Bytes(payload));
+    }
+
     /// <summary>Coverage is recomputed from the frozen baseline, never stored.</summary>
     internal static TraceTestCoverage Coverage(TraceReviewPackage package) =>
         TraceTestCoverage.Build(package.Baseline.ToGraph());
@@ -453,6 +564,29 @@ internal static class TraceReviewContent
         ];
     }
 
+    internal static string[] VerificationHeaders() =>
+        ["Test", "Declared", "Latest observed", "Run", "Executed at", "Anomaly"];
+
+    internal static IReadOnlyList<IReadOnlyList<string>> VerificationRows(TraceReviewPackage package) =>
+        [.. TraceVerificationComparison.Rows(package).Select(row => (IReadOnlyList<string>)
+        [
+            row.TestId,
+            row.Declared,
+            row.LatestObserved,
+            row.RunId,
+            row.ExecutedAt,
+            row.Anomaly
+        ])];
+
+    internal static string VerificationSummary(TraceReviewPackage package)
+    {
+        var rows = TraceVerificationComparison.Rows(package);
+        var observed = rows.Count(row => row.LatestObserved != "not observed");
+        var anomalies = rows.Count(row => row.IsAnomaly);
+        return $"{package.VerificationRuns.Count} observed run(s) · {observed} test(s) with a latest result" +
+               (anomalies > 0 ? $" · {anomalies} anomaly(ies)" : string.Empty);
+    }
+
     internal static IReadOnlyList<IReadOnlyList<string>> ReviewCommentRows(TraceReviewSession review) =>        [.. review.Comments.Select(comment => (IReadOnlyList<string>)
         [
             comment.At.ToString("yyyy-MM-dd HH:mm"),
@@ -486,6 +620,8 @@ internal static class TraceReviewContent
         ("Exported (UTC)", package.ExportedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")),
         ("Approval", package.ApprovalSummary),
         ("Coverage scope", TraceReviewEvidence.ScopeStatement()),
+        ("Process evidence", $"{TraceReviewContent.ProcessEvidenceSummary(package).Text} · catalog {TraceReviewContent.EvidenceCatalogVersion(package)}"),
+        ("Observed verification", TraceReviewContent.VerificationSummary(package)),
         ("Recompute", $"PolyPane {TraceReviewEvidence.ToolVersion}; every link cites file:line, so the same Markdown snapshot reproduces these pages."),
         ("Contents", $"{package.Baseline.Nodes.Count} items · {package.Baseline.Relations.Count} links · {package.Baseline.Documents.Count} managed documents"),
         ("Source", "Markdown workspace; these exports are derived review artifacts")
@@ -525,95 +661,120 @@ internal static class TraceReviewHtml
     public static string Render(TraceReviewPackage package)
     {
         ArgumentNullException.ThrowIfNull(package);
+        var model = TracePublicationModel.Build(package);
         var html = new StringBuilder();
         html.AppendLine("<!doctype html>");
         html.AppendLine("<html lang=\"en\"><head><meta charset=\"utf-8\">");
         html.AppendLine("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
-        html.AppendLine($"<title>{Encode(package.ProjectName)} · Trace review</title>");
+        html.AppendLine($"<title>{Encode(model.CoverTitle)}</title>");
         html.AppendLine("""
             <style>
             :root{color-scheme:light;--ink:#17212b;--muted:#5e6b78;--line:#d7dee5;--soft:#f4f7fa;--accent:#155eef}
             *{box-sizing:border-box}body{margin:0 auto;max-width:1500px;padding:32px;color:var(--ink);font:14px/1.55 "Segoe UI",Arial,sans-serif}
-            h1{font-size:28px;margin:0 0 6px}h2{font-size:19px;margin:30px 0 10px;border-bottom:2px solid var(--accent);padding-bottom:5px}
-            h3{font-size:16px;margin:22px 0 8px}p{margin:7px 0}.muted,small{color:var(--muted)}
+            h1{font-size:30px;margin:12px 0 20px}h2{font-size:19px;margin:30px 0 10px;border-bottom:2px solid var(--accent);padding-bottom:5px}
+            h3{font-size:16px;margin:22px 0 8px}h4,h5,h6{margin:16px 0 7px}p{margin:7px 0}.muted,small,figcaption{color:var(--muted)}
             dl{display:grid;grid-template-columns:180px 1fr;gap:5px 14px;background:var(--soft);padding:16px;border:1px solid var(--line);border-radius:6px}
             dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 16px}
             th{text-align:left;background:#eaf0f6;color:#26384a}th,td{border:1px solid var(--line);padding:6px;vertical-align:top;overflow-wrap:anywhere}
-            tr:nth-child(even) td{background:#fafcfd}.source{padding:14px;border:1px solid var(--line);border-radius:6px;margin:12px 0}
+            tr:nth-child(even) td{background:#fafcfd}.cover{padding:36px;border:1px solid var(--line);border-top:5px solid var(--accent);margin-bottom:28px}
+            .cover img{max-width:220px;max-height:90px}.source{padding:14px;border:1px solid var(--line);border-radius:6px;margin:12px 0}
             table.matrix{font-size:10px}table.matrix th,table.matrix td{padding:4px 3px}
             table.matrix td:nth-child(n+4):nth-child(-n+14){text-align:center}
-            .source pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 Consolas,monospace;margin:10px 0 0}
+            pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fa;border:1px solid var(--line);padding:12px;font:12px/1.55 Consolas,monospace}
+            blockquote{margin:12px 0;border-left:3px solid var(--accent);padding:6px 12px;color:var(--muted)}
+            figure{margin:12px 0}figure img{display:block;max-width:100%;max-height:420px;object-fit:contain}li{margin:4px 0}
             .notice{border-left:3px solid var(--accent);padding:6px 12px;color:var(--muted)}
-            @page{size:A4 landscape;margin:14mm}@media print{body{max-width:none;padding:0;font-size:11px}table{font-size:9px}.source{break-inside:avoid}h2{break-after:avoid}}
+            @page{size:A4 landscape;margin:14mm}@media print{body{max-width:none;padding:0;font-size:11px}table{font-size:9px}h2,h3,figure{break-inside:avoid}h2{break-after:avoid}.cover{break-after:page}}
             </style></head><body>
             """);
-        html.AppendLine($"<h1>{Encode(package.ProjectName)} · Trace review</h1>");
-        html.AppendLine("<p class=\"notice\">Generated from a frozen baseline. Markdown remains the only source of truth.</p>");
-        html.AppendLine("<dl>");
-        foreach (var (label, value) in TraceReviewContent.Metadata(package))
+        html.AppendLine("<section class=\"cover\">");
+        if (model.Logo is not null)
         {
-            html.AppendLine($"<dt>{Encode(label)}</dt><dd>{Encode(value)}</dd>");
+            AppendImage(html, model.Logo);
         }
 
-        html.AppendLine("</dl>");
-        AppendTable(html, "Process assurance", ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"], TraceReviewContent.ProcessRows(package));
-        AppendCoverage(html, package);
-        AppendTable(html, "Managed documents", ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"], TraceReviewContent.DocumentRows(package));
-        AppendTable(html, "Trace items", ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"], TraceReviewContent.ItemRows(package));
-        AppendTable(html, "Trace links", ["From", "Relation", "To", "Status", "Provenance"], TraceReviewContent.LinkRows(package));
-        AppendEvidence(html, package);
-        AppendTable(
-            html,
-            "Trace chains",
-            ["Requirement", "Design", "Code", "Verification tests", "Breaks"],
-            TraceReviewContent.ChainRows(package));
-        AppendMatrix(html, package);
-        AppendReviews(html, package);
+        html.AppendLine($"<h1>{Encode(model.CoverTitle)}</h1>");
+        html.AppendLine("<dl>");
+        AppendMetadata(html, "Project", model.ProjectName);
+        AppendMetadata(html, "Document number", model.DocumentNumber);
+        AppendMetadata(html, "Version", model.Version);
+        AppendMetadata(html, "Publication date", model.PublicationDate);
+        AppendMetadata(html, "Approval", model.ApprovalSummary);
+        AppendMetadata(html, "Baseline", model.BaselineId);
+        AppendMetadata(html, "Source revision", model.SourceRevision);
+        html.AppendLine("</dl></section>");
 
-        if (package.SourceDocuments.Count > 0)
+        foreach (var section in model.Sections)
         {
-            html.AppendLine("<h2>Source documents</h2>");
-            foreach (var document in package.SourceDocuments)
-            {
-                html.AppendLine("<section class=\"source\">");
-                html.AppendLine($"<h3>{Encode(document.Title)}</h3>");
-                html.AppendLine($"<small>{Encode(document.RelativePath)} · items: {Encode(string.Join(", ", document.ItemIds))}</small>");
-                html.AppendLine($"<pre>{Encode(document.Markdown)}</pre>");
-                html.AppendLine("</section>");
-            }
+            AppendSection(html, section);
         }
 
         html.AppendLine("</body></html>");
         return html.ToString();
     }
 
-    private static void AppendTable(
-        StringBuilder html,
-        string title,
-        IReadOnlyList<string> headers,
-        IReadOnlyList<IReadOnlyList<string>> rows,
-        string? note = null)
+    private static void AppendMetadata(StringBuilder html, string label, string value) =>
+        html.AppendLine($"<dt>{Encode(label)}</dt><dd>{Encode(value)}</dd>");
+
+    private static void AppendSection(StringBuilder html, TracePublicationSection section)
     {
-        html.AppendLine($"<h2>{Encode(title)}</h2>");
-        if (note is not null)
+        var cssClass = section.Title == "Source documents" ? "source" : "publication-section";
+        html.AppendLine($"<section class=\"{cssClass}\">");
+        html.AppendLine($"<h2>{Encode(section.Title)}</h2>");
+        if (section.Note.Length > 0)
         {
-            html.AppendLine($"<p class=\"muted\">{Encode(note)}</p>");
+            html.AppendLine($"<p class=\"muted\">{Encode(section.Note)}</p>");
         }
 
-        if (rows.Count == 0)
+        foreach (var element in section.Elements)
+        {
+            AppendElement(html, element);
+        }
+
+        html.AppendLine("</section>");
+    }
+
+    private static void AppendElement(StringBuilder html, TracePublicationElement element)
+    {
+        switch (element)
+        {
+            case TracePublicationHeading heading:
+                var level = Math.Clamp(heading.Level, 3, 6);
+                html.AppendLine($"<h{level}>{Encode(heading.Text)}</h{level}>");
+                break;
+            case TracePublicationParagraph paragraph:
+                html.AppendLine($"<p>{Encode(paragraph.Text)}</p>");
+                break;
+            case TracePublicationTable table:
+                AppendPublicationTable(html, table);
+                break;
+            case TracePublicationMarkdown markdown:
+                AppendMarkdown(html, markdown.Blocks);
+                break;
+        }
+    }
+
+    private static void AppendPublicationTable(StringBuilder html, TracePublicationTable table)
+    {
+        if (table.Title is not null)
+        {
+            html.AppendLine($"<h3>{Encode(table.Title)}</h3>");
+        }
+
+        if (table.Rows.Count == 0)
         {
             html.AppendLine("<p class=\"muted\">No entries.</p>");
             return;
         }
 
-        html.AppendLine("<table><thead><tr>");
-        foreach (var header in headers)
+        html.AppendLine(table.Matrix ? "<table class=\"matrix\"><thead><tr>" : "<table><thead><tr>");
+        foreach (var header in table.Headers)
         {
             html.AppendLine($"<th>{Encode(header)}</th>");
         }
 
         html.AppendLine("</tr></thead><tbody>");
-        foreach (var row in rows)
+        foreach (var row in table.Rows)
         {
             html.AppendLine("<tr>");
             foreach (var value in row)
@@ -627,70 +788,77 @@ internal static class TraceReviewHtml
         html.AppendLine("</tbody></table>");
     }
 
-    private static void AppendCoverage(StringBuilder html, TraceReviewPackage package)
+    private static void AppendMarkdown(StringBuilder html, IReadOnlyList<TraceMarkdownBlock> blocks)
     {
-        var coverage = TraceReviewContent.Coverage(package);
-        html.AppendLine("<h2>Test coverage</h2>");
-        html.AppendLine("<p class=\"muted\">Requirements counted by the result their verification tests recorded. This page lists facts only; no score, ranking or gate is applied.</p>");
-        html.AppendLine($"<p><strong>{Encode(TraceReviewContent.CoverageSummary(coverage))}</strong></p>");
-        if (coverage.Entries.Count == 0)
+        foreach (var block in blocks)
         {
-            html.AppendLine("<p class=\"muted\">No requirement items in this baseline.</p>");
+            switch (block.Kind)
+            {
+                case TraceMarkdownBlockKind.Heading:
+                    var level = Math.Clamp(block.Level + 2, 3, 6);
+                    html.AppendLine($"<h{level}>{Encode(block.Text)}</h{level}>");
+                    break;
+                case TraceMarkdownBlockKind.Paragraph:
+                    html.AppendLine($"<p>{Encode(block.Text)}</p>");
+                    break;
+                case TraceMarkdownBlockKind.List:
+                    var tag = block.Ordered ? "ol" : "ul";
+                    html.AppendLine($"<{tag}>");
+                    foreach (var item in block.Items)
+                    {
+                        html.AppendLine($"<li>{Encode(item)}</li>");
+                    }
+
+                    html.AppendLine($"</{tag}>");
+                    break;
+                case TraceMarkdownBlockKind.Table:
+                    AppendMarkdownTable(html, block);
+                    break;
+                case TraceMarkdownBlockKind.Code:
+                    var cssClass = block.Language.Length == 0
+                        ? string.Empty
+                        : $" class=\"language-{Encode(block.Language)}\"";
+                    html.AppendLine($"<pre><code{cssClass}>{Encode(block.Text)}</code></pre>");
+                    break;
+                case TraceMarkdownBlockKind.Quote:
+                    html.AppendLine($"<blockquote><p>{Encode(block.Text)}</p></blockquote>");
+                    break;
+                case TraceMarkdownBlockKind.Image when block.Image is not null:
+                    html.AppendLine("<figure>");
+                    AppendImage(html, block.Image);
+                    html.AppendLine($"<figcaption>{Encode(block.Image.AltText)} · {Encode(block.Image.Reference)}</figcaption>");
+                    html.AppendLine("</figure>");
+                    break;
+            }
+        }
+    }
+
+    private static void AppendMarkdownTable(StringBuilder html, TraceMarkdownBlock block)
+    {
+        if (block.Rows.Count == 0)
+        {
             return;
         }
 
-        AppendTable(
-            html,
-            "Requirements",
-            ["Requirement", "State", "Verification tests"],
-            TraceReviewContent.CoverageRows(package));
-    }
-
-    private static void AppendEvidence(StringBuilder html, TraceReviewPackage package)
-    {
-        AppendTable(
-            html,
-            "Coverage scope",
-            TraceReviewEvidence.ScopeHeaders(),
-            TraceReviewEvidence.ScopeRows(package),
-            TraceReviewEvidence.ScopeStatement());
-        AppendTable(
-            html,
-            "Trace gaps",
-            TraceReviewEvidence.GapHeaders(),
-            TraceReviewEvidence.GapRows(package),
-            "One row per gap the process rules reported, with the owner to follow up and the relation the rule expected. No severity and no score are assigned.");
-        AppendTable(
-            html,
-            "Link evidence",
-            TraceReviewEvidence.EvidenceHeaders(),
-            TraceReviewEvidence.EvidenceRows(package),
-            "Every link with the declaration it came from and both endpoints' file:line; open the Markdown at that line to read the source.");
-    }
-
-    private static void AppendMatrix(StringBuilder html, TraceReviewPackage package)
-    {
-        var headers = TraceReviewContent.MatrixHeaders();
-        var rows = TraceReviewContent.MatrixRows(package);
-        html.AppendLine("<h2>Traceability matrix</h2>");
-        html.AppendLine("<p class=\"muted\">Rows are items, columns are the eleven processes. A cell records self, coverage, source, the relation kinds, any gap and any suspect link. No score is computed.</p>");
-        if (rows.Count == 0)
+        html.AppendLine("<table>");
+        var bodyStart = 0;
+        if (block.HasHeader)
         {
-            html.AppendLine("<p class=\"muted\">No entries.</p>");
-            return;
+            html.AppendLine("<thead><tr>");
+            foreach (var value in block.Rows[0])
+            {
+                html.AppendLine($"<th>{Encode(value)}</th>");
+            }
+
+            html.AppendLine("</tr></thead>");
+            bodyStart = 1;
         }
 
-        html.AppendLine("<table class=\"matrix\"><thead><tr>");
-        foreach (var header in headers)
-        {
-            html.AppendLine($"<th>{Encode(header)}</th>");
-        }
-
-        html.AppendLine("</tr></thead><tbody>");
-        foreach (var row in rows)
+        html.AppendLine("<tbody>");
+        for (var rowIndex = bodyStart; rowIndex < block.Rows.Count; rowIndex++)
         {
             html.AppendLine("<tr>");
-            foreach (var value in row)
+            foreach (var value in block.Rows[rowIndex])
             {
                 html.AppendLine($"<td>{Encode(value)}</td>");
             }
@@ -701,33 +869,16 @@ internal static class TraceReviewHtml
         html.AppendLine("</tbody></table>");
     }
 
-    private static void AppendReviews(StringBuilder html, TraceReviewPackage package)
+    private static void AppendImage(StringBuilder html, TracePublicationImage image)
     {
-        if (package.Reviews.Count == 0)
+        if (image.HasContent)
         {
+            var content = Convert.ToBase64String(image.Content);
+            html.AppendLine($"<img src=\"data:{Encode(image.MediaType)};base64,{content}\" alt=\"{Encode(image.AltText)}\">");
             return;
         }
 
-        html.AppendLine("<h2>Reviews</h2>");
-        html.AppendLine("<p class=\"muted\">Closed review sessions anchored to this baseline. They record discussion and conclusions, not signatures.</p>");
-        foreach (var review in package.Reviews)
-        {
-            html.AppendLine("<section class=\"source\">");
-            html.AppendLine($"<h3>{Encode(review.Title)}</h3>");
-            html.AppendLine("<dl>");
-            foreach (var (label, value) in TraceReviewContent.ReviewMetadata(review))
-            {
-                html.AppendLine($"<dt>{Encode(label)}</dt><dd>{Encode(value)}</dd>");
-            }
-
-            html.AppendLine("</dl>");
-            AppendTable(
-                html,
-                "Comments",
-                ["Time", "Author", "Item", "Kind", "Text"],
-                TraceReviewContent.ReviewCommentRows(review));
-            html.AppendLine("</section>");
-        }
+        html.AppendLine($"<span class=\"image-reference\">{Encode(image.AltText)} · {Encode(image.Reference)}</span>");
     }
 
     private static string Encode(string value) => WebUtility.HtmlEncode(value);

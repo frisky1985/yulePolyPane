@@ -1,8 +1,12 @@
 using System.Text.Json;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
+using PolyPane.Core.Team;
 using PolyPane.Core.Traceability;
 using Xunit;
 using S = DocumentFormat.OpenXml.Spreadsheet;
+using W = DocumentFormat.OpenXml.Wordprocessing;
+using PdfPigDocument = UglyToad.PdfPig.PdfDocument;
 
 namespace PolyPane.Core.Tests;
 
@@ -122,7 +126,11 @@ public sealed class TraceReviewExportTests
 
         var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
         Assert.Contains("Coverage scope", html, StringComparison.Ordinal);
-        Assert.Contains("of 21 processes", html, StringComparison.Ordinal);
+        Assert.Contains("of 22 processes", html, StringComparison.Ordinal);
+        Assert.Contains("SUP.7", html, StringComparison.Ordinal);
+        Assert.Contains("Process evidence", html, StringComparison.Ordinal);
+        Assert.Contains("Evidence gaps", html, StringComparison.Ordinal);
+        Assert.Contains("not a compliance certification", html, StringComparison.Ordinal);
         Assert.Contains("HWE.1", html, StringComparison.Ordinal);
         Assert.Contains("Trace gaps", html, StringComparison.Ordinal);
         Assert.Contains("Link evidence", html, StringComparison.Ordinal);
@@ -404,17 +412,262 @@ public sealed class TraceReviewExportTests
         Assert.Equal(expectedHash, entry.GetProperty("sha256").GetString());
     }
 
-    private static async Task<(TraceBaseline Baseline, string Revision)> CreateBaselineAsync(string root)
+    [Fact]
+    public async Task Export_publishes_formal_markdown_shared_sections_and_docx_release_parts()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, revision) = await CreateBaselineAsync(temp.Root, "aspice-baseline");
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Html, TraceExportFormat.Docx, TraceExportFormat.Pdf],
+            new DateTimeOffset(2026, 12, 27, 14, 15, 0, TimeSpan.Zero));
+
+        var html = await File.ReadAllTextAsync(Path.Combine(result.DirectoryPath, "trace-review.html"));
+        Assert.Contains("<section class=\"cover\">", html, StringComparison.Ordinal);
+        var cover = SliceSection(html, "<section class=\"cover\">", "<h2>Review metadata</h2>");
+        Assert.Contains("data:image/png;base64,", cover, StringComparison.Ordinal);
+        Assert.Contains("ASPICE engineering traceability review", html, StringComparison.Ordinal);
+        Assert.Contains($"PP-TRACE-{baseline.BaselineId}", html, StringComparison.Ordinal);
+        Assert.Contains("Publication date", html, StringComparison.Ordinal);
+        Assert.Contains("2026-12-27", html, StringComparison.Ordinal);
+        Assert.Contains(
+            $"{baseline.Documents.Count(document => document.IsApproved)}/{baseline.Documents.Count} managed documents approved",
+            html,
+            StringComparison.Ordinal);
+        Assert.Contains("<h2>Review metadata</h2>", html, StringComparison.Ordinal);
+        Assert.Contains("<h2>Declaration sources</h2>", html, StringComparison.Ordinal);
+        Assert.Contains("05-review.md:", html, StringComparison.Ordinal);
+        Assert.Contains(revision, html, StringComparison.Ordinal);
+
+        var source = SliceSection(html, "<h2>Source documents</h2>", "<h2>Declaration sources</h2>");
+        Assert.Contains("<h4>Detailed review</h4>", source, StringComparison.Ordinal);
+        Assert.Contains("<th>Alpha</th>", source, StringComparison.Ordinal);
+        Assert.Contains("<th>Beta</th>", source, StringComparison.Ordinal);
+        Assert.Contains("<ol>", source, StringComparison.Ordinal);
+        Assert.Contains("<li>First step</li>", source, StringComparison.Ordinal);
+        Assert.Contains("<blockquote>", source, StringComparison.Ordinal);
+        Assert.Contains("Quoted reviewer evidence.", source, StringComparison.Ordinal);
+        Assert.Contains("language-csharp", source, StringComparison.Ordinal);
+        Assert.Contains("var approved = true;", source, StringComparison.Ordinal);
+        Assert.Contains("data:image/png;base64,", source, StringComparison.Ordinal);
+        Assert.Contains("Reviewer narrative &lt;keep&gt; &amp; approve.", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("```", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("| Alpha |", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"id\":\"DOC-REVIEW\"", source, StringComparison.Ordinal);
+
+        using (var word = WordprocessingDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.docx"), false))
+        {
+            var main = word.MainDocumentPart!;
+            var text = main.Document.Body!.InnerText;
+            var styles = main.StyleDefinitionsPart!.Styles!.Descendants<W.Style>()
+                .Select(style => style.StyleId?.Value)
+                .ToList();
+            Assert.All(
+                main.Document.Body.Descendants<W.TableRow>(),
+                row => Assert.NotNull(row.TableRowProperties?.GetFirstChild<W.CantSplit>()));
+            Assert.Contains("Title", styles);
+            Assert.Contains("Heading1", styles);
+            Assert.Contains("BodyText", styles);
+            Assert.Contains("TableText", styles);
+            Assert.Contains("Code", styles);
+            Assert.Contains("Quote", styles);
+            Assert.NotNull(main.NumberingDefinitionsPart);
+            Assert.NotEmpty(main.HeaderParts);
+            Assert.NotEmpty(main.FooterParts);
+            Assert.True(main.ImageParts.Count() >= 2);
+            Assert.Contains(main.HeaderParts, part => part.Header.InnerText.Contains("Trace review", StringComparison.Ordinal));
+            var instructions = main.FooterParts.SelectMany(part => part.Footer.Descendants<W.FieldCode>())
+                .Select(field => field.Text)
+                .Concat(main.FooterParts.SelectMany(part => part.Footer.Descendants<W.SimpleField>())
+                    .Select(field => field.Instruction?.Value ?? string.Empty))
+                .Aggregate(string.Concat);
+            Assert.Contains("PAGE", instructions, StringComparison.Ordinal);
+            Assert.Contains("NUMPAGES", instructions, StringComparison.Ordinal);
+            Assert.Contains("Page 1 / 1", main.FooterParts.Single().Footer.InnerText, StringComparison.Ordinal);
+            var spacingText = main.FooterParts.Single().Footer.Descendants<W.Text>()
+                .Where(node => node.Text.StartsWith("Revision ", StringComparison.Ordinal) || node.Text == " / ")
+                .ToList();
+            Assert.Equal(2, spacingText.Count);
+            Assert.All(
+                spacingText,
+                node => Assert.Equal(SpaceProcessingModeValues.Preserve, node.Space?.Value));
+            Assert.Contains("ASPICE engineering traceability review", text, StringComparison.Ordinal);
+            Assert.Contains($"PP-TRACE-{baseline.BaselineId}", text, StringComparison.Ordinal);
+            Assert.Contains("Detailed review", text, StringComparison.Ordinal);
+            Assert.Contains("First step", text, StringComparison.Ordinal);
+            Assert.Contains("Quoted reviewer evidence.", text, StringComparison.Ordinal);
+            Assert.Contains("var approved = true;", text, StringComparison.Ordinal);
+            Assert.Contains("Reviewer narrative <keep> & approve.", text, StringComparison.Ordinal);
+            Assert.Contains("Declaration sources", text, StringComparison.Ordinal);
+            Assert.Contains("05-review.md:", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("```", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"id\":\"DOC-REVIEW\"", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Export_pdf_renders_the_shared_cover_formal_blocks_and_declaration_appendix()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, _) = await CreateBaselineAsync(temp.Root, "aspice-baseline");
+
+        var result = await new TraceReviewExporter(temp.Root).ExportAsync(
+            baseline,
+            [TraceExportFormat.Pdf],
+            new DateTimeOffset(2026, 12, 27, 14, 15, 0, TimeSpan.Zero));
+
+        using var pdf = PdfPigDocument.Open(Path.Combine(result.DirectoryPath, "trace-review.pdf"));
+        var pages = pdf.GetPages().ToList();
+        var text = string.Join("\n", pages.Select(page => page.Text));
+        Assert.True(pdf.NumberOfPages >= 10);
+        Assert.True(pages[0].Width < pages[0].Height);
+        Assert.NotEmpty(pages[0].GetImages());
+        Assert.Contains("ASPICE engineering traceability review", text, StringComparison.Ordinal);
+        Assert.Contains($"PP-TRACE-{baseline.BaselineId}", text, StringComparison.Ordinal);
+        Assert.Contains("Detailed review", text, StringComparison.Ordinal);
+        Assert.Contains("First step", text, StringComparison.Ordinal);
+        Assert.Contains("Quoted reviewer evidence.", text, StringComparison.Ordinal);
+        Assert.Contains("var approved = true;", text, StringComparison.Ordinal);
+        var sourcePage = pages.First(page => page.Text.Contains("Detailed review", StringComparison.Ordinal));
+        Assert.NotEmpty(sourcePage.GetImages());
+        var narrative = sourcePage.Text;
+        Assert.Contains("Reviewer narrative <keep> & approve.", narrative, StringComparison.Ordinal);
+        Assert.Contains("Formal narrative", text, StringComparison.Ordinal);
+        Assert.Contains("Declaration sources", text, StringComparison.Ordinal);
+        Assert.Contains("05-review.md:", text, StringComparison.Ordinal);
+        Assert.Contains(
+            pages,
+            page => page.Width > page.Height && page.Text.Contains("Traceability matrix", StringComparison.Ordinal));
+        Assert.DoesNotContain("```", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("| Alpha |", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"id\":\"DOC-REVIEW\"", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Publication_model_limits_templates_to_presentation_and_preserves_exact_declaration_locations()
+    {
+        using var temp = new TempDirectory();
+        var (baseline, revision) = await CreateBaselineAsync(temp.Root);
+        var exportedAt = new DateTimeOffset(2026, 12, 27, 14, 15, 0, TimeSpan.Zero);
+        var package = TraceReviewContent.Load(temp.Root, baseline, exportedAt);
+        var originalHash = baseline.ContentHash;
+        var template = new OrganizationTemplate
+        {
+            Id = "custom-publication",
+            Name = "Custom publication",
+            Publication = new TemplatePublication
+            {
+                CoverTitle = "Custom cover",
+                LogoPath = "../outside.png",
+                DocumentNumberPrefix = "ORG",
+                Version = "9.4"
+            }
+        };
+
+        var model = TracePublicationModel.Build(package, template);
+
+        Assert.Equal("Custom cover", model.CoverTitle);
+        Assert.Equal($"ORG-{baseline.BaselineId}", model.DocumentNumber);
+        Assert.Equal("9.4", model.Version);
+        Assert.Equal("2026-12-27", model.PublicationDate);
+        Assert.Equal(baseline.SourceRevision, model.SourceRevision);
+        Assert.Equal(package.ApprovalSummary, model.ApprovalSummary);
+        Assert.Equal(originalHash, baseline.ContentHash);
+        Assert.True(TraceBaselineHasher.Verify(baseline));
+        Assert.NotNull(model.Logo);
+        Assert.False(model.Logo!.HasContent);
+        Assert.Contains(model.Metadata, item => item.Label == "Source revision" && item.Value == revision);
+        Assert.Contains(model.Metadata, item => item.Label == "Approval" && item.Value == package.ApprovalSummary);
+
+        var appendix = model.Sections.Single(section => section.Title == "Declaration sources");
+        var rows = appendix.Elements.OfType<TracePublicationTable>().Single().Rows;
+        var document = Assert.Single(baseline.Documents);
+        Assert.Contains(rows, row => row[0] == document.Id &&
+                                     row[1] == "Document" &&
+                                     row[2] == $"05-review.md:{document.Source.Line}" &&
+                                     row[3] == document.Revision);
+    }
+
+    [Fact]
+    public void Markdown_publication_hides_managed_json_and_keeps_unavailable_images_as_references()
+    {
+        using var temp = new TempDirectory();
+        var blocks = TraceMarkdownPublication.Parse(
+            """
+            # Narrative
+
+            ```polypane
+            {"id":"SECRET-ITEM","kind":"SystemRequirement"}
+            ```
+
+            ```polypane-doc
+            {"id":"SECRET-DOC","title":"Hidden declaration"}
+            ```
+
+            ```text
+            visible code
+            ```
+
+            ![External](https://example.com/figure.png)
+
+            ![Escaping](../outside.png)
+            """,
+            "docs/review.md",
+            temp.Root);
+
+        var text = string.Join("\n", blocks.Select(block => block.Text)
+            .Concat(blocks.SelectMany(block => block.Items)));
+        Assert.DoesNotContain("SECRET-ITEM", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET-DOC", text, StringComparison.Ordinal);
+        Assert.Contains("visible code", text, StringComparison.Ordinal);
+        var images = blocks.Where(block => block.Kind == TraceMarkdownBlockKind.Image)
+            .Select(block => block.Image!)
+            .ToList();
+        Assert.Equal(2, images.Count);
+        Assert.All(images, image => Assert.False(image.HasContent));
+        Assert.Equal("https://example.com/figure.png", images[0].Reference);
+        Assert.Equal("../outside.png", images[1].Reference);
+    }
+
+    private static async Task<(TraceBaseline Baseline, string Revision)> CreateBaselineAsync(
+        string root,
+        string? templateId = null)
     {
         foreach (var file in DemoTraceProject.CreateFiles())
         {
             await File.WriteAllTextAsync(Path.Combine(root, file.Key), file.Value);
         }
 
+        Directory.CreateDirectory(Path.Combine(root, "assets"));
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        await File.WriteAllBytesAsync(Path.Combine(root, "assets", "review.png"), png);
+        await File.WriteAllBytesAsync(Path.Combine(root, "assets", "aspice-logo.png"), png);
         await File.WriteAllTextAsync(Path.Combine(root, "05-review.md"), """
             # Review note
 
             Reviewer narrative <keep> & approve.
+
+            ## Detailed review
+
+            | Alpha | Beta |
+            | --- | --- |
+            | First cell | Second cell |
+
+            1. First step
+            2. Second step
+
+            - Evidence item
+            - Follow-up item
+
+            ```csharp
+            var approved = true;
+            ```
+
+            > Quoted reviewer evidence.
+
+            ![Review diagram](assets/review.png)
 
             ```polypane-doc
             {"id":"DOC-REVIEW","title":"Review note","version":"1.0","status":"approved","owner":"qa","approvedBy":"manager","links":["STKH-001"]}
@@ -425,11 +678,20 @@ public sealed class TraceReviewExportTests
         var graph = TraceGraphBuilder.Build(scan);
         var documents = await new SupDocumentScanner().ScanAsync(root);
         var document = Assert.Single(documents.Documents);
+        var context = templateId is null
+            ? null
+            : TraceBaselineExecutionContext.Create(
+                "2.26.0",
+                templateId,
+                Aspice31EvidenceCatalog.CatalogVersion,
+                null,
+                null);
         var freeze = await new TraceBaselineStore(root).FreezeAsync(
             graph,
             scan.Revision,
             new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero),
-            documents.Documents);
+            documents.Documents,
+            context);
         Assert.True(freeze.Frozen);
         Assert.NotEmpty(freeze.Baseline!.SourceDocuments);
         Assert.True(document.IsApproved);

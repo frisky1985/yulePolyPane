@@ -162,6 +162,28 @@ public sealed class ApprovalGateTests
     }
 
     [Fact]
+    public void A_document_approval_covers_one_subject_and_revision()
+    {
+        var approved = Request(ApprovalState.Approved, "abc123", "demo", ApprovalKind.DocumentApproval) with
+        {
+            Subject = "SUP7-DOC"
+        };
+
+        Assert.True(ApprovalGate.Evaluate(
+            ApprovalKind.DocumentApproval, "demo", "abc123", [approved], "SUP7-DOC").Allowed);
+        Assert.False(ApprovalGate.Evaluate(
+            ApprovalKind.DocumentApproval, "demo", "abc123", [approved], "MAN5-RISK").Allowed);
+        Assert.False(ApprovalGate.Evaluate(
+            ApprovalKind.DocumentApproval, "demo", "def456", [approved], "SUP7-DOC").Allowed);
+
+        var legacy = Request(ApprovalState.Approved, "abc123#SUP7-DOC", "demo", ApprovalKind.DocumentApproval);
+        Assert.True(ApprovalGate.Evaluate(
+            ApprovalKind.DocumentApproval, "demo", "abc123", [legacy], "SUP7-DOC").Allowed);
+        Assert.False(ApprovalGate.Evaluate(
+            ApprovalKind.DocumentApproval, "demo", "abc123", [legacy], "MAN5-RISK").Allowed);
+    }
+
+    [Fact]
     public void Pending_rejected_and_missing_requests_block_with_a_reason()
     {
         var pending = Request(ApprovalState.Pending, "abc123", "demo", ApprovalKind.BaselineFreeze);
