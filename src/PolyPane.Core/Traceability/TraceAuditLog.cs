@@ -38,6 +38,9 @@ public static class TraceAuditActions
     public const string TraceImportApply = "trace.import.apply";
     public const string AiDraft = "ai.draft";
     public const string AiReview = "ai.review";
+    public const string AiChat = "ai.chat";
+    public const string AiPropose = "ai.propose";
+    public const string AiApply = "ai.apply";
 }
 
 public sealed record TraceAuditEntry

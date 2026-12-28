@@ -787,6 +787,144 @@ public sealed class TraceExplorerViewModelTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Ai_panel_opens_with_the_selected_document_in_context()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "docs", "srs.md"), AiDocument);
+        var assistant = new FakeAiAssistant();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(assistant));
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowAiPanelCommand.Execute(null);
+        Assert.True(viewModel.IsAiPanelOpen);
+        Assert.Contains("@DOC-SRS", viewModel.AiContextLabels);
+
+        viewModel.AiPrompt = "Where is the timing requirement?";
+        await viewModel.SendAiPromptCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, viewModel.AiMessages.Count);
+        Assert.Contains("docs/srs.md:3", viewModel.AiMessages[1].Text, StringComparison.Ordinal);
+        Assert.Equal("Where is the timing requirement?", assistant.LastChatRequest?.Question);
+        var context = Assert.Single(assistant.LastChatRequest!.Context.Documents);
+        Assert.Equal("DOC-SRS", context.Id);
+        Assert.Contains("No file was written", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        var audit = Assert.Single(await new TraceAuditLog(temp.Root).ReadAsync());
+        Assert.Equal(TraceAuditActions.AiChat, audit.Action);
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_panel_stays_closed_without_configuration()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowAiPanelCommand.Execute(null);
+        viewModel.ShowAiProposeChangeCommand.Execute(null);
+
+        Assert.False(viewModel.HasAi);
+        Assert.False(viewModel.IsAiPanelOpen);
+        Assert.Empty(viewModel.AiContextLabels);
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_proposal_keeps_the_disk_untouched_until_apply()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        var path = Path.Combine(temp.Root, "docs", "srs.md");
+        await File.WriteAllTextAsync(path, AiDocument);
+        var assistant = new FakeAiAssistant();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(assistant));
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowAiProposeChangeCommand.Execute(null);
+        Assert.True(viewModel.IsAiProposeMode);
+        Assert.True(viewModel.IsAiPanelOpen);
+        viewModel.AiPrompt = "Make the timing measurable";
+        await viewModel.SendAiPromptCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.HasAiProposal);
+        Assert.Contains("react within 200 ms", viewModel.AiProposalDiff, StringComparison.Ordinal);
+        Assert.Contains("Proposal only", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(AiDocument, await File.ReadAllTextAsync(path));
+        Assert.Equal("DOC-SRS", assistant.LastProposalRequest?.DocumentId);
+        Assert.Equal(
+            AiProposalText.HashProse(AiDocument),
+            assistant.LastProposalRequest?.ProseHash);
+
+        await viewModel.ApplyAiProposalCommand.ExecuteAsync(null);
+
+        var applied = await File.ReadAllTextAsync(path);
+        Assert.Contains("react within 200 ms", applied, StringComparison.Ordinal);
+        Assert.DoesNotContain("react quickly when needed", applied, StringComparison.Ordinal);
+        Assert.Contains(
+            """{"id":"DOC-SRS","title":"SRS","version":"0.1.0","status":"Draft"}""",
+            applied,
+            StringComparison.Ordinal);
+        Assert.False(viewModel.HasAiProposal);
+        var actions = (await new TraceAuditLog(temp.Root).ReadAsync())
+            .Select(entry => entry.Action)
+            .ToArray();
+        Assert.Contains(TraceAuditActions.AiPropose, actions);
+        Assert.Contains(TraceAuditActions.AiApply, actions);
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_apply_is_rejected_when_the_document_changed_after_the_proposal()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        var path = Path.Combine(temp.Root, "docs", "srs.md");
+        await File.WriteAllTextAsync(path, AiDocument);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(new FakeAiAssistant()));
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowAiProposeChangeCommand.Execute(null);
+        viewModel.AiPrompt = "Make the timing measurable";
+        await viewModel.SendAiPromptCommand.ExecuteAsync(null);
+        Assert.True(viewModel.HasAiProposal);
+
+        var edited = AiDocument.Replace("react quickly", "react slowly", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, edited);
+        await viewModel.ApplyAiProposalCommand.ExecuteAsync(null);
+
+        Assert.Contains("changed on disk", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(edited, await File.ReadAllTextAsync(path));
+        Assert.True(viewModel.HasAiProposal);
+    }
+
+    private const string AiDocument = """
+        # Software requirements specification
+
+        The system shall react quickly when needed.
+
+        ```polypane-doc
+        {"id":"DOC-SRS","title":"SRS","version":"0.1.0","status":"Draft"}
+        ```
+        """;
+
     private sealed class FakeAiAssistant : IAiAssistant
     {
         public AiDraftResult DraftResult { get; } = new()
@@ -815,6 +953,27 @@ public sealed class TraceExplorerViewModelTests
 
         public AiDraftRequest? LastDraftRequest { get; private set; }
         public AiReviewRequest? LastReviewRequest { get; private set; }
+        public AiChatRequest? LastChatRequest { get; private set; }
+        public AiProposalRequest? LastProposalRequest { get; private set; }
+        public AiChatResult ChatResult { get; set; } = new()
+        {
+            Model = "fake-chat-model",
+            Markdown = "The timing lives in `docs/srs.md:3`.",
+            ContentHash = "chat-content-hash"
+        };
+        public AiProposal Proposal { get; set; } = new()
+        {
+            Summary = "Make the timing measurable",
+            DocumentId = "DOC-SRS",
+            Edits =
+            [
+                new AiProposalEdit
+                {
+                    Find = "The system shall react quickly when needed.",
+                    Replace = "The system shall react within 200 ms."
+                }
+            ]
+        };
 
         public Task<AiDraftResult> DraftAsync(
             AiDraftRequest request,
@@ -830,6 +989,27 @@ public sealed class TraceExplorerViewModelTests
         {
             LastReviewRequest = request;
             return Task.FromResult(ReviewResult);
+        }
+
+        public Task<AiChatResult> AskAsync(
+            AiChatRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            LastChatRequest = request;
+            return Task.FromResult(ChatResult);
+        }
+
+        public Task<AiProposalResult> ProposeAsync(
+            AiProposalRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            LastProposalRequest = request;
+            return Task.FromResult(new AiProposalResult
+            {
+                Model = "fake-chat-model",
+                Proposal = Proposal,
+                ContentHash = "proposal-content-hash"
+            });
         }
     }
 }

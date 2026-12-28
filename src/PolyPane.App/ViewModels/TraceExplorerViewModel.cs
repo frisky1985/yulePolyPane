@@ -20,6 +20,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
     private IAiAssistant? _aiAssistant;
+    private readonly AiConversation _aiConversation = new();
+    private CancellationTokenSource? _aiCancellation;
+    private AiProposal? _pendingAiProposal;
+    private string _pendingAiProposalPath = string.Empty;
+    private string _pendingAiProposalHash = string.Empty;
+    private string _pendingAiProseHash = string.Empty;
+    private string _pendingAiDocumentId = string.Empty;
+    private string _aiContextRoot = string.Empty;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
     private IReadOnlyList<TraceTableRow> _tableSource = [];
@@ -1380,6 +1388,394 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private void ShowAiPanel()
+    {
+        if (!HasAi)
+        {
+            return;
+        }
+
+        IsAiPanelOpen = true;
+        AddCurrentAiContext();
+        AiStatusText = "The model sees only the context labels above. Nothing is written without Apply.";
+    }
+
+    [RelayCommand]
+    private void CloseAiPanel() => IsAiPanelOpen = false;
+
+    [RelayCommand]
+    private void ShowAiAskMode() => IsAiProposeMode = false;
+
+    [RelayCommand]
+    private void ShowAiProposeMode() => IsAiProposeMode = true;
+
+    [RelayCommand]
+    private void ShowAiProposeChange()
+    {
+        if (!HasAi)
+        {
+            return;
+        }
+
+        IsAiProposeMode = true;
+        IsAiPanelOpen = true;
+        AddCurrentAiContext();
+        AiStatusText = "Describe the change. A proposal is written only after you Apply it.";
+    }
+
+    [RelayCommand]
+    private void AddAiContext() => AddCurrentAiContext();
+
+    [RelayCommand]
+    private void RemoveAiContext(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            return;
+        }
+
+        var existing = AiContextLabels.FirstOrDefault(candidate =>
+            string.Equals(candidate, label, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            AiContextLabels.Remove(existing);
+        }
+    }
+
+    [RelayCommand]
+    private void CancelAiRequest() => _aiCancellation?.Cancel();
+
+    [RelayCommand]
+    private void DiscardAiProposal()
+    {
+        ClearAiProposal();
+        AiStatusText = "Proposal discarded. Nothing was written.";
+    }
+
+    [RelayCommand]
+    private async Task SendAiPromptAsync()
+    {
+        if (!HasAi || IsAiBusy || _aiAssistant is not { } assistant)
+        {
+            return;
+        }
+
+        var prompt = AiPrompt.Trim();
+        if (prompt.Length == 0)
+        {
+            AiStatusText = "Type a question or an instruction first.";
+            return;
+        }
+
+        if (IsAiProposeMode)
+        {
+            await ProposeAiChangeAsync(assistant, prompt);
+            return;
+        }
+
+        await AskAiAsync(assistant, prompt);
+    }
+
+    [RelayCommand]
+    private async Task ApplyAiProposalAsync()
+    {
+        if (_pendingAiProposal is not { } proposal || IsAiBusy)
+        {
+            return;
+        }
+
+        var path = _pendingAiProposalPath;
+        var documentId = _pendingAiDocumentId;
+        var proposalHash = _pendingAiProposalHash;
+        if (!IsWritableMarkdown(_scannedRoot, path))
+        {
+            AiStatusText = "This document can no longer be written. The proposal was not applied.";
+            return;
+        }
+
+        IsAiBusy = true;
+        try
+        {
+            var current = await ReadTextAsync(path);
+            var updated = AiProposalText.Apply(current.Text, proposal, _pendingAiProseHash);
+            var before = MarkdownTraceScanner.HashText(current.Text);
+            var after = MarkdownTraceScanner.HashText(updated);
+            await WriteMarkdownAsync(path, updated, current.HasBom);
+            ClearAiProposal();
+            AiStatusText =
+                $"Applied {proposal.Edits.Count} edit(s) to {Path.GetFileName(path)}. " +
+                "Declarations were not touched; the project was rescanned.";
+            await ScanAsync(_scannedRoot);
+            await TryAuditAsync(
+                TraceAuditActions.AiApply,
+                documentId,
+                $"sha256:{before} -> sha256:{after} · {proposal.Edits.Count} edit(s) · proposal sha256:{proposalHash}");
+            await RefreshAuditAsync();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            AiStatusText = $"Apply failed: {exception.Message}";
+        }
+        finally
+        {
+            IsAiBusy = false;
+        }
+    }
+
+    private async Task AskAiAsync(IAiAssistant assistant, string prompt)
+    {
+        IsAiBusy = true;
+        AiStatusText = string.Empty;
+        var cancellation = new CancellationTokenSource();
+        _aiCancellation = cancellation;
+        try
+        {
+            var context = await BuildAiContextAsync(cancellation.Token);
+            var history = _aiConversation.Build(prompt);
+            AiMessages.Add(new AiChatMessageViewModel("You", prompt, isAssistant: false));
+            AiPrompt = string.Empty;
+            var result = await assistant.AskAsync(new AiChatRequest
+            {
+                Context = context,
+                Question = prompt,
+                History = history.Take(history.Count - 1).ToArray()
+            }, cancellation.Token);
+            if (!ReferenceEquals(_aiAssistant, assistant))
+            {
+                return;
+            }
+
+            _aiConversation.AddUser(prompt);
+            _aiConversation.AddAssistant(result.Markdown);
+            AiMessages.Add(new AiChatMessageViewModel(
+                $"AI · {result.Model} · advisory",
+                result.Markdown,
+                isAssistant: true));
+            AiModelLabel = result.Model;
+            AiStatusText = "Advisory answer only. No file was written.";
+            await TryAuditAsync(
+                TraceAuditActions.AiChat,
+                "ai",
+                $"{result.Model} · ctx sha256:{context.ComputeHash()} · messages:{history.Count}");
+            await RefreshAuditAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            AiStatusText = "AI request cancelled. No file was written.";
+        }
+        catch (Exception exception) when (exception is AiApiException or HttpRequestException
+                                             or InvalidOperationException or IOException
+                                             or UnauthorizedAccessException or TaskCanceledException)
+        {
+            AiStatusText = $"AI request failed: {exception.Message} No file was written.";
+        }
+        finally
+        {
+            if (ReferenceEquals(_aiCancellation, cancellation))
+            {
+                _aiCancellation = null;
+            }
+
+            cancellation.Dispose();
+            IsAiBusy = false;
+        }
+    }
+
+    private async Task ProposeAiChangeAsync(IAiAssistant assistant, string prompt)
+    {
+        if (SelectedDocument is not { } selected)
+        {
+            AiStatusText = "Select a managed document before asking for a change.";
+            return;
+        }
+
+        var path = selected.Document.Source.FilePath;
+        if (!IsWritableMarkdown(_scannedRoot, path))
+        {
+            AiStatusText = "This document is outside the scanned project or is not Markdown.";
+            return;
+        }
+
+        IsAiBusy = true;
+        ClearAiProposal();
+        AiStatusText = string.Empty;
+        var cancellation = new CancellationTokenSource();
+        _aiCancellation = cancellation;
+        try
+        {
+            var source = await ReadTextAsync(path);
+            var proseHash = AiProposalText.HashProse(source.Text);
+            var relativePath = RelativeSourcePath(path);
+            var context = await BuildAiContextAsync(cancellation.Token);
+            var result = await assistant.ProposeAsync(new AiProposalRequest
+            {
+                Context = context,
+                Instruction = prompt,
+                DocumentId = selected.Document.Id,
+                RelativePath = relativePath,
+                Markdown = source.Text,
+                ProseHash = proseHash
+            }, cancellation.Token);
+            if (!ReferenceEquals(_aiAssistant, assistant))
+            {
+                return;
+            }
+
+            _pendingAiProposal = result.Proposal;
+            _pendingAiProposalPath = path;
+            _pendingAiProposalHash = result.ContentHash;
+            _pendingAiProseHash = proseHash;
+            _pendingAiDocumentId = selected.Document.Id;
+            AiProposalSummary = result.Proposal.Summary;
+            AiProposalTarget =
+                $"{relativePath} · {selected.Document.Id} · {result.Proposal.Edits.Count} edit(s)";
+            AiProposalDiff = FormatAiProposal(result.Proposal);
+            HasAiProposal = true;
+            AiModelLabel = result.Model;
+            AiPrompt = string.Empty;
+            AiStatusText = "Proposal only. Review the diff, then Apply to write it.";
+            await TryAuditAsync(
+                TraceAuditActions.AiPropose,
+                selected.Document.Id,
+                $"{result.Model} · base sha256:{proseHash} · proposal sha256:{result.ContentHash} · " +
+                $"{result.Proposal.Edits.Count} edit(s)");
+            await RefreshAuditAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            AiStatusText = "AI request cancelled. No file was written.";
+        }
+        catch (Exception exception) when (exception is AiApiException or HttpRequestException
+                                             or InvalidOperationException or IOException
+                                             or UnauthorizedAccessException or TaskCanceledException)
+        {
+            AiStatusText = $"Proposal rejected: {exception.Message} Nothing was written.";
+        }
+        finally
+        {
+            if (ReferenceEquals(_aiCancellation, cancellation))
+            {
+                _aiCancellation = null;
+            }
+
+            cancellation.Dispose();
+            IsAiBusy = false;
+        }
+    }
+
+    private static string FormatAiProposal(AiProposal proposal) =>
+        string.Join("\n\n", proposal.Edits.Select((edit, index) =>
+            $"edit #{index + 1}\n- {edit.Find}\n+ {edit.Replace}"));
+
+    private void AddCurrentAiContext()
+    {
+        if (SelectedDocument is { } document)
+        {
+            AddAiContextLabel($"@{document.Document.Id}");
+        }
+
+        if (SelectedNode is { } node)
+        {
+            AddAiContextLabel($"@{node.Node.Id}");
+        }
+    }
+
+    private void AddAiContextLabel(string label)
+    {
+        if (!AiContextLabels.Any(candidate => string.Equals(candidate, label, StringComparison.OrdinalIgnoreCase)))
+        {
+            AiContextLabels.Add(label);
+        }
+    }
+
+    private async Task<AiContextSnapshot> BuildAiContextAsync(CancellationToken cancellationToken)
+    {
+        var labels = AiContextLabels.ToArray();
+        var documents = new List<AiContextDocument>();
+        var items = new List<AiContextItem>();
+        var diagnostics = new List<string>();
+        foreach (var label in labels)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var id = label.TrimStart('@');
+            var document = Documents.FirstOrDefault(candidate =>
+                TraceIdentity.IsSameId(candidate.Document.Id, id));
+            if (document is not null)
+            {
+                var path = document.Document.Source.FilePath;
+                var source = await ReadTextAsync(path);
+                documents.Add(new AiContextDocument
+                {
+                    Id = document.Document.Id,
+                    RelativePath = RelativeSourcePath(path),
+                    Markdown = source.Text,
+                    Status = document.Document.Status.ToString(),
+                    Version = document.Document.Version
+                });
+                continue;
+            }
+
+            var node = _nodesById.Values.FirstOrDefault(candidate =>
+                TraceIdentity.IsSameId(candidate.Node.Id, id));
+            if (node is null)
+            {
+                continue;
+            }
+
+            items.Add(new AiContextItem
+            {
+                Id = node.Node.Id,
+                Kind = node.Node.Kind.ToString(),
+                Title = node.Node.Title,
+                Process = node.Node.ProcessSummary,
+                Source = $"{RelativeSourcePath(node.Node.Source.FilePath)}:{node.Node.Source.Line}",
+                Relations = RelationsFor(id)
+            });
+            foreach (var diagnostic in _graph.Diagnostics
+                         .Where(entry => entry.NodeId is not null && TraceIdentity.IsSameId(entry.NodeId, id))
+                         .Take(5))
+            {
+                diagnostics.Add($"{diagnostic.Severity} · {diagnostic.Message}");
+            }
+        }
+
+        return new AiContextSnapshot
+        {
+            Labels = labels,
+            Documents = documents,
+            Items = items,
+            Diagnostics = diagnostics
+        };
+    }
+
+    private IReadOnlyList<string> RelationsFor(string id)
+    {
+        return _graph.Relations
+            .Where(relation => TraceIdentity.IsSameId(relation.From, id) || TraceIdentity.IsSameId(relation.To, id))
+            .Select(relation => relation.Describe())
+            .Distinct(StringComparer.Ordinal)
+            .Take(20)
+            .ToArray();
+    }
+
+    private string RelativeSourcePath(string path) =>
+        _scannedRoot.Length == 0 ? path : Path.GetRelativePath(_scannedRoot, path).Replace('\\', '/');
+
+    private void ClearAiProposal()
+    {
+        _pendingAiProposal = null;
+        _pendingAiProposalPath = string.Empty;
+        _pendingAiProposalHash = string.Empty;
+        _pendingAiProseHash = string.Empty;
+        _pendingAiDocumentId = string.Empty;
+        AiProposalSummary = string.Empty;
+        AiProposalTarget = string.Empty;
+        AiProposalDiff = string.Empty;
+        HasAiProposal = false;
+    }
+
     private IReadOnlyList<string> DraftRelations()
     {
         var id = TemplateId.Trim();
@@ -1420,11 +1816,25 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasAi = false;
         AiStatusText = string.Empty;
         ClearAiReview();
+        if (!string.Equals(_aiContextRoot, root, StringComparison.Ordinal))
+        {
+            _aiContextRoot = root;
+            _aiConversation.Clear();
+            AiMessages.Clear();
+            AiContextLabels.Clear();
+            ClearAiProposal();
+            IsAiPanelOpen = false;
+        }
+
         try
         {
             _aiAssistant = await _aiAssistantFactory(root, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             HasAi = _aiAssistant is not null;
+            if (!HasAi)
+            {
+                IsAiPanelOpen = false;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or System.Text.Json.JsonException)
@@ -1946,6 +2356,33 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hasAiReview;
+
+    [ObservableProperty]
+    private bool _isAiPanelOpen;
+
+    [ObservableProperty]
+    private bool _isAiProposeMode;
+
+    [ObservableProperty]
+    private string _aiPrompt = string.Empty;
+
+    [ObservableProperty]
+    private string _aiModelLabel = "AI";
+
+    [ObservableProperty]
+    private bool _hasAiProposal;
+
+    [ObservableProperty]
+    private string _aiProposalSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _aiProposalTarget = string.Empty;
+
+    [ObservableProperty]
+    private string _aiProposalDiff = string.Empty;
+
+    public ObservableCollection<AiChatMessageViewModel> AiMessages { get; } = [];
+    public ObservableCollection<string> AiContextLabels { get; } = [];
 
     public ObservableCollection<TraceImportItemViewModel> ImportItems { get; } = [];
     public ObservableCollection<TraceImportChecklistEntryViewModel> ImportChecklist { get; } = [];
@@ -7516,6 +7953,20 @@ public sealed class SupDocumentViewModel
     public bool IsApproved { get; }
     public bool IsUnapproved { get; }
     public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class AiChatMessageViewModel
+{
+    public AiChatMessageViewModel(string role, string text, bool isAssistant)
+    {
+        Role = role;
+        Text = text;
+        IsAssistant = isAssistant;
+    }
+
+    public string Role { get; }
+    public string Text { get; }
+    public bool IsAssistant { get; }
 }
 
 public sealed record EvidenceTemplateOption(

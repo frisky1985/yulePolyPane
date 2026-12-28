@@ -193,6 +193,10 @@
                   Command="{Binding SyncFeishuCommand}"
                   IsEnabled="{Binding !IsFeishuSyncing}"
                   ToolTip.Tip="Read-only sync of the Feishu tables bound in .polypane/trace/feishu.json" />
+          <Button Content="AI"
+                  IsVisible="{Binding HasAi}"
+                  Command="{Binding ShowAiPanelCommand}"
+                  ToolTip.Tip="Open the AI assistant: ask about the current context, or propose a document change" />
           <Button Content="+ Item"
                   Command="{Binding ShowItemTemplateCommand}"
                   ToolTip.Tip="Create a requirement, design item, code unit or test from a Markdown template" />
@@ -2262,6 +2266,16 @@
                                   IsEnabled="{Binding !IsAiBusy}"
                                   Command="{Binding AiReviewCommand}"
                                   ToolTip.Tip="Show advisory AI findings with source lines. Never edits or approves this document." />
+                          <Button x:Name="AiAskButton"
+                                  Content="Ask AI"
+                                  IsVisible="{Binding HasAi}"
+                                  Command="{Binding ShowAiPanelCommand}"
+                                  ToolTip.Tip="Open the AI assistant with this document in context" />
+                          <Button x:Name="AiProposeButton"
+                                  Content="Propose change"
+                                  IsVisible="{Binding HasAi}"
+                                  Command="{Binding ShowAiProposeChangeCommand}"
+                                  ToolTip.Tip="Describe a change and review the diff before anything is written" />
                           <Button Content="Version diff"
                                   Command="{Binding LoadDocumentDiffCommand}"
                                   ToolTip.Tip="Compare this Markdown with the frozen baseline copy" />
@@ -2684,6 +2698,204 @@
                      Foreground="{DynamicResource MutedTextBrush}" />
         </StackPanel>
       </Border>
+    </Border>
+    <Border x:Name="AiDrawer"
+            Grid.Row="1"
+            IsVisible="{Binding IsAiPanelOpen}"
+            HorizontalAlignment="Right"
+            Width="458"
+            Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1,0,0,0"
+            BoxShadow="0 0 24 0 #33000000">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+        <Border Grid.Row="0"
+                Padding="12,8"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource BorderBrush}">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="AI assistant" FontWeight="SemiBold" FontSize="13" />
+                <Border Background="{DynamicResource AccentMutedBrush}"
+                        CornerRadius="3"
+                        Padding="5,0"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding AiModelLabel}"
+                             FontSize="10"
+                             Foreground="{DynamicResource AccentBrush}" />
+                </Border>
+              </StackPanel>
+              <TextBlock Text="The model sees only the context below."
+                         FontSize="10"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Content="×"
+                    Padding="7,0"
+                    VerticalAlignment="Top"
+                    Command="{Binding CloseAiPanelCommand}"
+                    ToolTip.Tip="Close the AI panel; the conversation stays in memory" />
+          </Grid>
+        </Border>
+
+        <Border Grid.Row="1"
+                Padding="12,8"
+                Background="{DynamicResource SurfaceAltBrush}"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource BorderBrush}">
+          <StackPanel Spacing="5">
+            <TextBlock Classes="eyebrow" Text="CONTEXT" />
+            <ItemsControl ItemsSource="{Binding AiContextLabels}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Border Background="{DynamicResource SurfaceBrush}"
+                          BorderBrush="{DynamicResource AccentBrush}"
+                          BorderThickness="1"
+                          CornerRadius="10"
+                          Padding="7,1"
+                          Margin="0,0,4,4">
+                    <StackPanel Orientation="Horizontal" Spacing="3">
+                      <TextBlock Text="{Binding}"
+                                 FontSize="10"
+                                 FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                 VerticalAlignment="Center" />
+                      <Button Content="×"
+                              FontSize="10"
+                              Padding="2,0"
+                              MinHeight="0"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              Command="{Binding $parent[ItemsControl].((vm:TraceExplorerViewModel)DataContext).RemoveAiContextCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="Remove this document or item from the context" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="+ Context"
+                    HorizontalAlignment="Left"
+                    Padding="8,1"
+                    FontSize="10"
+                    Command="{Binding AddAiContextCommand}"
+                    ToolTip.Tip="Add the selected document and item to the context" />
+          </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="12,8,12,0">
+          <Button Content="Ask"
+                  Classes="mode"
+                  Classes.on="{Binding !IsAiProposeMode}"
+                  Command="{Binding ShowAiAskModeCommand}" />
+          <Button Content="Propose changes"
+                  Classes="mode"
+                  Classes.on="{Binding IsAiProposeMode}"
+                  Command="{Binding ShowAiProposeModeCommand}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="12,8">
+          <StackPanel Spacing="6">
+            <ItemsControl ItemsSource="{Binding AiMessages}" IsVisible="{Binding !IsAiProposeMode}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AiChatMessageViewModel">
+                  <StackPanel Spacing="2" Margin="0,0,0,8">
+                    <TextBlock Classes="eyebrow" Text="{Binding Role}" />
+                    <Border Background="{DynamicResource SurfaceAltBrush}"
+                            CornerRadius="4"
+                            Padding="8,6">
+                      <SelectableTextBlock Text="{Binding Text}"
+                                           TextWrapping="Wrap"
+                                           FontSize="11" />
+                    </Border>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border IsVisible="{Binding HasAiProposal}"
+                    Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="10">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding AiProposalTarget}"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding AiProposalSummary}"
+                           FontWeight="SemiBold"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                  <SelectableTextBlock Text="{Binding AiProposalDiff}"
+                                       FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                       FontSize="10"
+                                       TextWrapping="Wrap" />
+                </ScrollViewer>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="Discard"
+                          Command="{Binding DiscardAiProposalCommand}"
+                          ToolTip.Tip="Drop the proposal; nothing is written" />
+                  <Button Classes="primary"
+                          Content="Apply"
+                          Command="{Binding ApplyAiProposalCommand}"
+                          ToolTip.Tip="Write this proposal, keep declarations unchanged, then rescan" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding AiStatusText}"
+                       FontSize="10"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="4"
+                Padding="10,8"
+                BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource BorderBrush}">
+          <StackPanel Spacing="6">
+            <TextBox Text="{Binding AiPrompt}"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     MinHeight="56"
+                     MaxHeight="120"
+                     Watermark="Ask about this document, or describe the change you want." />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="Nothing is written until you apply a proposal."
+                         FontSize="10"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         TextWrapping="Wrap" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button Content="Cancel"
+                        IsEnabled="{Binding IsAiBusy}"
+                        Command="{Binding CancelAiRequestCommand}" />
+                <Button Classes="primary"
+                        Content="Send"
+                        IsEnabled="{Binding !IsAiBusy}"
+                        Command="{Binding SendAiPromptCommand}" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Grid.Row="5"
+                   Text="The conversation stays in memory; the audit log records only the model name and hashes."
+                   FontSize="10"
+                   Margin="12,6,12,10"
+                   Foreground="{DynamicResource MutedTextBrush}"
+                   TextWrapping="Wrap" />
+      </Grid>
     </Border>
   </Grid>
 </UserControl>
