@@ -137,8 +137,19 @@ public sealed partial class TraceExplorerView : UserControl
             case nameof(TraceExplorerViewModel.SelectedCommandPaletteItem):
                 ScrollCommandPaletteSelection();
                 break;
+            case nameof(TraceExplorerViewModel.IsAuthoring):
+                ScrollAuthoringIntoView();
+                break;
         }
     }
+
+    /// <summary>
+    /// The authoring form is the first card in the right column; scrolling it into view is what
+    /// makes the toolbar + Item / + Doc buttons visibly respond.
+    /// </summary>
+    private void ScrollAuthoringIntoView() => Dispatcher.UIThread.Post(
+        () => this.FindControl<Border>("AuthoringPanel")?.BringIntoView(),
+        DispatcherPriority.Loaded);
 
     private void RenderMarkdown()
     {

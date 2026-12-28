@@ -1146,6 +1146,76 @@
 
         <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
           <StackPanel Spacing="12">
+                <Border x:Name="AuthoringPanel"
+                        IsVisible="{Binding IsAuthoring}"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel>
+                        <TextBlock Classes="eyebrow" Text="AUTHORING" />
+                        <TextBlock Text="{Binding AuthoringTitle}" FontWeight="SemiBold" FontSize="13" />
+                      </StackPanel>
+                      <Button Grid.Column="1"
+                              Content="×"
+                              Padding="6,0"
+                              Command="{Binding CancelAuthoringCommand}"
+                              ToolTip.Tip="Close the template" />
+                    </Grid>
+                    <TextBlock Text="Creates editable Markdown and a fenced declaration, then rescans the project."
+                               FontSize="10"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Classes="eyebrow" Text="ID" />
+                    <TextBox Text="{Binding TemplateId}" Watermark="SYSR-042 or DOC-SRS" />
+                    <TextBlock Classes="eyebrow" Text="TITLE" />
+                    <TextBox Text="{Binding TemplateTitle}" Watermark="A clear, reviewable title" />
+                    <StackPanel IsVisible="{Binding IsItemTemplate}" Spacing="6">
+                      <TextBlock Classes="eyebrow" Text="KIND" />
+                      <ComboBox ItemsSource="{Binding TemplateKinds}" SelectedItem="{Binding SelectedTemplateKind}" HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TraceTableKindOption">
+                            <TextBlock Text="{Binding Label}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <TextBlock Classes="eyebrow" Text="PROCESS" />
+                      <ComboBox ItemsSource="{Binding TemplateProcesses}" SelectedItem="{Binding SelectedTemplateProcess}" HorizontalAlignment="Stretch" />
+                      <TextBlock Classes="eyebrow" Text="VERIFICATION" />
+                      <ComboBox ItemsSource="{Binding TemplateVerificationOptions}" SelectedItem="{Binding SelectedTemplateVerification}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsDocumentTemplate}" Spacing="6">
+                      <TextBlock Classes="eyebrow" Text="VERSION" />
+                      <TextBox Text="{Binding TemplateVersion}" Watermark="0.1.0" />
+                    </StackPanel>
+                    <TextBlock Classes="eyebrow" Text="OWNER (OPTIONAL)" />
+                    <TextBox Text="{Binding TemplateOwner}" Watermark="owner or role" />
+                    <TextBlock Classes="eyebrow" Text="MARKDOWN FILE" />
+                    <TextBox Text="{Binding TemplatePath}"
+                             Watermark="Filled automatically; existing files are appended, never replaced"
+                             FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                             FontSize="10" />
+                    <TextBlock Classes="eyebrow" Text="BODY (MARKDOWN)" />
+                    <TextBox Text="{Binding TemplateBody}"
+                             Watermark="Leave empty to use the template guidance"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="90"
+                             MaxHeight="180" />
+                    <TextBlock Text="{Binding TemplateStatusText}"
+                               FontSize="11"
+                               Foreground="{DynamicResource ErrorBrush}"
+                               TextWrapping="Wrap" />
+                    <Button Classes="primary"
+                            Content="Create Markdown"
+                            HorizontalAlignment="Left"
+                            Command="{Binding CreateFromTemplateCommand}" />
+                  </StackPanel>
+                </Border>
+
                 <Border Background="{DynamicResource SurfaceBrush}"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
@@ -1584,75 +1654,6 @@
                   </StackPanel>
                 </Expander.Header>
                 <StackPanel Spacing="12">
-                <Border IsVisible="{Binding IsAuthoring}"
-                        Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource AccentBrush}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="12">
-                  <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel>
-                        <TextBlock Classes="eyebrow" Text="AUTHORING" />
-                        <TextBlock Text="{Binding AuthoringTitle}" FontWeight="SemiBold" FontSize="13" />
-                      </StackPanel>
-                      <Button Grid.Column="1"
-                              Content="×"
-                              Padding="6,0"
-                              Command="{Binding CancelAuthoringCommand}"
-                              ToolTip.Tip="Close the template" />
-                    </Grid>
-                    <TextBlock Text="Creates editable Markdown and a fenced declaration, then rescans the project."
-                               FontSize="10"
-                               Foreground="{DynamicResource MutedTextBrush}"
-                               TextWrapping="Wrap" />
-                    <TextBlock Classes="eyebrow" Text="ID" />
-                    <TextBox Text="{Binding TemplateId}" Watermark="SYSR-042 or DOC-SRS" />
-                    <TextBlock Classes="eyebrow" Text="TITLE" />
-                    <TextBox Text="{Binding TemplateTitle}" Watermark="A clear, reviewable title" />
-                    <StackPanel IsVisible="{Binding IsItemTemplate}" Spacing="6">
-                      <TextBlock Classes="eyebrow" Text="KIND" />
-                      <ComboBox ItemsSource="{Binding TemplateKinds}" SelectedItem="{Binding SelectedTemplateKind}" HorizontalAlignment="Stretch">
-                        <ComboBox.ItemTemplate>
-                          <DataTemplate x:DataType="vm:TraceTableKindOption">
-                            <TextBlock Text="{Binding Label}" />
-                          </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                      </ComboBox>
-                      <TextBlock Classes="eyebrow" Text="PROCESS" />
-                      <ComboBox ItemsSource="{Binding TemplateProcesses}" SelectedItem="{Binding SelectedTemplateProcess}" HorizontalAlignment="Stretch" />
-                      <TextBlock Classes="eyebrow" Text="VERIFICATION" />
-                      <ComboBox ItemsSource="{Binding TemplateVerificationOptions}" SelectedItem="{Binding SelectedTemplateVerification}" HorizontalAlignment="Stretch" />
-                    </StackPanel>
-                    <StackPanel IsVisible="{Binding IsDocumentTemplate}" Spacing="6">
-                      <TextBlock Classes="eyebrow" Text="VERSION" />
-                      <TextBox Text="{Binding TemplateVersion}" Watermark="0.1.0" />
-                    </StackPanel>
-                    <TextBlock Classes="eyebrow" Text="OWNER (OPTIONAL)" />
-                    <TextBox Text="{Binding TemplateOwner}" Watermark="owner or role" />
-                    <TextBlock Classes="eyebrow" Text="MARKDOWN FILE" />
-                    <TextBox Text="{Binding TemplatePath}"
-                             Watermark="Filled automatically; existing files are appended, never replaced"
-                             FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
-                             FontSize="10" />
-                    <TextBlock Classes="eyebrow" Text="BODY (MARKDOWN)" />
-                    <TextBox Text="{Binding TemplateBody}"
-                             Watermark="Leave empty to use the template guidance"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             MinHeight="90"
-                             MaxHeight="180" />
-                    <TextBlock Text="{Binding TemplateStatusText}"
-                               FontSize="11"
-                               Foreground="{DynamicResource ErrorBrush}"
-                               TextWrapping="Wrap" />
-                    <Button Classes="primary"
-                            Content="Create Markdown"
-                            HorizontalAlignment="Left"
-                            Command="{Binding CreateFromTemplateCommand}" />
-                  </StackPanel>
-                </Border>
-
                 <Border Background="{DynamicResource SurfaceBrush}"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"

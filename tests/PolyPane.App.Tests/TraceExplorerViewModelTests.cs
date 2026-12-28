@@ -447,6 +447,61 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Item_and_doc_buttons_show_the_authoring_card_at_the_top_of_the_right_column()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var card = view.FindControl<Border>("AuthoringPanel");
+            Assert.NotNull(card);
+            Assert.False(card.IsVisible);
+
+            var column = Assert.IsType<ScrollViewer>(
+                Assert.IsType<StackPanel>(card.Parent).Parent);
+            Assert.Equal(2, Grid.GetColumn(column));
+            Assert.Same(card, Assert.IsType<StackPanel>(card.Parent).Children[0]);
+            Assert.DoesNotContain(
+                card,
+                view.GetVisualDescendants().OfType<Expander>()
+                    .SelectMany(expander => expander.GetVisualDescendants()));
+
+            viewModel.ShowItemTemplateCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(viewModel.IsItemTemplate);
+            Assert.True(card.IsVisible);
+            Assert.True(viewModel.IsDeliverExpanded);
+
+            viewModel.ShowDocumentTemplateCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(viewModel.IsDocumentTemplate);
+            Assert.True(card.IsVisible);
+
+            viewModel.CancelAuthoringCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(card.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Explorer_view_constructs_and_shows_headlessly()
     {
         using var temp = new TempDirectory();
