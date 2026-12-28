@@ -44,6 +44,7 @@
 - [x] M2 扩展: ASPICE 3.1 验证执行证据与正式发布（P2）——新增 `TraceVerificationRun` 与 `.polypane/trace/verification-runs.json`；导入先预览 Added/Updated/Unchanged/Conflict，确认后只写新增行，冲突不覆盖；附件路径、大小与 SHA-256 异常显式报告；Coverage 同时展示声明结果与最新观察结果；基线冻结保存所引用执行批次与哈希，并参与完整性校验；四格式与 manifest 增加 Observed verification。Core/App 统一 Markdig 1.8.0，HTML/DOCX/PDF 共享发布章节和元数据；正式正文支持标题、段落、表格、列表、代码、引用与本地图片，隐藏受控 JSON 并保留声明 `file:line` 附录；组织模板提供封面/logo/编号/版本，DOCX 具备统一样式、页眉页脚和页码，PDF 具备纵横向章节页与连续页码（v2.26.0，见 `docs/staging/specs/2026-12-27-aspice31-verification-evidence.md`）。
 - [x] M2 扩展: ASPICE 3.1 审计趋势（P3 部分）——`TraceAuditTrends` 仅提供事实计数、审批/文档迁移/验证导入数量与连接器陈旧天数，不含合规分数；组织目录固定版本、ReqIF 导入与 OIDC 待采用需求明确后再实施。
 - [x] M2 扩展: 工具栏创作入口修复——`+ Item` / `+ Doc` 的 AUTHORING 卡片从右栏底部 DELIVER 折叠区移到右栏顶部（SELECTED ITEM 之前），打开时 `BringIntoView` 自动滚到可见位置；字段与命令不变，新增卡片位置与可见性回归测试（v2.26.1）。
+- [x] M2 扩展: AI 助手接入（AI draft / AI review）——`.polypane/trace/ai.json` 声明 OpenAI 兼容端点（可选 `provider` 仅作可读性元数据、`baseUrl`、`model`），密钥走 `POLYPANE_AI_KEY` 或 `0600` 的 `ai-key`；AUTHORING 卡片 `AI draft` 只回填 BODY，写盘仍由人工点击 `Create Markdown` 经 `TraceTemplateWriter` 完成并保持 Draft；文档面板 `AI review` 只输出带 `file:line` 的建议，不修改文件、生命周期或基线；项目内容按不可信数据处理，拒绝生成声明块、合规分数与虚假证据；审计 `ai.draft`/`ai.review` 只记模型名与内容哈希；未配置时两个入口隐藏，离线行为不变（v2.27.0）。
 - [x] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。（M4.1 快照服务、M4.2 角色与四眼审批、M4.3 组织模板与跨项目审计已完成，v2.8.0 收口）
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。
