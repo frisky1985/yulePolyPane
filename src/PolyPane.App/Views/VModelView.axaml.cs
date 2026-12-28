@@ -81,6 +81,63 @@ public partial class VModelView : UserControl
         }
     }
 
+    private void OnGalaxyViewportSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        ViewModel?.SetGalaxyViewport(e.NewSize.Width, e.NewSize.Height);
+
+    private void OnGalaxyNodePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: TraceKnowledgeNodeViewModel node })
+        {
+            node.SelectCommand.Execute(null);
+        }
+    }
+
+    private void OnGalaxyWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (ViewModel is not { } viewModel || e.Delta.Y == 0)
+        {
+            return;
+        }
+
+        viewModel.ZoomGalaxy(e.Delta.Y > 0 ? 1.12 : 1 / 1.12);
+        e.Handled = true;
+    }
+
+    private void OnGalaxyPanStart(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control control || !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _galaxyPanOrigin = e.GetPosition(control);
+        _galaxyPanning = true;
+        e.Pointer.Capture(control);
+    }
+
+    private void OnGalaxyPanMove(object? sender, PointerEventArgs e)
+    {
+        if (!_galaxyPanning || sender is not Control control)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(control);
+        ViewModel?.PanGalaxy(position.X - _galaxyPanOrigin.X, position.Y - _galaxyPanOrigin.Y);
+        _galaxyPanOrigin = position;
+    }
+
+    private void OnGalaxyPanEnd(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_galaxyPanning)
+        {
+            return;
+        }
+
+        _galaxyPanning = false;
+        e.Pointer.Capture(null);
+    }
+
     private void OnLinkNodePointerEntered(object? sender, PointerEventArgs e)
     {
         if (sender is Control { DataContext: VModelLinkNodeViewModel node })
@@ -162,4 +219,6 @@ public partial class VModelView : UserControl
 
     private bool _panning;
     private Point _panOrigin;
+    private bool _galaxyPanning;
+    private Point _galaxyPanOrigin;
 }

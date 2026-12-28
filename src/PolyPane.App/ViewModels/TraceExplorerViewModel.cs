@@ -647,6 +647,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OnPropertyChanged(nameof(IsCoverageSelected));
             OnPropertyChanged(nameof(IsEvidenceSelected));
             OnPropertyChanged(nameof(IsGraphSelected));
+            OnPropertyChanged(nameof(IsGalaxySelected));
         }
     }
 
@@ -691,6 +692,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsEvidenceSelected => AssuranceView == AssuranceViewMode.Evidence;
 
     public bool IsGraphSelected => AssuranceView == AssuranceViewMode.Graph;
+
+    public bool IsGalaxySelected => AssuranceView == AssuranceViewMode.Galaxy;
 
     /// <summary>Available state filters for the Evidence mode.</summary>
     public IReadOnlyList<string> EvidenceStates { get; } =

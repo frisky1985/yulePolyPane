@@ -522,6 +522,13 @@ public sealed class TraceExplorerViewModelTests
             Assert.True(window.IsVisible);
             Assert.Contains(view.GetVisualDescendants(), visual => visual is ScrollViewer);
             Assert.Contains(view.GetVisualDescendants(), visual => visual is GridSplitter);
+
+            viewModel.SetAssuranceViewCommand.Execute("Galaxy");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Contains(
+                view.GetVisualDescendants().OfType<ItemsControl>(),
+                items => ReferenceEquals(items.ItemsSource, viewModel.VModel.GalaxyClusters));
         }
         finally
         {
@@ -1404,6 +1411,102 @@ public sealed class TraceExplorerViewModelTests
 
         Assert.Equal("DOC-SRS", viewModel.SelectedDocument?.Id);
         Assert.Equal(selectionBefore, viewModel.SelectionTitle);
+    }
+
+    [AvaloniaFact]
+    public async Task Galaxy_view_clusters_items_and_documents_by_type()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "docs", "srs.md"),
+            """
+            ```polypane-doc
+            {"id":"DOC-SRS","title":"System specification","version":"1.0","status":"Approved","approvedBy":"lead","links":["SYS3-001"]}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.SetAssuranceViewCommand.Execute("Galaxy");
+
+        Assert.True(viewModel.IsGalaxySelected);
+        Assert.True(viewModel.VModel.IsGalaxyMode);
+        Assert.Equal(5, viewModel.VModel.GalaxyNodes.Count(node => !node.IsDocument));
+        Assert.Single(viewModel.VModel.GalaxyNodes, node => node.IsDocument && node.Id == "DOC-SRS");
+        Assert.Equal(6, viewModel.VModel.GalaxyClusters.Count);
+        Assert.Contains(viewModel.VModel.GalaxyTypes, type => type.Text == "System Requirement (1)");
+        Assert.Contains(viewModel.VModel.GalaxyTypes, type => type.Text == "Document · requirement (1)");
+        Assert.Contains("5 item(s)", viewModel.VModel.GalaxyCountText, StringComparison.Ordinal);
+        Assert.All(
+            viewModel.VModel.GalaxyClusters,
+            cluster => Assert.True(cluster.Width > 0 && cluster.Height > 0));
+    }
+
+    [AvaloniaFact]
+    public async Task Galaxy_type_chips_narrow_the_map_and_all_brings_it_back()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.SetAssuranceViewCommand.Execute("Galaxy");
+
+        var requirementChip = viewModel.VModel.GalaxyTypes
+            .First(type => type.Label == "System Requirement");
+        requirementChip.SelectCommand.Execute(null);
+
+        Assert.False(viewModel.VModel.IsGalaxyAllTypesActive);
+        Assert.Equal("item:SystemRequirement", viewModel.VModel.GalaxyTypeKey);
+        Assert.Single(viewModel.VModel.GalaxyClusters);
+        Assert.Equal("SYS2-001", Assert.Single(viewModel.VModel.GalaxyNodes).Id);
+        Assert.Contains("hidden by the type filter", viewModel.VModel.GalaxySummaryText, StringComparison.Ordinal);
+
+        viewModel.VModel.GalaxyTypes
+            .Single(type => type.Key == "item:SystemRequirement")
+            .SelectCommand.Execute(null);
+
+        Assert.True(viewModel.VModel.IsGalaxyAllTypesActive);
+        Assert.Equal(5, viewModel.VModel.GalaxyNodes.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Galaxy_zoom_is_clamped_and_selection_still_follows_the_node()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.SetAssuranceViewCommand.Execute("Galaxy");
+
+        viewModel.VModel.SetGalaxyZoom(9);
+        Assert.Equal(2, viewModel.VModel.GalaxyZoom);
+        viewModel.VModel.SetGalaxyZoom(0.01);
+        Assert.Equal(0.25, viewModel.VModel.GalaxyZoom);
+        viewModel.VModel.SetGalaxyViewport(600, 400);
+        viewModel.VModel.FitGalaxyViewCommand.Execute(null);
+        Assert.InRange(viewModel.VModel.GalaxyZoom, 0.25, 2);
+        viewModel.VModel.PanGalaxy(12, -6);
+        Assert.Equal(12, viewModel.VModel.GalaxyPanX);
+        viewModel.VModel.ResetGalaxyViewCommand.Execute(null);
+        Assert.Equal(1, viewModel.VModel.GalaxyZoom);
+        Assert.Equal(0, viewModel.VModel.GalaxyPanX);
+
+        viewModel.VModel.GalaxyNodes.First(node => node.Id == "SYS4-001").SelectCommand.Execute(null);
+
+        Assert.Equal("SYS4-001", viewModel.SelectedNode?.Id);
+        Assert.True(viewModel.VModel.GalaxyNodes.First(node => node.Id == "SYS4-001").IsSelected);
     }
 
     [AvaloniaFact]

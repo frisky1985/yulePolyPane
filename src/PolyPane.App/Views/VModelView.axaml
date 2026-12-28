@@ -219,6 +219,54 @@
       <Setter Property="StrokeThickness" Value="1" />
       <Setter Property="Opacity" Value="0.45" />
     </Style>
+    <Style Selector="Border.galaxyblob">
+      <Setter Property="CornerRadius" Value="26" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Opacity" Value="0.92" />
+      <Setter Property="ClipToBounds" Value="False" />
+    </Style>
+    <Style Selector="Border.galaxyblob.document">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.galaxylabel">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Border.galaxynode">
+      <Setter Property="Width" Value="88" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.galaxynode.gap">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+      <Setter Property="BorderThickness" Value="1.6" />
+    </Style>
+    <Style Selector="Border.galaxynode.document">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.galaxynode.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Path.spoke">
+      <Setter Property="Stroke" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="StrokeThickness" Value="1" />
+      <Setter Property="Opacity" Value="0.22" />
+    </Style>
+    <Style Selector="Border.hub">
+      <Setter Property="CornerRadius" Value="26" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
     <Style Selector="Button.drill">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -1285,6 +1333,205 @@
         </Grid>
       </Border>
     </Grid>
+
+    <!-- Galaxy: items and documents clustered by type around a central hub -->
+    <Border IsVisible="{Binding IsGalaxyMode}"
+            Height="520"
+            Background="{DynamicResource SurfaceAltBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            ClipToBounds="True">
+      <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="10,6">
+          <StackPanel Spacing="5">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="GALAXY"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <Button Classes="mode"
+                      Classes.on="{Binding IsGalaxyAllTypesActive}"
+                      Content="{Binding GalaxyAllTypesText}"
+                      Command="{Binding ShowAllGalaxyTypesCommand}"
+                      ToolTip.Tip="Every type in one map" />
+              <ToggleButton Classes="chip"
+                            Content="Documents"
+                            IsChecked="{Binding ShowGalaxyDocuments, Mode=TwoWay}"
+                            ToolTip.Tip="Draw controlled documents and the items they link to" />
+              <ToggleButton Classes="chip"
+                            Content="Gaps"
+                            IsChecked="{Binding FocusGalaxyGaps, Mode=TwoWay}"
+                            ToolTip.Tip="Keep nodes with gaps and their neighbours; nothing is hidden silently" />
+              <Button Classes="mode"
+                      Content="Export CSV"
+                      Command="{Binding ExportGraphCommand}"
+                      ToolTip.Tip="Write the visible graph to exports/graph-*.csv" />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding GalaxyTypes}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceGalaxyTypeViewModel">
+                  <Button Classes="mode"
+                          Margin="0,0,4,4"
+                          Classes.on="{Binding IsOn}"
+                          Content="{Binding Text}"
+                          Command="{Binding SelectCommand}"
+                          ToolTip.Tip="Show this type alone; click again for every type" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding GalaxyCountText}"
+                         FontSize="10"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <Button Classes="mode" Content="−" Command="{Binding ZoomGalaxyOutCommand}" ToolTip.Tip="Zoom out" />
+              <TextBlock Text="{Binding GalaxyZoomText}"
+                         FontSize="10"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <Button Classes="mode" Content="+" Command="{Binding ZoomGalaxyInCommand}" ToolTip.Tip="Zoom in" />
+              <Button Classes="mode" Content="Fit" Command="{Binding FitGalaxyViewCommand}" ToolTip.Tip="Fit the whole map into the panel" />
+              <Button Classes="mode" Content="Reset view" Command="{Binding ResetGalaxyViewCommand}" ToolTip.Tip="Zoom and pan back to 100%" />
+              <TextBlock Text="{Binding GalaxySummaryText}"
+                         FontSize="10"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceAltBrush}" />
+                <TextBlock Text="item" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource SurfaceAltBrush}" />
+                <TextBlock Text="document" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" BorderThickness="1.6" BorderBrush="{DynamicResource WarningBrush}" />
+                <TextBlock Text="gap" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Border Width="9" Height="9" CornerRadius="5" VerticalAlignment="Center" Background="{DynamicResource AccentBrush}" />
+                <TextBlock Text="hub" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="1"
+              ClipToBounds="True"
+              Background="Transparent"
+              PointerWheelChanged="OnGalaxyWheel"
+              PointerPressed="OnGalaxyPanStart"
+              PointerMoved="OnGalaxyPanMove"
+              PointerReleased="OnGalaxyPanEnd"
+              SizeChanged="OnGalaxyViewportSizeChanged">
+          <Canvas Width="{Binding GalaxyWidth}" Height="{Binding GalaxyHeight}">
+            <Canvas.RenderTransform>
+              <TransformGroup>
+                <ScaleTransform ScaleX="{Binding GalaxyZoom}" ScaleY="{Binding GalaxyZoom}" />
+                <TranslateTransform X="{Binding GalaxyPanX}" Y="{Binding GalaxyPanY}" />
+              </TransformGroup>
+            </Canvas.RenderTransform>
+            <Path Classes="spoke" Data="{Binding GalaxySpokeGeometry}" StrokeDashArray="2,4" />
+            <ItemsControl ItemsSource="{Binding GalaxyClusters}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceGalaxyClusterViewModel">
+                  <Border Classes="galaxyblob"
+                          Classes.document="{Binding IsDocument}"
+                          Width="{Binding Width}"
+                          Height="{Binding Height}"
+                          ToolTip.Tip="{Binding Detail}">
+                    <Border.RenderTransform>
+                      <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
+                    </Border.RenderTransform>
+                    <TextBlock Classes="galaxylabel"
+                               Text="{Binding Label}"
+                               Margin="14,4,14,0"
+                               HorizontalAlignment="Stretch"
+                               VerticalAlignment="Top"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Path Classes="edge" Data="{Binding GalaxySolidGeometry}" />
+            <Path Classes="edge" Data="{Binding GalaxyDashedGeometry}" StrokeDashArray="5,4" />
+            <Path Classes="edge" Data="{Binding GalaxyDottedGeometry}" StrokeDashArray="1,3" />
+            <Path Classes="graphdoc" Data="{Binding GalaxyDocumentGeometry}" StrokeDashArray="2,3" />
+            <ItemsControl ItemsSource="{Binding GalaxyNodes}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TraceKnowledgeNodeViewModel">
+                  <Border Classes="galaxynode"
+                          Classes.gap="{Binding HasGap}"
+                          Classes.document="{Binding IsDocument}"
+                          Classes.selected="{Binding IsSelected}"
+                          PointerPressed="OnGalaxyNodePointerPressed"
+                          ToolTip.Tip="{Binding Detail}">
+                    <Border.RenderTransform>
+                      <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
+                    </Border.RenderTransform>
+                    <TextBlock Text="{Binding Label}"
+                               FontSize="9"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Classes="hub"
+                    Width="{Binding GalaxyHubSize}"
+                    Height="{Binding GalaxyHubSize}"
+                    Canvas.Left="{Binding GalaxyHubLeft}"
+                    Canvas.Top="{Binding GalaxyHubTop}">
+              <TextBlock Text="{Binding GalaxyHubLabel}"
+                         FontSize="8"
+                         FontWeight="SemiBold"
+                         TextWrapping="Wrap"
+                         TextAlignment="Center"
+                         VerticalAlignment="Center"
+                         HorizontalAlignment="Center"
+                         Foreground="{DynamicResource AccentForegroundBrush}" />
+            </Border>
+          </Canvas>
+          <TextBlock Text="Scan a folder to map the trace graph."
+                     IsVisible="{Binding !HasStations}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+          <TextBlock Text="No node matches the current filters."
+                     IsVisible="{Binding ShowGalaxyEmpty}"
+                     IsHitTestVisible="False"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}"
+                     Opacity="0.9" />
+        </Grid>
+      </Grid>
+    </Border>
 
     <!-- Selected process detail with the evidence drawer -->
     <Border Grid.Row="2"

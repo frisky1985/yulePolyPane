@@ -69,6 +69,9 @@ public sealed record TraceKnowledgeNode
     public string StatusText { get; init; } = string.Empty;
     public int Degree { get; init; }
 
+    /// <summary>Type cluster the node is drawn in on the galaxy map; empty on the swimlane map.</summary>
+    public string ClusterKey { get; init; } = string.Empty;
+
     public bool IsGap => Gaps != TraceKnowledgeGaps.None;
 
     public string GapText => TraceKnowledgeGapText.Describe(Gaps);
@@ -165,8 +168,8 @@ public static class TraceKnowledgeGraph
     public const string UnassignedLane = "Unassigned";
     public const string DocumentsLane = "Documents";
 
-    private const string ItemPrefix = "item:";
-    private const string DocumentPrefix = "doc:";
+    public const string ItemPrefix = "item:";
+    public const string DocumentPrefix = "doc:";
 
     public static TraceKnowledgeMap Build(
         TraceGraph graph,

@@ -17,7 +17,8 @@ public enum AssuranceViewMode
     TraceMatrix,
     Coverage,
     Evidence,
-    Graph
+    Graph,
+    Galaxy
 }
 
 public enum VModelStationState
@@ -97,6 +98,24 @@ public sealed partial class VModelViewModel : ObservableObject
     private Geometry _graphDashedGeometry = new StreamGeometry();
     private Geometry _graphDottedGeometry = new StreamGeometry();
     private Geometry _graphDocumentGeometry = new StreamGeometry();
+    private TraceGalaxyMap _galaxyMap = TraceGalaxyMap.Empty(TraceKnowledgeGalaxy.MinimumWidth);
+    private double _galaxyViewportWidth;
+    private double _galaxyViewportHeight;
+    private bool _showGalaxyDocuments = true;
+    private bool _focusGalaxyGaps;
+    private string? _galaxyTypeKey;
+    private string _galaxyCountText = string.Empty;
+    private string _galaxySummaryText = string.Empty;
+    private double _galaxyZoom = 1;
+    private double _galaxyPanX;
+    private double _galaxyPanY;
+    private double _galaxyHubLeft;
+    private double _galaxyHubTop;
+    private Geometry _galaxySolidGeometry = new StreamGeometry();
+    private Geometry _galaxyDashedGeometry = new StreamGeometry();
+    private Geometry _galaxyDottedGeometry = new StreamGeometry();
+    private Geometry _galaxyDocumentGeometry = new StreamGeometry();
+    private Geometry _galaxySpokeGeometry = new StreamGeometry();
 
     public VModelViewModel(
         Action<string> selectProcess,
@@ -141,6 +160,9 @@ public sealed partial class VModelViewModel : ObservableObject
     public ObservableCollection<VModelLinkNodeViewModel> LinkNodes { get; } = [];
     public ObservableCollection<TraceKnowledgeNodeViewModel> GraphNodes { get; } = [];
     public ObservableCollection<TraceKnowledgeLaneViewModel> GraphLanes { get; } = [];
+    public ObservableCollection<TraceKnowledgeNodeViewModel> GalaxyNodes { get; } = [];
+    public ObservableCollection<TraceGalaxyClusterViewModel> GalaxyClusters { get; } = [];
+    public ObservableCollection<TraceGalaxyTypeViewModel> GalaxyTypes { get; } = [];
 
     /// <summary>Items by process matrix, distinct from the process by evidence package matrix.</summary>
     public TraceMatrixViewModel TraceMatrix { get; }
@@ -612,6 +634,7 @@ public sealed partial class VModelViewModel : ObservableObject
         OnPropertyChanged(nameof(IsGridMode));
         OnPropertyChanged(nameof(IsTraceMatrixMode));
         OnPropertyChanged(nameof(IsGraphMode));
+        OnPropertyChanged(nameof(IsGalaxyMode));
         OnPropertyChanged(nameof(ShowVCanvas));
         OnPropertyChanged(nameof(ShowVToolbar));
         OnPropertyChanged(nameof(ShowFoldedSummary));
@@ -621,6 +644,11 @@ public sealed partial class VModelViewModel : ObservableObject
         {
             // Pick up the current selection and the latest documents when the view opens.
             BuildGraphMap();
+        }
+
+        if (mode == AssuranceViewMode.Galaxy)
+        {
+            BuildGalaxyMap();
         }
     }
 
@@ -664,6 +692,7 @@ public sealed partial class VModelViewModel : ObservableObject
         BuildDrill(assessments);
         BuildLinkMap();
         BuildGraphMap();
+        BuildGalaxyMap();
         TraceMatrix.Update(graph);
         ApplyLayout(_viewportWidth <= 0 ? 1100 : _viewportWidth);
         ApplyCoverage();
@@ -1046,6 +1075,8 @@ public sealed partial class VModelViewModel : ObservableObject
 
     public bool IsGraphMode => Mode == AssuranceViewMode.Graph;
 
+    public bool IsGalaxyMode => Mode == AssuranceViewMode.Galaxy;
+
     /// <summary>The graph currently drawn, for the CSV export.</summary>
     public TraceKnowledgeMap GraphMap => _graphMap;
 
@@ -1166,6 +1197,7 @@ public sealed partial class VModelViewModel : ObservableObject
     {
         BuildLinkMap();
         BuildGraphMap();
+        BuildGalaxyMap();
     }
 
     private void BuildGraphMap()
@@ -1239,6 +1271,349 @@ public sealed partial class VModelViewModel : ObservableObject
     private void SelectGraphNode(TraceKnowledgeNodeViewModel node)
     {
         foreach (var candidate in GraphNodes)
+        {
+            candidate.IsSelected = ReferenceEquals(candidate, node);
+        }
+
+        if (node.IsDocument)
+        {
+            _selectDocument?.Invoke(node.Id);
+            return;
+        }
+
+        SelectLinkNode(node.Process, node.Id);
+    }
+
+    public TraceGalaxyMap GalaxyMap => _galaxyMap;
+
+    public bool ShowGalaxyDocuments
+    {
+        get => _showGalaxyDocuments;
+        set
+        {
+            if (SetProperty(ref _showGalaxyDocuments, value))
+            {
+                BuildGalaxyMap();
+            }
+        }
+    }
+
+    /// <summary>Keeps gap nodes and their neighbours, exactly like the swimlane graph.</summary>
+    public bool FocusGalaxyGaps
+    {
+        get => _focusGalaxyGaps;
+        set
+        {
+            if (SetProperty(ref _focusGalaxyGaps, value))
+            {
+                BuildGalaxyMap();
+            }
+        }
+    }
+
+    /// <summary>The type drawn alone; null keeps every type.</summary>
+    public string? GalaxyTypeKey => _galaxyTypeKey;
+
+    public bool IsGalaxyAllTypesActive => _galaxyTypeKey is null;
+
+    public string GalaxyAllTypesText => $"All ({_galaxyMap.CandidateCount})";
+
+    public double GalaxyWidth => _galaxyMap.Width;
+
+    public double GalaxyHeight => _galaxyMap.Height;
+
+    public string GalaxyCountText
+    {
+        get => _galaxyCountText;
+        private set => SetProperty(ref _galaxyCountText, value);
+    }
+
+    public string GalaxySummaryText
+    {
+        get => _galaxySummaryText;
+        private set => SetProperty(ref _galaxySummaryText, value);
+    }
+
+    public double GalaxyZoom
+    {
+        get => _galaxyZoom;
+        set
+        {
+            if (SetProperty(ref _galaxyZoom, value))
+            {
+                OnPropertyChanged(nameof(GalaxyZoomText));
+            }
+        }
+    }
+
+    public string GalaxyZoomText => $"{GalaxyZoom * 100:0}%";
+
+    public double GalaxyPanX
+    {
+        get => _galaxyPanX;
+        private set => SetProperty(ref _galaxyPanX, value);
+    }
+
+    public double GalaxyPanY
+    {
+        get => _galaxyPanY;
+        private set => SetProperty(ref _galaxyPanY, value);
+    }
+
+    public double GalaxyHubLeft
+    {
+        get => _galaxyHubLeft;
+        private set => SetProperty(ref _galaxyHubLeft, value);
+    }
+
+    public double GalaxyHubTop
+    {
+        get => _galaxyHubTop;
+        private set => SetProperty(ref _galaxyHubTop, value);
+    }
+
+    public double GalaxyHubSize => TraceKnowledgeGalaxy.HubRadius * 2;
+
+    public string GalaxyHubLabel => TraceKnowledgeGalaxy.HubLabel;
+
+    public bool HasGalaxyNodes => _galaxyMap.Nodes.Count > 0;
+
+    public bool ShowGalaxyEmpty => HasStations && !HasGalaxyNodes;
+
+    public Geometry GalaxySolidGeometry
+    {
+        get => _galaxySolidGeometry;
+        private set => SetProperty(ref _galaxySolidGeometry, value);
+    }
+
+    public Geometry GalaxyDashedGeometry
+    {
+        get => _galaxyDashedGeometry;
+        private set => SetProperty(ref _galaxyDashedGeometry, value);
+    }
+
+    public Geometry GalaxyDottedGeometry
+    {
+        get => _galaxyDottedGeometry;
+        private set => SetProperty(ref _galaxyDottedGeometry, value);
+    }
+
+    /// <summary>Document links; drawn apart so they cannot be read as trace relations.</summary>
+    public Geometry GalaxyDocumentGeometry
+    {
+        get => _galaxyDocumentGeometry;
+        private set => SetProperty(ref _galaxyDocumentGeometry, value);
+    }
+
+    /// <summary>Faint hub spokes: one per type, no trace meaning.</summary>
+    public Geometry GalaxySpokeGeometry
+    {
+        get => _galaxySpokeGeometry;
+        private set => SetProperty(ref _galaxySpokeGeometry, value);
+    }
+
+    public void SetGalaxyZoom(double value) =>
+        GalaxyZoom = Math.Round(Math.Clamp(value, 0.25, 2), 2);
+
+    public void ZoomGalaxy(double factor)
+    {
+        if (double.IsFinite(factor) && factor > 0)
+        {
+            SetGalaxyZoom(GalaxyZoom * factor);
+        }
+    }
+
+    public void PanGalaxy(double deltaX, double deltaY)
+    {
+        if (!double.IsFinite(deltaX) || !double.IsFinite(deltaY))
+        {
+            return;
+        }
+
+        GalaxyPanX += deltaX;
+        GalaxyPanY += deltaY;
+    }
+
+    public void SetGalaxyViewport(double width, double height)
+    {
+        if (!double.IsFinite(width) || width <= 0 || !double.IsFinite(height) || height <= 0)
+        {
+            return;
+        }
+
+        if (Math.Abs(width - _galaxyViewportWidth) < 0.5 && Math.Abs(height - _galaxyViewportHeight) < 0.5)
+        {
+            return;
+        }
+
+        _galaxyViewportWidth = width;
+        _galaxyViewportHeight = height;
+        BuildGalaxyMap();
+    }
+
+    [RelayCommand]
+    private void ShowAllGalaxyTypes() => SelectGalaxyType(null);
+
+    [RelayCommand]
+    private void ZoomGalaxyIn() => ZoomGalaxy(1.15);
+
+    [RelayCommand]
+    private void ZoomGalaxyOut() => ZoomGalaxy(1 / 1.15);
+
+    [RelayCommand]
+    private void ResetGalaxyView()
+    {
+        SetGalaxyZoom(1);
+        GalaxyPanX = 0;
+        GalaxyPanY = 0;
+    }
+
+    /// <summary>Fits the whole map into the last measured viewport.</summary>
+    [RelayCommand]
+    private void FitGalaxyView()
+    {
+        if (_galaxyMap.Width <= 0 ||
+            _galaxyMap.Height <= 0 ||
+            _galaxyViewportWidth <= 0 ||
+            _galaxyViewportHeight <= 0)
+        {
+            return;
+        }
+
+        var scale = Math.Min(
+            _galaxyViewportWidth / _galaxyMap.Width,
+            _galaxyViewportHeight / _galaxyMap.Height);
+        SetGalaxyZoom(scale);
+        GalaxyPanX = 0;
+        GalaxyPanY = 0;
+    }
+
+    private void SelectGalaxyType(string? key)
+    {
+        if (string.Equals(_galaxyTypeKey, key, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _galaxyTypeKey = key;
+        OnPropertyChanged(nameof(GalaxyTypeKey));
+        OnPropertyChanged(nameof(IsGalaxyAllTypesActive));
+        BuildGalaxyMap();
+    }
+
+    private void BuildGalaxyMap()
+    {
+        var width = Math.Max(
+            _galaxyViewportWidth <= 0 ? 900 : _galaxyViewportWidth,
+            TraceKnowledgeGalaxy.MinimumWidth);
+        var filter = new TraceKnowledgeFilter
+        {
+            Relations = LinkRelationToggles.Where(toggle => toggle.IsOn)
+                .Select(toggle => (TraceRelationKind)toggle.Key)
+                .ToHashSet(),
+            Statuses = LinkStatusToggles.Where(toggle => toggle.IsOn)
+                .Select(toggle => (TraceLinkStatus)toggle.Key)
+                .ToHashSet(),
+            ShowDocuments = ShowGalaxyDocuments,
+            FocusGaps = FocusGalaxyGaps
+        };
+
+        var types = TraceKnowledgeGalaxy.DescribeTypes(_graph, _documents, filter);
+        if (_galaxyTypeKey is not null &&
+            !types.Any(type => string.Equals(type.Key, _galaxyTypeKey, StringComparison.Ordinal)))
+        {
+            // The chosen type disappeared after a rescan; fall back to every type.
+            _galaxyTypeKey = null;
+            OnPropertyChanged(nameof(GalaxyTypeKey));
+            OnPropertyChanged(nameof(IsGalaxyAllTypesActive));
+        }
+
+        IReadOnlySet<string>? selected = _galaxyTypeKey is null
+            ? null
+            : new HashSet<string>([_galaxyTypeKey], StringComparer.Ordinal);
+        ApplyGalaxyMap(TraceKnowledgeGalaxy.Build(_graph, _documents, width, filter, selected), types);
+    }
+
+    private void ApplyGalaxyMap(TraceGalaxyMap map, IReadOnlyList<TraceGalaxyType> types)
+    {
+        _galaxyMap = map;
+        var selected = _getSelectedItemId?.Invoke();
+
+        GalaxyNodes.Clear();
+        foreach (var node in map.Nodes)
+        {
+            GalaxyNodes.Add(new TraceKnowledgeNodeViewModel(
+                node,
+                SelectGalaxyNode,
+                selected is not null &&
+                node.Type == TraceKnowledgeNodeType.Item &&
+                TraceIdentity.IsSameId(node.Id, selected)));
+        }
+
+        GalaxyClusters.Clear();
+        foreach (var cluster in map.Clusters)
+        {
+            GalaxyClusters.Add(new TraceGalaxyClusterViewModel(cluster));
+        }
+
+        GalaxyTypes.Clear();
+        foreach (var type in types)
+        {
+            GalaxyTypes.Add(new TraceGalaxyTypeViewModel(
+                type,
+                SelectGalaxyType,
+                string.Equals(type.Key, _galaxyTypeKey, StringComparison.Ordinal)));
+        }
+
+        var byKey = map.Nodes.ToDictionary(node => node.Key, StringComparer.Ordinal);
+        GalaxySolidGeometry = CreateLines(map.Edges
+            .Where(edge => !edge.IsDocumentLink)
+            .Where(edge => edge.Relation is not (TraceRelationKind.VerifiedBy or TraceRelationKind.Refines))
+            .Select(edge => (GalaxyCenterOf(byKey, edge.From), GalaxyCenterOf(byKey, edge.To))));
+        GalaxyDashedGeometry = CreateLines(map.Edges
+            .Where(edge => edge.Relation == TraceRelationKind.VerifiedBy)
+            .Select(edge => (GalaxyCenterOf(byKey, edge.From), GalaxyCenterOf(byKey, edge.To))));
+        GalaxyDottedGeometry = CreateLines(map.Edges
+            .Where(edge => edge.Relation == TraceRelationKind.Refines)
+            .Select(edge => (GalaxyCenterOf(byKey, edge.From), GalaxyCenterOf(byKey, edge.To))));
+        GalaxyDocumentGeometry = CreateLines(map.Edges
+            .Where(edge => edge.IsDocumentLink)
+            .Select(edge => (GalaxyCenterOf(byKey, edge.From), GalaxyCenterOf(byKey, edge.To))));
+        GalaxySpokeGeometry = CreateLines(map.Clusters.Select(cluster => (
+            new VModelPoint(map.HubX, map.HubY),
+            new VModelPoint(cluster.CenterX, cluster.CenterY))));
+
+        GalaxyHubLeft = map.HubX - map.HubRadius;
+        GalaxyHubTop = map.HubY - map.HubRadius;
+        GalaxyCountText =
+            $"{map.ItemCount} item(s) · {map.DocumentCount} document(s) · {map.GapCount} gap(s) · " +
+            $"{map.Clusters.Count} type(s) · {map.Edges.Count} link(s)";
+        GalaxySummaryText = map.HiddenCount > 0
+            ? $"{map.HiddenCount} node(s) hidden by the type filter"
+            : map.DocumentCount == 0
+                ? "no controlled documents in this project"
+                : string.Empty;
+
+        OnPropertyChanged(nameof(GalaxyWidth));
+        OnPropertyChanged(nameof(GalaxyHeight));
+        OnPropertyChanged(nameof(HasGalaxyNodes));
+        OnPropertyChanged(nameof(ShowGalaxyEmpty));
+        OnPropertyChanged(nameof(GalaxyAllTypesText));
+    }
+
+    private static VModelPoint GalaxyCenterOf(
+        IReadOnlyDictionary<string, TraceKnowledgeNode> nodes,
+        string key) =>
+        nodes.TryGetValue(key, out var node)
+            ? new VModelPoint(
+                node.X + (TraceKnowledgeGalaxy.NodeWidth / 2),
+                node.Y + (TraceKnowledgeGalaxy.NodeHeight / 2))
+            : default;
+
+    /// <summary>Items select like the swimlane graph; documents open the document panel.</summary>
+    private void SelectGalaxyNode(TraceKnowledgeNodeViewModel node)
+    {
+        foreach (var candidate in GalaxyNodes)
         {
             candidate.IsSelected = ReferenceEquals(candidate, node);
         }
@@ -1886,4 +2261,66 @@ public sealed class TraceKnowledgeLaneViewModel
     public double Height { get; }
     public string CountText { get; }
     public bool IsDocumentLane { get; }
+}
+
+/// <summary>One type bubble on the galaxy map: label, box and node count.</summary>
+public sealed class TraceGalaxyClusterViewModel
+{
+    public TraceGalaxyClusterViewModel(TraceGalaxyCluster cluster)
+    {
+        Key = cluster.Key;
+        Label = cluster.Label;
+        X = cluster.X;
+        Y = cluster.Y;
+        Width = cluster.Width;
+        Height = cluster.Height;
+        Count = cluster.Count;
+        CountText = cluster.CountText;
+        IsDocument = cluster.IsDocument;
+        Detail = $"{cluster.Label} · {cluster.CountText}";
+    }
+
+    public string Key { get; }
+    public string Label { get; }
+    public double X { get; }
+    public double Y { get; }
+    public double Width { get; }
+    public double Height { get; }
+    public int Count { get; }
+    public string CountText { get; }
+    public bool IsDocument { get; }
+    public string Detail { get; }
+}
+
+/// <summary>
+/// One type chip on the galaxy toolbar. Clicking a chip shows that type alone;
+/// clicking it again goes back to every type.
+/// </summary>
+public sealed class TraceGalaxyTypeViewModel : ObservableObject
+{
+    private bool _isOn;
+
+    public TraceGalaxyTypeViewModel(TraceGalaxyType type, Action<string?> select, bool isOn = false)
+    {
+        Key = type.Key;
+        Label = type.Label;
+        Text = $"{type.Label} ({type.Count})";
+        Count = type.Count;
+        IsDocument = type.IsDocument;
+        _isOn = isOn;
+        SelectCommand = new RelayCommand(() => select(_isOn ? null : Key));
+    }
+
+    public string Key { get; }
+    public string Label { get; }
+    public string Text { get; }
+    public int Count { get; }
+    public bool IsDocument { get; }
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsOn
+    {
+        get => _isOn;
+        set => SetProperty(ref _isOn, value);
+    }
 }
