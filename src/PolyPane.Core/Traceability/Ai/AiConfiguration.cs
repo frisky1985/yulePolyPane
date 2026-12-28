@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -34,7 +36,9 @@ public static class AiProjectConfigStore
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
     public static string GetConfigPath(string projectRoot) => Path.Combine(
@@ -59,6 +63,51 @@ public static class AiProjectConfigStore
         return JsonSerializer.Deserialize<AiProjectConfig>(json, SerializerOptions)
                ?? throw new JsonException("The AI config contains null instead of an object.");
     }
+
+    /// <summary>
+    /// Writes the endpoint and model. The API key is never part of this file; it lives in
+    /// an <see cref="EncryptedAiKeyStore"/>.
+    /// </summary>
+    public static async Task SaveAsync(
+        string projectRoot,
+        AiProjectConfig config,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        ArgumentNullException.ThrowIfNull(config);
+        var problems = config.Validate();
+        if (problems.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(" ", problems));
+        }
+
+        var path = GetConfigPath(projectRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var json = JsonSerializer.Serialize(config, SerializerOptions);
+            await File.WriteAllTextAsync(temporaryPath, json, new UTF8Encoding(false), cancellationToken)
+                .ConfigureAwait(false);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
 }
 
 public static class AiEndpoints
@@ -74,6 +123,13 @@ public static class AiEndpoints
         }
 
         return uri;
+    }
+
+    /// <summary>True for an endpoint on this machine, where an API key is optional.</summary>
+    public static bool IsLoopback(AiProjectConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return Uri.TryCreate(config.BaseUrl.Trim(), UriKind.Absolute, out var uri) && uri.IsLoopback;
     }
 }
 
@@ -105,7 +161,8 @@ public sealed class EnvironmentAiKeyStore : IAiKeyStore
 
 /// <summary>
 /// Plain-text key file under <c>.polypane/trace/ai-key</c>, created with mode 0600.
-/// The environment variable is preferable because any process of the same user can read this file.
+/// New keys go to <see cref="EncryptedAiKeyStore"/>; this store only keeps projects that
+/// were configured before the settings dialog existed readable.
 /// </summary>
 public sealed class FileAiKeyStore : IAiKeyStore
 {
@@ -251,25 +308,215 @@ public sealed class FileAiKeyStore : IAiKeyStore
     }
 }
 
+/// <summary>
+/// Stores AI keys outside the project directory, one entry per project root. On Windows the
+/// payload is encrypted with DPAPI (current user); elsewhere it is an owner-only 0600 file in
+/// the user profile. Keys therefore never enter the repository, <c>ai.json</c>, logs or exports.
+/// </summary>
+public sealed class EncryptedAiKeyStore : IAiKeyStore
+{
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    private readonly string _projectKey;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public EncryptedAiKeyStore(string projectRoot)
+        : this(projectRoot, GetDefaultPath())
+    {
+    }
+
+    public EncryptedAiKeyStore(string projectRoot, string filePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        _projectKey = Path.GetFullPath(projectRoot);
+        FilePath = Path.GetFullPath(filePath);
+    }
+
+    public string FilePath { get; }
+
+    /// <summary>How the key is protected, for status text. Never contains the key itself.</summary>
+    public static string ProtectionDescription => OperatingSystem.IsWindows()
+        ? "Windows DPAPI for the current user"
+        : "an owner-only 0600 file in your user profile";
+
+    public static string GetDefaultPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PolyPane",
+        "secrets",
+        OperatingSystem.IsWindows() ? "ai-key.dpapi" : "ai-key");
+
+    public async Task<string?> GetKeyAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var keys = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            return keys.TryGetValue(_projectKey, out var key) && key.Trim().Length > 0 ? key.Trim() : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SetKeyAsync(string key, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var keys = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            keys[_projectKey] = key.Trim();
+            await WriteAsync(keys, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task RemoveKeyAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var keys = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (!keys.Remove(_projectKey))
+            {
+                return;
+            }
+
+            if (keys.Count == 0)
+            {
+                if (File.Exists(FilePath))
+                {
+                    File.Delete(FilePath);
+                }
+            }
+            else
+            {
+                await WriteAsync(keys, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<Dictionary<string, string>> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(FilePath))
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        var bytes = await File.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                bytes = Unprotect(bytes);
+            }
+            catch (CryptographicException exception)
+            {
+                throw new InvalidOperationException(
+                    $"The stored AI key in '{FilePath}' cannot be decrypted for this user and machine. Enter the key again.",
+                    exception);
+            }
+        }
+
+        var json = Encoding.UTF8.GetString(bytes);
+        if (json.Trim().Length == 0)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+               ?? new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    private async Task WriteAsync(Dictionary<string, string> keys, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(keys));
+        if (OperatingSystem.IsWindows())
+        {
+            bytes = Protect(bytes);
+        }
+
+        var temporaryPath = $"{FilePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = OwnerOnly;
+            }
+
+            await using (var stream = new FileStream(temporaryPath, options))
+            {
+                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(temporaryPath, FilePath, overwrite: true);
+        }
+        finally
+        {
+            TryDelete(temporaryPath);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static byte[] Protect(byte[] plain) =>
+        ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
+
+    [SupportedOSPlatform("windows")]
+    private static byte[] Unprotect(byte[] encrypted) =>
+        ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+
 /// <summary>Reads the environment first and writes only to the file store.</summary>
 public sealed class LayeredAiKeyStore : IAiKeyStore
 {
     private readonly IReadOnlyList<IAiKeyStore> _stores;
+    private readonly IAiKeyStore _writer;
 
     public LayeredAiKeyStore(params IAiKeyStore[] stores)
+        : this(RequireStores(stores)[^1], stores)
     {
-        ArgumentNullException.ThrowIfNull(stores);
-        if (stores.Length == 0)
-        {
-            throw new ArgumentException("At least one key store is required.", nameof(stores));
-        }
+    }
 
-        if (stores.Any(store => store is null))
-        {
-            throw new ArgumentException("Key stores cannot be null.", nameof(stores));
-        }
-
-        _stores = stores;
+    /// <summary>Reads every store in order and writes only to <paramref name="writer"/>.</summary>
+    public LayeredAiKeyStore(IAiKeyStore writer, IReadOnlyList<IAiKeyStore> stores)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        _stores = RequireStores(stores);
+        _writer = writer;
     }
 
     public async Task<string?> GetKeyAsync(CancellationToken cancellationToken = default)
@@ -287,19 +534,40 @@ public sealed class LayeredAiKeyStore : IAiKeyStore
     }
 
     public Task SetKeyAsync(string key, CancellationToken cancellationToken = default) =>
-        _stores[^1].SetKeyAsync(key, cancellationToken);
+        _writer.SetKeyAsync(key, cancellationToken);
 
     public Task RemoveKeyAsync(CancellationToken cancellationToken = default) =>
-        _stores[^1].RemoveKeyAsync(cancellationToken);
+        _writer.RemoveKeyAsync(cancellationToken);
+
+    private static IReadOnlyList<IAiKeyStore> RequireStores(IReadOnlyList<IAiKeyStore>? stores)
+    {
+        ArgumentNullException.ThrowIfNull(stores);
+        if (stores.Count == 0)
+        {
+            throw new ArgumentException("At least one key store is required.", nameof(stores));
+        }
+
+        if (stores.Any(store => store is null))
+        {
+            throw new ArgumentException("Key stores cannot be null.", nameof(stores));
+        }
+
+        return stores;
+    }
 }
 
 public static class AiKeyStores
 {
+    /// <summary>
+    /// Reads <c>POLYPANE_AI_KEY</c>, then the encrypted per-user key, then the legacy
+    /// plain-text <c>ai-key</c> file. New keys always go to the encrypted store.
+    /// </summary>
     public static IAiKeyStore CreateForProject(string projectRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        var encrypted = new EncryptedAiKeyStore(projectRoot);
         return new LayeredAiKeyStore(
-            new EnvironmentAiKeyStore(),
-            new FileAiKeyStore(projectRoot));
+            encrypted,
+            [new EnvironmentAiKeyStore(), encrypted, new FileAiKeyStore(projectRoot)]);
     }
 }

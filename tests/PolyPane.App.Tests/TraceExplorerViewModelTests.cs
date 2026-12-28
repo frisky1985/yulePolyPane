@@ -851,6 +851,215 @@ public sealed class TraceExplorerViewModelTests
             var setup = view.FindControl<Border>("AiSetupPanel");
             Assert.NotNull(setup);
             Assert.True(setup.IsVisible);
+            var configure = view.FindControl<Button>("AiConfigureButton");
+            Assert.NotNull(configure);
+            Assert.Same(viewModel.ConfigureAiCommand, configure.Command);
+            Assert.True(configure.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Recheck_asks_for_the_ai_settings_and_stores_the_key_encrypted()
+    {
+        using var temp = new TempDirectory();
+        using var secrets = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var drafts = new List<AiSettingsDraft>();
+        var keyStore = new EncryptedAiKeyStore(temp.Root, Path.Combine(secrets.Root, "ai-key"));
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(new FakeAiAssistant()),
+            configureAi: draft =>
+            {
+                drafts.Add(draft);
+                return Task.FromResult<AiSettingsDraft?>(new AiSettingsDraft
+                {
+                    BaseUrl = "https://ai.example/v1",
+                    Model = "review-model",
+                    ApiKey = "sk-dialog-secret"
+                });
+            },
+            aiKeyStoreFactory: _ => keyStore);
+        await viewModel.ScanAsync(temp.Root);
+        var jsonPath = AiProjectConfigStore.GetConfigPath(temp.Root);
+        Assert.False(File.Exists(jsonPath));
+
+        await viewModel.RecheckAiCommand.ExecuteAsync(null);
+
+        var prompt = Assert.Single(drafts);
+        Assert.Equal(string.Empty, prompt.BaseUrl);
+        Assert.False(prompt.HasStoredKey);
+        Assert.True(viewModel.HasAi);
+        Assert.True(viewModel.HasAiKey);
+        Assert.Contains("configured", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        var json = await File.ReadAllTextAsync(jsonPath);
+        Assert.Contains("review-model", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-dialog-secret", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-dialog-secret", viewModel.AiStatusText, StringComparison.Ordinal);
+        Assert.Equal("sk-dialog-secret", await keyStore.GetKeyAsync());
+    }
+
+    [AvaloniaFact]
+    public async Task Recheck_writes_nothing_when_the_ai_settings_are_cancelled()
+    {
+        using var temp = new TempDirectory();
+        using var secrets = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var keyStore = new EncryptedAiKeyStore(temp.Root, Path.Combine(secrets.Root, "ai-key"));
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            configureAi: _ => Task.FromResult<AiSettingsDraft?>(null),
+            aiKeyStoreFactory: _ => keyStore);
+        await viewModel.ScanAsync(temp.Root);
+
+        await viewModel.RecheckAiCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.HasAi);
+        Assert.False(viewModel.HasAiKey);
+        Assert.Contains("not available", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(AiProjectConfigStore.GetConfigPath(temp.Root)));
+        Assert.False(File.Exists(keyStore.FilePath));
+    }
+
+    [AvaloniaFact]
+    public async Task Recheck_skips_the_dialog_when_the_endpoint_and_key_are_stored()
+    {
+        using var temp = new TempDirectory();
+        using var secrets = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        await AiProjectConfigStore.SaveAsync(temp.Root, new AiProjectConfig
+        {
+            BaseUrl = "https://ai.example/v1",
+            Model = "review-model"
+        });
+        var keyStore = new EncryptedAiKeyStore(temp.Root, Path.Combine(secrets.Root, "ai-key"));
+        await keyStore.SetKeyAsync("sk-kept");
+        var asked = false;
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            configureAi: _ =>
+            {
+                asked = true;
+                return Task.FromResult<AiSettingsDraft?>(null);
+            },
+            aiKeyStoreFactory: _ => keyStore);
+        await viewModel.ScanAsync(temp.Root);
+
+        await viewModel.RecheckAiCommand.ExecuteAsync(null);
+
+        Assert.False(asked);
+        Assert.True(viewModel.HasAi);
+        Assert.True(viewModel.HasAiKey);
+        Assert.Contains("AI is configured", viewModel.AiStatusText, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void Ai_settings_dialog_requires_a_key_for_remote_endpoints()
+    {
+        var dialog = new AiSettingsDialogViewModel(new AiSettingsDraft());
+        dialog.BaseUrl = "https://ai.example/v1";
+        dialog.Model = "review-model";
+
+        Assert.Null(dialog.TryCreateDraft());
+        Assert.Contains("API key", dialog.ErrorText, StringComparison.Ordinal);
+
+        dialog.ApiKey = "  sk-typed  ";
+        var draft = dialog.TryCreateDraft();
+        Assert.NotNull(draft);
+        Assert.Equal("sk-typed", draft.ApiKey);
+        Assert.Equal("https://ai.example/v1", draft.BaseUrl);
+        Assert.Empty(dialog.ErrorText);
+    }
+
+    [AvaloniaFact]
+    public void Ai_settings_dialog_accepts_a_stored_key_or_a_loopback_endpoint()
+    {
+        var stored = new AiSettingsDialogViewModel(new AiSettingsDraft
+        {
+            HasStoredKey = true,
+            BaseUrl = "https://ai.example/v1",
+            Model = "review-model"
+        });
+        var kept = stored.TryCreateDraft();
+        Assert.NotNull(kept);
+        Assert.Equal(string.Empty, kept.ApiKey);
+        Assert.Equal("Stored", stored.StoredKeyBadge);
+
+        var local = new AiSettingsDialogViewModel(new AiSettingsDraft());
+        local.BaseUrl = "http://127.0.0.1:11434/v1";
+        local.Model = "local-model";
+        Assert.NotNull(local.TryCreateDraft());
+        Assert.Equal("Not stored", local.StoredKeyBadge);
+    }
+
+    [AvaloniaFact]
+    public void Ai_settings_dialog_masks_the_key_field()
+    {
+        var dialog = new AiSettingsDialog(new AiSettingsDialogViewModel(new AiSettingsDraft
+        {
+            BaseUrl = "https://ai.example/v1",
+            Model = "review-model"
+        }));
+
+        var box = dialog.FindControl<TextBox>("ApiKeyBox");
+
+        Assert.NotNull(box);
+        Assert.NotEqual('\0', box.PasswordChar);
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_drawer_keeps_the_chatbot_and_the_one_click_shortcuts()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "docs", "srs.md"), AiDocument);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(new FakeAiAssistant()));
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.ShowItemTemplateCommand.Execute(null);
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            viewModel.ShowAiPanelCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            var drawer = view.FindControl<Border>("AiDrawer");
+            Assert.NotNull(drawer);
+            Assert.True(drawer.IsVisible);
+
+            // The chatbot itself stays: Ask / Propose changes mode switches are unchanged.
+            var buttons = drawer.GetVisualDescendants().OfType<Button>().ToList();
+            Assert.Contains(buttons, button => Equals(button.Content, "Ask"));
+            Assert.Contains(buttons, button => Equals(button.Content, "Propose changes"));
+            Assert.Contains(buttons, button => Equals(button.Content, "Send"));
+
+            // The one-click shortcuts keep pointing at the same commands as AI draft / AI review.
+            var draftCopy = view.FindControl<Button>("AiDraftCopyButton");
+            var reviewCopy = view.FindControl<Button>("AiReviewCopyButton");
+            Assert.NotNull(draftCopy);
+            Assert.NotNull(reviewCopy);
+            Assert.Same(viewModel.AiDraftCommand, draftCopy.Command);
+            Assert.Same(viewModel.AiReviewCommand, reviewCopy.Command);
+            Assert.True(draftCopy.IsVisible);
+            Assert.True(reviewCopy.IsVisible);
         }
         finally
         {

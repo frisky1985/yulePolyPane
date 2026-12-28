@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PolyPane.App.ViewModels"
+        x:Class="PolyPane.App.Views.AiSettingsDialog"
+        x:DataType="vm:AiSettingsDialogViewModel"
+        Width="500"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Title="{Binding Title}"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        KeyDown="OnKeyDown">
+  <StackPanel Margin="22" Spacing="12">
+    <TextBlock Text="Connect an AI model" FontSize="20" FontWeight="SemiBold" />
+    <TextBlock Text="PolyPane talks to an OpenAI-compatible chat completions endpoint. Drafts and reviews stay advisory; no file is written without Apply."
+               FontSize="11"
+               TextWrapping="Wrap"
+               Foreground="{DynamicResource MutedTextBrush}" />
+
+    <StackPanel Spacing="4">
+      <TextBlock Text="Base URL" FontSize="11" FontWeight="SemiBold" />
+      <TextBox x:Name="BaseUrlBox"
+               Text="{Binding BaseUrl}"
+               Watermark="https://ark.cn-beijing.volces.com/api/coding/v3" />
+    </StackPanel>
+
+    <StackPanel Spacing="4">
+      <TextBlock Text="Model" FontSize="11" FontWeight="SemiBold" />
+      <TextBox Text="{Binding Model}" Watermark="ark-code-latest" />
+    </StackPanel>
+
+    <StackPanel Spacing="4">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="API key" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Border Grid.Column="1"
+                Background="{DynamicResource SurfaceAltBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="3"
+                Padding="6,1">
+          <TextBlock Text="{Binding StoredKeyBadge}" FontSize="10" />
+        </Border>
+      </Grid>
+      <TextBox x:Name="ApiKeyBox"
+               Text="{Binding ApiKey}"
+               PasswordChar="●"
+               Watermark="sk-..." />
+      <TextBlock Text="{Binding KeyHint}"
+                 FontSize="10"
+                 TextWrapping="Wrap"
+                 Foreground="{DynamicResource MutedTextBrush}" />
+    </StackPanel>
+
+    <TextBlock Text="{Binding EndpointHint}"
+               FontSize="10"
+               TextWrapping="Wrap"
+               Foreground="{DynamicResource MutedTextBrush}" />
+    <TextBlock Text="{Binding ErrorText}"
+               FontSize="11"
+               TextWrapping="Wrap"
+               Foreground="{DynamicResource ErrorBrush}" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+      <Button Content="Cancel" Click="OnCancelClick" />
+      <Button Content="Save" Classes="primary" Click="OnSaveClick" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

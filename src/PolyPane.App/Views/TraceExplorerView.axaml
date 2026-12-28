@@ -1210,13 +1210,24 @@
                              TextWrapping="Wrap"
                              MinHeight="90"
                              MaxHeight="180" />
-                    <Button x:Name="AiDraftButton"
-                            Content="AI draft"
-                            HorizontalAlignment="Left"
-                            IsVisible="{Binding HasAi}"
-                            IsEnabled="{Binding !IsAiBusy}"
-                            Command="{Binding AiDraftCommand}"
-                            ToolTip.Tip="Fill BODY with advisory AI draft text. Nothing is written until you select Create Markdown." />
+                    <WrapPanel Margin="0,2,0,0">
+                      <Button x:Name="AiDraftButton"
+                              Classes="ai"
+                              Content="AI draft"
+                              IsVisible="{Binding HasAi}"
+                              IsEnabled="{Binding !IsAiBusy}"
+                              Command="{Binding AiDraftCommand}"
+                              ToolTip.Tip="Fill BODY with advisory AI draft text. Nothing is written until you select Create Markdown." />
+                      <Button Classes="primary"
+                              Content="Create Markdown"
+                              Command="{Binding CreateFromTemplateCommand}" />
+                      <TextBlock Text="DISK: unchanged until Create Markdown"
+                                 FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                 FontSize="10"
+                                 VerticalAlignment="Center"
+                                 Margin="8,0,0,0"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                    </WrapPanel>
                     <TextBlock Text="{Binding AiStatusText}"
                                IsVisible="{Binding HasAi}"
                                FontSize="10"
@@ -1226,10 +1237,6 @@
                                FontSize="11"
                                Foreground="{DynamicResource ErrorBrush}"
                                TextWrapping="Wrap" />
-                    <Button Classes="primary"
-                            Content="Create Markdown"
-                            HorizontalAlignment="Left"
-                            Command="{Binding CreateFromTemplateCommand}" />
                   </StackPanel>
                 </Border>
 
@@ -2306,6 +2313,19 @@
                           </StackPanel>
                         </Grid>
                         <WrapPanel>
+                          <Button x:Name="AiReviewButton"
+                                  Classes="ai"
+                                  Content="AI review"
+                                  IsVisible="{Binding HasAi}"
+                                  IsEnabled="{Binding !IsAiBusy}"
+                                  Command="{Binding AiReviewCommand}"
+                                  ToolTip.Tip="Show advisory AI findings with source lines. Never edits or approves this document." />
+                          <Button Content="Version diff"
+                                  Command="{Binding LoadDocumentDiffCommand}"
+                                  ToolTip.Tip="Compare this Markdown with the frozen baseline copy" />
+                          <Button Content="Draft from baseline"
+                                  Command="{Binding CreateDocumentDraftCommand}"
+                                  ToolTip.Tip="Create a new Draft with a new id and supersedes; the frozen baseline is never changed" />
                           <Button Content="Submit"
                                   Command="{Binding ApplyDocumentTransitionCommand}"
                                   CommandParameter="SubmitForReview"
@@ -2332,12 +2352,6 @@
                                    Text="{Binding DocumentLifecycleNotice}"
                                    TextWrapping="Wrap" />
                         <WrapPanel>
-                          <Button x:Name="AiReviewButton"
-                                  Content="AI review"
-                                  IsVisible="{Binding HasAi}"
-                                  IsEnabled="{Binding !IsAiBusy}"
-                                  Command="{Binding AiReviewCommand}"
-                                  ToolTip.Tip="Show advisory AI findings with source lines. Never edits or approves this document." />
                           <Button x:Name="AiAskButton"
                                   Content="Ask AI"
                                   IsVisible="{Binding HasAi}"
@@ -2348,12 +2362,6 @@
                                   IsVisible="{Binding HasAi}"
                                   Command="{Binding ShowAiProposeChangeCommand}"
                                   ToolTip.Tip="Describe a change and review the diff before anything is written" />
-                          <Button Content="Version diff"
-                                  Command="{Binding LoadDocumentDiffCommand}"
-                                  ToolTip.Tip="Compare this Markdown with the frozen baseline copy" />
-                          <Button Content="Draft from baseline"
-                                  Command="{Binding CreateDocumentDraftCommand}"
-                                  ToolTip.Tip="Create a new Draft with a new id and supersedes; the frozen baseline is never changed" />
                           <Button Content="Request team approval"
                                   Command="{Binding RequestDocumentApprovalCommand}"
                                   ToolTip.Tip="Ask the team workflow to approve this document at the current revision; four-eye rules stay server-side" />
@@ -2860,15 +2868,34 @@
           </StackPanel>
         </Border>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="12,8,12,0">
-          <Button Content="Ask"
-                  Classes="mode"
-                  Classes.on="{Binding !IsAiProposeMode}"
-                  Command="{Binding ShowAiAskModeCommand}" />
-          <Button Content="Propose changes"
-                  Classes="mode"
-                  Classes.on="{Binding IsAiProposeMode}"
-                  Command="{Binding ShowAiProposeModeCommand}" />
+        <StackPanel Grid.Row="2" Spacing="6" Margin="12,8,12,0">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="Ask"
+                    Classes="mode"
+                    Classes.on="{Binding !IsAiProposeMode}"
+                    Command="{Binding ShowAiAskModeCommand}" />
+            <Button Content="Propose changes"
+                    Classes="mode"
+                    Classes.on="{Binding IsAiProposeMode}"
+                    Command="{Binding ShowAiProposeModeCommand}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="eyebrow"
+                       Text="SHORTCUTS"
+                       VerticalAlignment="Center" />
+            <Button x:Name="AiDraftCopyButton"
+                    Content="Draft item"
+                    IsVisible="{Binding IsAuthoring}"
+                    IsEnabled="{Binding !IsAiBusy}"
+                    Command="{Binding AiDraftCommand}"
+                    ToolTip.Tip="Same as AI draft: fill BODY with advisory text. Nothing is written until Create Markdown." />
+            <Button x:Name="AiReviewCopyButton"
+                    Content="Review document"
+                    IsVisible="{Binding HasSelectedDocument}"
+                    IsEnabled="{Binding !IsAiBusy}"
+                    Command="{Binding AiReviewCommand}"
+                    ToolTip.Tip="Same as AI review: advisory findings with source lines. Never edits or approves the document." />
+          </StackPanel>
         </StackPanel>
 
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="12,8">
@@ -2900,15 +2927,24 @@
                                      FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                                      TextWrapping="Wrap"
                                      Text="{}{&#x0a;  &quot;provider&quot;: &quot;volcengine&quot;,&#x0a;  &quot;baseUrl&quot;: &quot;https://ark.cn-beijing.volces.com/api/coding/v3&quot;,&#x0a;  &quot;model&quot;: &quot;ark-code-latest&quot;&#x0a;}" />
-                <TextBlock Text="API key: set POLYPANE_AI_KEY, or put it in .polypane/trace/ai-key with owner-only permissions. Local servers without auth can omit it."
+                <TextBlock Text="{Binding AiKeyHint}"
                            FontSize="10"
                            Foreground="{DynamicResource MutedTextBrush}"
                            TextWrapping="Wrap" />
-                <Button Content="Recheck"
-                        HorizontalAlignment="Left"
-                        FontSize="11"
-                        Command="{Binding RecheckAiCommand}"
-                        ToolTip.Tip="Read the AI configuration again after you create or fix it" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button x:Name="AiConfigureButton"
+                          Content="Configure"
+                          Classes="primary"
+                          HorizontalAlignment="Left"
+                          FontSize="11"
+                          Command="{Binding ConfigureAiCommand}"
+                          ToolTip.Tip="Enter the endpoint, model and API key" />
+                  <Button Content="Recheck"
+                          HorizontalAlignment="Left"
+                          FontSize="11"
+                          Command="{Binding RecheckAiCommand}"
+                          ToolTip.Tip="Read the AI configuration again after you create or fix it" />
+                </StackPanel>
               </StackPanel>
             </Border>
             <ItemsControl ItemsSource="{Binding AiMessages}" IsVisible="{Binding !IsAiProposeMode}">

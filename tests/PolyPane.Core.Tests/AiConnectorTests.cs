@@ -264,14 +264,129 @@ public sealed class AiConnectorTests
         }));
     }
 
+    [Fact]
+    public async Task Config_save_round_trips_without_the_api_key()
+    {
+        using var temp = new TempDirectory();
+        var config = new AiProjectConfig
+        {
+            Provider = "volcengine",
+            BaseUrl = "https://ai.example/v1",
+            Model = "review-model"
+        };
+
+        await AiProjectConfigStore.SaveAsync(temp.Root, config);
+
+        var json = await File.ReadAllTextAsync(AiProjectConfigStore.GetConfigPath(temp.Root));
+        Assert.Contains("\"baseUrl\": \"https://ai.example/v1\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"model\": \"review-model\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("key", json, StringComparison.OrdinalIgnoreCase);
+        var loaded = await AiProjectConfigStore.LoadAsync(temp.Root);
+        Assert.NotNull(loaded);
+        Assert.Equal(config.BaseUrl, loaded.BaseUrl);
+        Assert.Equal(config.Model, loaded.Model);
+        Assert.Equal("volcengine", loaded.Provider);
+    }
+
+    [Fact]
+    public async Task Config_save_rejects_an_endpoint_it_could_not_use()
+    {
+        using var temp = new TempDirectory();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AiProjectConfigStore.SaveAsync(
+            temp.Root,
+            new AiProjectConfig { BaseUrl = "not a url", Model = "review-model" }));
+
+        Assert.Null(await AiProjectConfigStore.LoadAsync(temp.Root));
+    }
+
+    [Fact]
+    public async Task Encrypted_key_store_round_trips_outside_the_repository()
+    {
+        using var project = new TempDirectory();
+        using var secrets = new TempDirectory();
+        var store = new EncryptedAiKeyStore(
+            project.Root,
+            Path.Combine(secrets.Root, "ai-key"));
+
+        await store.SetKeyAsync("  sk-round-trip  ");
+
+        Assert.Equal("sk-round-trip", await store.GetKeyAsync());
+        Assert.True(File.Exists(store.FilePath));
+        Assert.False(store.FilePath.StartsWith(project.Root, StringComparison.Ordinal));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.DoesNotContain(
+                "sk-round-trip",
+                Encoding.UTF8.GetString(await File.ReadAllBytesAsync(store.FilePath)),
+                StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                File.GetUnixFileMode(store.FilePath));
+        }
+
+        await store.RemoveKeyAsync();
+
+        Assert.Null(await store.GetKeyAsync());
+        Assert.False(File.Exists(store.FilePath));
+    }
+
+    [Fact]
+    public async Task Encrypted_key_store_keeps_one_key_per_project()
+    {
+        using var first = new TempDirectory();
+        using var second = new TempDirectory();
+        using var secrets = new TempDirectory();
+        var path = Path.Combine(secrets.Root, "ai-key");
+
+        await new EncryptedAiKeyStore(first.Root, path).SetKeyAsync("first-key");
+        await new EncryptedAiKeyStore(second.Root, path).SetKeyAsync("second-key");
+
+        Assert.Equal("first-key", await new EncryptedAiKeyStore(first.Root, path).GetKeyAsync());
+        Assert.Equal("second-key", await new EncryptedAiKeyStore(second.Root, path).GetKeyAsync());
+
+        await new EncryptedAiKeyStore(first.Root, path).RemoveKeyAsync();
+
+        Assert.Null(await new EncryptedAiKeyStore(first.Root, path).GetKeyAsync());
+        Assert.Equal("second-key", await new EncryptedAiKeyStore(second.Root, path).GetKeyAsync());
+    }
+
+    [Fact]
+    public async Task New_keys_are_written_to_the_encrypted_store_not_the_plain_text_file()
+    {
+        using var project = new TempDirectory();
+        using var secrets = new TempDirectory();
+        var encrypted = new EncryptedAiKeyStore(project.Root, Path.Combine(secrets.Root, "ai-key"));
+        var legacy = new FileAiKeyStore(project.Root);
+        await legacy.SetKeyAsync("legacy-key");
+        var store = new LayeredAiKeyStore(encrypted, [encrypted, legacy]);
+
+        Assert.Equal("legacy-key", await store.GetKeyAsync());
+
+        await store.SetKeyAsync("dialog-key");
+
+        Assert.Equal("dialog-key", await store.GetKeyAsync());
+        Assert.Equal("dialog-key", await encrypted.GetKeyAsync());
+        Assert.Equal("legacy-key", await legacy.GetKeyAsync());
+    }
+
+    [Fact]
+    public void Loopback_endpoints_do_not_need_an_api_key()
+    {
+        Assert.True(AiEndpoints.IsLoopback(new AiProjectConfig { BaseUrl = "http://127.0.0.1:11434/v1", Model = "m" }));
+        Assert.True(AiEndpoints.IsLoopback(new AiProjectConfig { BaseUrl = "http://localhost:8080/v1", Model = "m" }));
+        Assert.False(AiEndpoints.IsLoopback(new AiProjectConfig { BaseUrl = "https://ai.example/v1", Model = "m" }));
+    }
+
     private static AiProjectConfig Config() => new()
     {
         Provider = "volcengine",
         BaseUrl = "https://ai.example/v1/",
         Model = "draft-model"
-    };
-
-    private static string ChatResponse(string content) => JsonSerializer.Serialize(new
+    };    private static string ChatResponse(string content) => JsonSerializer.Serialize(new
     {
         model = "server-model",
         choices = new[]

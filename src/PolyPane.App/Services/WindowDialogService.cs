@@ -17,6 +17,12 @@ public sealed class WindowDialogService : IWorkspaceDialogService
         return await dialog.ShowDialog<string?>(RequireOwner());
     }
 
+    public async Task<AiSettingsDraft?> ShowAiSettingsAsync(AiSettingsDraft draft)
+    {
+        var dialog = new AiSettingsDialog(new AiSettingsDialogViewModel(draft));
+        return await dialog.ShowDialog<AiSettingsDraft?>(RequireOwner());
+    }
+
     public async Task<string?> PickFolderAsync(string title)
     {
         var owner = RequireOwner();

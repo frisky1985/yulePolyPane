@@ -19,7 +19,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task<string?>> _pickImportFile;
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
+    private readonly Func<AiSettingsDraft, Task<AiSettingsDraft?>> _configureAi;
+    private readonly Func<string, IAiKeyStore> _aiKeyStoreFactory;
     private IAiAssistant? _aiAssistant;
+    private AiProjectConfig? _aiConfig;
     private readonly AiConversation _aiConversation = new();
     private CancellationTokenSource? _aiCancellation;
     private AiProposal? _pendingAiProposal;
@@ -500,7 +503,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<Task<string?>>? pickFolder = null,
         Func<string, Task<string?>>? pickImportFile = null,
         Func<string, Task<string?>>? pickExcelTemplate = null,
-        Func<string, CancellationToken, Task<IAiAssistant?>>? aiAssistantFactory = null)
+        Func<string, CancellationToken, Task<IAiAssistant?>>? aiAssistantFactory = null,
+        Func<AiSettingsDraft, Task<AiSettingsDraft?>>? configureAi = null,
+        Func<string, IAiKeyStore>? aiKeyStoreFactory = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
@@ -508,6 +513,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
+        _configureAi = configureAi ?? (_ => Task.FromResult<AiSettingsDraft?>(null));
+        _aiKeyStoreFactory = aiKeyStoreFactory ?? AiKeyStores.CreateForProject;
         _aiAssistantFactory = aiAssistantFactory ??
                               (async (root, cancellationToken) =>
                                   await AiAssistant.CreateForProjectAsync(root, cancellationToken));
@@ -1456,14 +1463,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         AddCurrentAiContext();
         AiStatusText = HasAi
             ? "The model sees only the context labels above. Nothing is written without Apply."
-            : $"AI is not available yet. {AiConfigError} Create {AiSetupPath} and scan again.";
+            : $"AI is not available yet. {AiConfigError} Use Configure to add the endpoint and key.";
     }
 
     [RelayCommand]
     private async Task RecheckAiAsync()
     {
-        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
-        if (string.IsNullOrWhiteSpace(root))
+        if (ResolveAiRoot() is not { } root)
         {
             AiStatusText = "Open and scan a project folder first.";
             return;
@@ -1473,14 +1479,88 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             await RefreshAiAsync(root, CancellationToken.None);
-            AiStatusText = HasAi
-                ? "AI is configured for this project. Ask a question or describe a change."
-                : $"AI is still unavailable. {AiConfigError}";
         }
         finally
         {
             IsAiBusy = false;
         }
+
+        if (NeedsAiSetup)
+        {
+            AiStatusText = HasAi
+                ? "No API key is stored yet. Finish the AI setup in the dialog."
+                : $"AI is not available yet. {AiConfigError}";
+            await ShowAiSettingsAsync(root);
+            return;
+        }
+
+        AiStatusText = "AI is configured for this project. Ask a question or describe a change.";
+    }
+
+    [RelayCommand]
+    private async Task ConfigureAiAsync()
+    {
+        if (ResolveAiRoot() is not { } root)
+        {
+            AiStatusText = "Open and scan a project folder first.";
+            return;
+        }
+
+        await ShowAiSettingsAsync(root);
+    }
+
+    private string? ResolveAiRoot()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        return string.IsNullOrWhiteSpace(root) ? null : root;
+    }
+
+    /// <summary>
+    /// True when the endpoint or the key is missing. A loopback endpoint is exempt from the
+    /// key because local model servers usually run without authentication.
+    /// </summary>
+    private bool NeedsAiSetup =>
+        !HasAi || (!HasAiKey && (_aiConfig is null || !AiEndpoints.IsLoopback(_aiConfig)));
+
+    private async Task ShowAiSettingsAsync(string root)
+    {
+        var current = _aiConfig ?? new AiProjectConfig();
+        var draft = await _configureAi(new AiSettingsDraft
+        {
+            BaseUrl = current.BaseUrl,
+            Model = current.Model,
+            ApiKey = string.Empty,
+            HasStoredKey = HasAiKey
+        });
+        if (draft is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await AiProjectConfigStore.SaveAsync(root, new AiProjectConfig
+            {
+                Provider = current.Provider,
+                BaseUrl = draft.BaseUrl.Trim(),
+                Model = draft.Model.Trim()
+            });
+            if (!string.IsNullOrWhiteSpace(draft.ApiKey))
+            {
+                await _aiKeyStoreFactory(root).SetKeyAsync(draft.ApiKey);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or NotSupportedException)
+        {
+            AiStatusText = $"Saving the AI configuration failed: {exception.Message}";
+            return;
+        }
+
+        await RefreshAiAsync(root, CancellationToken.None);
+        AiStatusText = HasAi
+            ? $"AI is configured for this project. The API key is kept in {EncryptedAiKeyStore.ProtectionDescription}."
+            : $"AI configuration was saved to {AiSetupPath}, but it cannot be used yet. {AiConfigError}";
     }
 
     [RelayCommand]
@@ -1895,7 +1975,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         _aiAssistant = null;
+        _aiConfig = null;
         HasAi = false;
+        HasAiKey = false;
         AiStatusText = string.Empty;
         AiConfigError = string.Empty;
         ClearAiReview();
@@ -1912,6 +1994,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         OnPropertyChanged(nameof(AiSetupPath));
         try
         {
+            _aiConfig = await AiProjectConfigStore.LoadAsync(root, cancellationToken);
+            HasAiKey = await _aiKeyStoreFactory(root).GetKeyAsync(cancellationToken) is not null;
             _aiAssistant = await _aiAssistantFactory(root, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             HasAi = _aiAssistant is not null;
@@ -2429,6 +2513,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanSendAi))]
     private bool _hasAi;
 
+    /// <summary>True when an API key resolves from the environment or the encrypted store.</summary>
+    [ObservableProperty]
+    private bool _hasAiKey;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendAi))]
     private bool _isAiBusy;
@@ -2441,6 +2529,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public string AiSetupPath => _scannedRoot.Length == 0
         ? ".polypane/trace/ai.json"
         : AiProjectConfigStore.GetConfigPath(_scannedRoot);
+
+    /// <summary>Explains where the settings dialog keeps the key. Never contains the key itself.</summary>
+    public string AiKeyHint =>
+        $"API key: entered in Configure and kept in {EncryptedAiKeyStore.ProtectionDescription}. POLYPANE_AI_KEY still works and takes precedence.";
 
     [ObservableProperty]
     private string _aiStatusText = string.Empty;
