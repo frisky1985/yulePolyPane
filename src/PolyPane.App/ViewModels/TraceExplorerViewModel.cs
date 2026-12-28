@@ -1326,7 +1326,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private async Task AiDraftAsync()
     {
-        if (!IsAuthoring || IsAiBusy || _aiAssistant is not { } assistant)
+        if (!IsAuthoring || IsAiBusy)
         {
             return;
         }
@@ -1335,6 +1335,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(root))
         {
             TemplateStatusText = "Open a project folder before requesting an AI draft.";
+            return;
+        }
+
+        if (!await EnsureAiConfiguredAsync(root) || _aiAssistant is not { } assistant)
+        {
             return;
         }
 
@@ -1386,7 +1391,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private async Task AiReviewAsync()
     {
-        if (SelectedDocument is not { } selected || IsAiBusy || _aiAssistant is not { } assistant)
+        if (SelectedDocument is not { } selected || IsAiBusy)
         {
             return;
         }
@@ -1394,6 +1399,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         if (_scannedRoot.Length == 0)
         {
             AiStatusText = "Open a project folder before requesting an AI review. No changes were written.";
+            return;
+        }
+
+        if (!await EnsureAiConfiguredAsync(_scannedRoot) || _aiAssistant is not { } assistant)
+        {
             return;
         }
 
@@ -1563,6 +1573,27 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             : $"AI configuration was saved to {AiSetupPath}, but it cannot be used yet. {AiConfigError}";
     }
 
+    /// <summary>
+    /// A quick entry never fails silently: when AI is not configured yet, the settings dialog
+    /// opens first and the caller continues once an assistant is available.
+    /// </summary>
+    private async Task<bool> EnsureAiConfiguredAsync(string root)
+    {
+        if (_aiAssistant is not null)
+        {
+            return true;
+        }
+
+        await ShowAiSettingsAsync(root);
+        if (_aiAssistant is not null)
+        {
+            return true;
+        }
+
+        AiStatusText = $"AI is not configured yet. {AiConfigError} Use Configure to add the endpoint and key.";
+        return false;
+    }
+
     [RelayCommand]
     private void CloseAiPanel() => IsAiPanelOpen = false;
 
@@ -1577,6 +1608,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     {
         if (!HasAi)
         {
+            IsAiPanelOpen = true;
+            AddCurrentAiContext();
+            AiStatusText = $"AI is not available yet. {AiConfigError} Use Configure to add the endpoint and key.";
             return;
         }
 

@@ -729,9 +729,10 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Ai_controls_are_hidden_without_config_and_wired_when_available()
+    public async Task Ai_quick_entries_stay_visible_without_config_and_ask_for_the_settings()
     {
         using var temp = new TempDirectory();
+        using var secrets = new TempDirectory();
         await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
         Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
         await File.WriteAllTextAsync(Path.Combine(temp.Root, "docs", "doc.md"), """
@@ -739,31 +740,27 @@ public sealed class TraceExplorerViewModelTests
             {"id":"DOC-1","version":"1.0","status":"Draft"}
             ```
             """);
-        var withoutAi = new TraceExplorerViewModel(
-            () => temp.Root,
-            _ => Task.CompletedTask,
-            _ => { });
-        await withoutAi.ScanAsync(temp.Root);
-        var firstView = new TraceExplorerView { DataContext = withoutAi };
-        var firstWindow = new Window { Width = 1500, Height = 900, Content = firstView };
-        try
-        {
-            firstWindow.Show();
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(withoutAi.HasAi);
-            Assert.False(firstView.FindControl<Button>("AiDraftButton")!.IsVisible);
-            Assert.False(firstView.FindControl<Button>("AiReviewButton")!.IsVisible);
-        }
-        finally
-        {
-            firstWindow.Close();
-        }
-
+        var drafts = new List<AiSettingsDraft>();
+        var keyStore = new EncryptedAiKeyStore(temp.Root, Path.Combine(secrets.Root, "ai-key"));
         var viewModel = new TraceExplorerViewModel(
             () => temp.Root,
             _ => Task.CompletedTask,
             _ => { },
-            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(new FakeAiAssistant()));
+            aiAssistantFactory: async (root, cancellationToken) =>
+                await AiProjectConfigStore.LoadAsync(root, cancellationToken) is null
+                    ? null
+                    : new FakeAiAssistant(),
+            configureAi: draft =>
+            {
+                drafts.Add(draft);
+                return Task.FromResult<AiSettingsDraft?>(new AiSettingsDraft
+                {
+                    BaseUrl = "https://ai.example/v1",
+                    Model = "review-model",
+                    ApiKey = "sk-quick-entry"
+                });
+            },
+            aiKeyStoreFactory: _ => keyStore);
         await viewModel.ScanAsync(temp.Root);
         viewModel.ShowItemTemplateCommand.Execute(null);
         var view = new TraceExplorerView { DataContext = viewModel };
@@ -772,6 +769,8 @@ public sealed class TraceExplorerViewModelTests
         {
             window.Show();
             Dispatcher.UIThread.RunJobs();
+
+            Assert.False(viewModel.HasAi);
             var draft = view.FindControl<Button>("AiDraftButton");
             var review = view.FindControl<Button>("AiReviewButton");
             Assert.NotNull(draft);
@@ -780,11 +779,22 @@ public sealed class TraceExplorerViewModelTests
             Assert.True(review.IsVisible);
             Assert.Same(viewModel.AiDraftCommand, draft.Command);
             Assert.Same(viewModel.AiReviewCommand, review.Command);
+            Assert.True(view.FindControl<Button>("AiAskButton")!.IsVisible);
+            Assert.True(view.FindControl<Button>("AiProposeButton")!.IsVisible);
         }
         finally
         {
             window.Close();
         }
+
+        viewModel.TemplateId = "SYSR-901";
+        await viewModel.AiDraftCommand.ExecuteAsync(null);
+
+        Assert.Single(drafts);
+        Assert.True(viewModel.HasAi);
+        Assert.Equal("sk-quick-entry", await keyStore.GetKeyAsync());
+        Assert.NotEqual(string.Empty, viewModel.TemplateBody);
+        Assert.Contains("No file written", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
     }
 
     [AvaloniaFact]

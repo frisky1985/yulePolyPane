@@ -1,6 +1,6 @@
 # AI 入口与配置：draft / review / 对话三入口并存与本地配置
 
-- 状态：已实现，随 v2.31.0 发布
+- 状态：已实现，随 v2.31.1 发布（v2.31.0 首版把两个快捷入口按 `HasAi` 隐藏，用户实际只看到对话入口，v2.31.1 改为常驻）
 - 前置：v2.27.0 的 `AI draft` / `AI review`，v2.28.0 的 AI 对话抽屉
 - 关联：[路线图](../../ROADMAP.md)、[AI 助手面板](./2026-12-28-ai-chat-assistant.md)、[仓库约定](../../AGENTS.md)
 
@@ -34,9 +34,9 @@
 
 | 入口 | 位置 | 一次点击后发生什么 | 写盘边界 | 可见性门控 |
 | --- | --- | --- | --- | --- |
-| `AI draft` | AUTHORING 卡片，与 `Create Markdown` 同排，右侧固定提示 `DISK: unchanged until Create Markdown` | 只把草稿正文回填 `BODY`，状态显示模型与内容哈希 | **不写盘**；仍由人工点 `Create Markdown` 经 `TraceTemplateWriter` 落盘并保持 `Draft` | `HasAi` |
-| `AI review` | 文档面板生命周期动作行首位 | 只输出带 `file:line` 的建议列表 | **不修改**文件、生命周期与基线 | `HasAi` 且已选中文档 |
-| AI 对话 | 工具栏 `AI`（常驻）→ 右侧抽屉 | `Ask` 追问；`Propose changes` 生成锚定替换提案，看 diff 后 `Apply` | 对话本身不写盘；只有 `Apply` 才原子写盘并重扫，`ProseHash` 不符即整份拒绝 | 工具栏常驻；`Send` 需 `HasAi` |
+| `AI draft` | AUTHORING 卡片，与 `Create Markdown` 同排，右侧固定提示 `DISK: unchanged until Create Markdown` | 只把草稿正文回填 `BODY`，状态显示模型与内容哈希 | **不写盘**；仍由人工点 `Create Markdown` 经 `TraceTemplateWriter` 落盘并保持 `Draft` | 常驻；未配置时点击先打开配置框，保存后继续出草稿 |
+| `AI review` | 文档面板生命周期动作行首位 | 只输出带 `file:line` 的建议列表 | **不修改**文件、生命周期与基线 | 常驻（选中受控文档时）；未配置时点击先打开配置框，保存后继续出建议 |
+| AI 对话 | 工具栏 `AI`（常驻）→ 右侧抽屉 | `Ask` 追问；`Propose changes` 生成锚定替换提案，看 diff 后 `Apply` | 对话本身不写盘；只有 `Apply` 才原子写盘并重扫，`ProseHash` 不符即整份拒绝 | 工具栏常驻；未配置时抽屉展示配置面板，`Send` 禁用 |
 
 抽屉内的 `SHORTCUTS` 行提供 `Draft item` / `Review document` 两个**副本**：直接绑定 `AiDraftCommand` / `AiReviewCommand`，逻辑只有一份，可见性分别沿用 `IsAuthoring` 与 `HasSelectedDocument`。它们的目的是让习惯待在抽屉里的用户不必回到原位，而不是把原入口搬走。
 
@@ -83,9 +83,10 @@
 ## 6. 不变量
 
 - 三套入口共用同一个 `IAiAssistant` 实例、同一个 `HasAi` 门控与 `IsAiBusy` 互斥。
+- 四个 AI 按钮（`AI draft`、`AI review`、`Ask AI`、`Propose change`）**一律常驻**：未配置时点击不会静默失败，而是先打开配置框，保存成功后同一次点击继续完成原动作；取消则只在状态栏说明原因。只有 `Send` 按 `HasAi` 禁用（抽屉内已有配置面板）。
 - 项目内容按不可信数据处理：拒绝生成声明块、合规分数与虚假证据。
 - 审计只记模型名、目标、哈希与结果：`ai.draft`、`ai.review`、`ai.chat`、`ai.propose`、`ai.apply`。
-- 未配置时 `AI draft`、`AI review`、`Ask AI`、`Propose change` 隐藏（避免必然失败的按钮），工具栏 `AI` 常驻并在抽屉里说明原因与配置入口。
+- 未配置时 `AI draft`、`AI review`、`Ask AI`、`Propose change` 不再隐藏，点击即进入配置；工具栏 `AI` 常驻并在抽屉里说明原因与配置入口。
 
 ## 7. 验收标准
 
@@ -94,7 +95,7 @@
 3. 输入修改要求只产生提案，磁盘与基线不变。
 4. diff 可逐条检查，`Apply` 后文件仅按提案变化并重扫。
 5. 声明块在任何提案中都无法被修改；外部改动能阻止应用。
-6. 无配置、离线、服务异常时工具栏 `AI` 仍可打开并说明原因，既有功能不受影响。
+6. 无配置、离线、服务异常时四个 AI 按钮仍然可见可点：未配置时先弹配置框，取消后状态栏说明原因；既有功能不受影响。
 7. 抽屉从未打开过的会话里，`AI draft` 一次点击回填 BODY 且不写盘，随后 `Create Markdown` 才落盘并保持 `Draft`。
 8. 抽屉从未打开过时，`AI review` 一次点击产出建议，文件、生命周期与基线字节不变。
 9. 未配置的文件夹里点 `Recheck` 会弹出 AI 配置框；填写并保存后无需手写 `ai.json` 即可用；`ai.json` 与界面文本都不含 key。
@@ -119,6 +120,7 @@ App（`tests/PolyPane.App.Tests/TraceExplorerViewModelTests.cs`）：
 - `Ai_settings_dialog_requires_a_key_for_remote_endpoints`
 - `Ai_settings_dialog_accepts_a_stored_key_or_a_loopback_endpoint`
 - `Ai_settings_dialog_masks_the_key_field`
+- `Ai_quick_entries_stay_visible_without_config_and_ask_for_the_settings`：未配置时 `AI draft` / `AI review` / `Ask AI` / `Propose change` 仍可见，点 `AI draft` 先弹配置框并继续出草稿。
 - `Ai_drawer_keeps_the_chatbot_and_the_one_click_shortcuts`
 
 结果：`dotnet test PolyPane.slnx -c Release` 通过（Core 558、App 43），`dotnet build PolyPane.slnx -c Release` 0 警告 0 错误。

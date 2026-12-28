@@ -1214,10 +1214,9 @@
                       <Button x:Name="AiDraftButton"
                               Classes="ai"
                               Content="AI draft"
-                              IsVisible="{Binding HasAi}"
                               IsEnabled="{Binding !IsAiBusy}"
                               Command="{Binding AiDraftCommand}"
-                              ToolTip.Tip="Fill BODY with advisory AI draft text. Nothing is written until you select Create Markdown." />
+                              ToolTip.Tip="Fill BODY with advisory AI draft text. Nothing is written until you select Create Markdown. Asks for the AI settings first when they are missing." />
                       <Button Classes="primary"
                               Content="Create Markdown"
                               Command="{Binding CreateFromTemplateCommand}" />
@@ -1229,7 +1228,6 @@
                                  Foreground="{DynamicResource MutedTextBrush}" />
                     </WrapPanel>
                     <TextBlock Text="{Binding AiStatusText}"
-                               IsVisible="{Binding HasAi}"
                                FontSize="10"
                                Foreground="{DynamicResource MutedTextBrush}"
                                TextWrapping="Wrap" />
@@ -2316,10 +2314,9 @@
                           <Button x:Name="AiReviewButton"
                                   Classes="ai"
                                   Content="AI review"
-                                  IsVisible="{Binding HasAi}"
                                   IsEnabled="{Binding !IsAiBusy}"
                                   Command="{Binding AiReviewCommand}"
-                                  ToolTip.Tip="Show advisory AI findings with source lines. Never edits or approves this document." />
+                                  ToolTip.Tip="Show advisory AI findings with source lines. Never edits or approves this document. Asks for the AI settings first when they are missing." />
                           <Button Content="Version diff"
                                   Command="{Binding LoadDocumentDiffCommand}"
                                   ToolTip.Tip="Compare this Markdown with the frozen baseline copy" />
@@ -2354,12 +2351,10 @@
                         <WrapPanel>
                           <Button x:Name="AiAskButton"
                                   Content="Ask AI"
-                                  IsVisible="{Binding HasAi}"
                                   Command="{Binding ShowAiPanelCommand}"
                                   ToolTip.Tip="Open the AI assistant with this document in context" />
                           <Button x:Name="AiProposeButton"
                                   Content="Propose change"
-                                  IsVisible="{Binding HasAi}"
                                   Command="{Binding ShowAiProposeChangeCommand}"
                                   ToolTip.Tip="Describe a change and review the diff before anything is written" />
                           <Button Content="Request team approval"
