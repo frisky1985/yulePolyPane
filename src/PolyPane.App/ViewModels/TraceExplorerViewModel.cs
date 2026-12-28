@@ -1391,14 +1391,35 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private void ShowAiPanel()
     {
-        if (!HasAi)
+        IsAiPanelOpen = true;
+        AddCurrentAiContext();
+        AiStatusText = HasAi
+            ? "The model sees only the context labels above. Nothing is written without Apply."
+            : $"AI is not available yet. {AiConfigError} Create {AiSetupPath} and scan again.";
+    }
+
+    [RelayCommand]
+    private async Task RecheckAiAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
         {
+            AiStatusText = "Open and scan a project folder first.";
             return;
         }
 
-        IsAiPanelOpen = true;
-        AddCurrentAiContext();
-        AiStatusText = "The model sees only the context labels above. Nothing is written without Apply.";
+        IsAiBusy = true;
+        try
+        {
+            await RefreshAiAsync(root, CancellationToken.None);
+            AiStatusText = HasAi
+                ? "AI is configured for this project. Ask a question or describe a change."
+                : $"AI is still unavailable. {AiConfigError}";
+        }
+        finally
+        {
+            IsAiBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -1815,6 +1836,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _aiAssistant = null;
         HasAi = false;
         AiStatusText = string.Empty;
+        AiConfigError = string.Empty;
         ClearAiReview();
         if (!string.Equals(_aiContextRoot, root, StringComparison.Ordinal))
         {
@@ -1826,6 +1848,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             IsAiPanelOpen = false;
         }
 
+        OnPropertyChanged(nameof(AiSetupPath));
         try
         {
             _aiAssistant = await _aiAssistantFactory(root, cancellationToken);
@@ -1833,13 +1856,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             HasAi = _aiAssistant is not null;
             if (!HasAi)
             {
-                IsAiPanelOpen = false;
+                AiConfigError = $"No AI configuration found at {AiSetupPath}.";
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or System.Text.Json.JsonException)
         {
-            AiStatusText = $"AI unavailable: {exception.Message}";
+            AiConfigError = $"AI configuration is invalid: {exception.Message}";
+            AiStatusText = AiConfigError;
         }
     }
 
@@ -2340,10 +2364,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _templateStatusText = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSendAi))]
     private bool _hasAi;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSendAi))]
     private bool _isAiBusy;
+
+    [ObservableProperty]
+    private string _aiConfigError = string.Empty;
+
+    public bool CanSendAi => HasAi && !IsAiBusy;
+
+    public string AiSetupPath => _scannedRoot.Length == 0
+        ? ".polypane/trace/ai.json"
+        : AiProjectConfigStore.GetConfigPath(_scannedRoot);
 
     [ObservableProperty]
     private string _aiStatusText = string.Empty;

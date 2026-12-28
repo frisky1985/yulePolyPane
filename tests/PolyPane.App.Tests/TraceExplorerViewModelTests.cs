@@ -820,7 +820,7 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Ai_panel_stays_closed_without_configuration()
+    public async Task Ai_entry_stays_visible_and_explains_missing_configuration()
     {
         using var temp = new TempDirectory();
         await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
@@ -829,13 +829,33 @@ public sealed class TraceExplorerViewModelTests
             _ => Task.CompletedTask,
             _ => { });
         await viewModel.ScanAsync(temp.Root);
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
 
-        viewModel.ShowAiPanelCommand.Execute(null);
-        viewModel.ShowAiProposeChangeCommand.Execute(null);
+            var entry = view.FindControl<Button>("AiEntryButton");
+            Assert.NotNull(entry);
+            Assert.True(entry.IsVisible);
+            Assert.Same(viewModel.ShowAiPanelCommand, entry.Command);
+            Assert.False(viewModel.CanSendAi);
 
-        Assert.False(viewModel.HasAi);
-        Assert.False(viewModel.IsAiPanelOpen);
-        Assert.Empty(viewModel.AiContextLabels);
+            viewModel.ShowAiPanelCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(viewModel.IsAiPanelOpen);
+            Assert.False(viewModel.HasAi);
+            Assert.Contains("ai.json", viewModel.AiConfigError, StringComparison.OrdinalIgnoreCase);
+            var setup = view.FindControl<Border>("AiSetupPanel");
+            Assert.NotNull(setup);
+            Assert.True(setup.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]

@@ -194,7 +194,7 @@
                   IsEnabled="{Binding !IsFeishuSyncing}"
                   ToolTip.Tip="Read-only sync of the Feishu tables bound in .polypane/trace/feishu.json" />
           <Button Content="AI"
-                  IsVisible="{Binding HasAi}"
+                  x:Name="AiEntryButton"
                   Command="{Binding ShowAiPanelCommand}"
                   ToolTip.Tip="Open the AI assistant: ask about the current context, or propose a document change" />
           <Button Content="+ Item"
@@ -2801,6 +2801,44 @@
 
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="12,8">
           <StackPanel Spacing="6">
+            <Border x:Name="AiSetupPanel"
+                    IsVisible="{Binding !HasAi}"
+                    Background="{DynamicResource SurfaceAltBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="10">
+              <StackPanel Spacing="6">
+                <TextBlock Text="AI is not configured for this project"
+                           FontWeight="SemiBold"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding AiConfigError}"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="Create this file in the scanned project folder:"
+                           FontSize="10"
+                           TextWrapping="Wrap" />
+                <SelectableTextBlock Text="{Binding AiSetupPath}"
+                                     FontSize="10"
+                                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                     TextWrapping="Wrap" />
+                <SelectableTextBlock FontSize="10"
+                                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                     TextWrapping="Wrap"
+                                     Text="{}{&#x0a;  &quot;provider&quot;: &quot;volcengine&quot;,&#x0a;  &quot;baseUrl&quot;: &quot;https://ark.cn-beijing.volces.com/api/coding/v3&quot;,&#x0a;  &quot;model&quot;: &quot;ark-code-latest&quot;&#x0a;}" />
+                <TextBlock Text="API key: set POLYPANE_AI_KEY, or put it in .polypane/trace/ai-key with owner-only permissions. Local servers without auth can omit it."
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap" />
+                <Button Content="Recheck"
+                        HorizontalAlignment="Left"
+                        FontSize="11"
+                        Command="{Binding RecheckAiCommand}"
+                        ToolTip.Tip="Read the AI configuration again after you create or fix it" />
+              </StackPanel>
+            </Border>
             <ItemsControl ItemsSource="{Binding AiMessages}" IsVisible="{Binding !IsAiProposeMode}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:AiChatMessageViewModel">
@@ -2882,7 +2920,7 @@
                         Command="{Binding CancelAiRequestCommand}" />
                 <Button Classes="primary"
                         Content="Send"
-                        IsEnabled="{Binding !IsAiBusy}"
+                        IsEnabled="{Binding CanSendAi}"
                         Command="{Binding SendAiPromptCommand}" />
               </StackPanel>
             </Grid>
