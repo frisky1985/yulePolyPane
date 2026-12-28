@@ -299,6 +299,24 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _documentsHeader = "DOCUMENTS (0)";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDocumentsView))]
+    private bool _isKnowledgeView;
+
+    [ObservableProperty]
+    private string _knowledgeFilter = string.Empty;
+
+    [ObservableProperty]
+    private string _knowledgeSummary = "No knowledge pages.";
+
+    [ObservableProperty]
+    private string _knowledgeIndexText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasKnowledgePages;
+
+    public bool IsDocumentsView => !IsKnowledgeView;
+
+    [ObservableProperty]
     private string _documentSummary = "No managed documents.";
 
     [ObservableProperty]
@@ -2203,6 +2221,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<TraceBaselineOptionViewModel> BaselineDiffChoices { get; } = [];
     public ObservableCollection<TraceAuditRowViewModel> AuditEntries { get; } = [];
     public ObservableCollection<SupDocumentViewModel> Documents { get; } = [];
+    public ObservableCollection<KnowledgeGroupViewModel> KnowledgeGroups { get; } = [];
     public ObservableCollection<TraceReferenceViewModel> References { get; } = [];
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
     public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
@@ -5898,6 +5917,84 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private void ShowDocuments() => IsKnowledgeView = false;
+
+    [RelayCommand]
+    private void ShowKnowledge() => IsKnowledgeView = true;
+
+    partial void OnKnowledgeFilterChanged(string value) => RebuildKnowledge();
+
+    private void RebuildKnowledge()
+    {
+        KnowledgeGroups.Clear();
+        var pages = _documents.Where(document => document.IsWiki).ToList();
+        var filter = KnowledgeFilter.Trim();
+        var visible = pages
+            .Where(document => filter.Length == 0 || MatchesKnowledgeFilter(document, filter))
+            .ToList();
+        foreach (var group in visible
+                     .GroupBy(KnowledgeGroupKey)
+                     .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var pageGroup = new KnowledgeGroupViewModel(group.Key);
+            foreach (var document in group.OrderBy(item => item.DisplayTitle, StringComparer.OrdinalIgnoreCase))
+            {
+                if (Documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, document.Id)) is { } page)
+                {
+                    pageGroup.Pages.Add(page);
+                }
+            }
+
+            KnowledgeGroups.Add(pageGroup);
+        }
+
+        var unlinked = pages.Count(document => document.Links.Count == 0);
+        var noOwner = pages.Count(document => string.IsNullOrWhiteSpace(document.Owner));
+        var broken = SupDocuments.ValidateLinks(pages, _graph)
+            .Count(diagnostic => diagnostic.Code == TraceDiagnosticCode.UnknownDocumentLink);
+        var tags = pages
+            .SelectMany(document => document.Tags)
+            .GroupBy(tag => tag, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Count())
+            .ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(6)
+            .Select(group => $"{group.Key} ({group.Count()})")
+            .ToList();
+
+        KnowledgeSummary = pages.Count == 0
+            ? "No knowledge pages."
+            : $"{pages.Count} page(s) · {visible.Count} shown";
+        KnowledgeIndexText = pages.Count == 0
+            ? "Add kind: \"wiki\" to a polypane-doc block to publish a knowledge page."
+            : $"not linked {unlinked} · no owner {noOwner} · broken links {broken}" +
+              (tags.Count == 0 ? string.Empty : Environment.NewLine + "tags: " + string.Join(", ", tags));
+        HasKnowledgePages = visible.Count > 0;
+    }
+
+    private static bool MatchesKnowledgeFilter(SupDocument document, string filter) =>
+        document.Id.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+        document.DisplayTitle.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+        document.Source.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+        document.Tags.Any(tag => tag.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+    private string KnowledgeGroupKey(SupDocument document)
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return "(project)";
+        }
+
+        var relative = Path.GetRelativePath(_scannedRoot, document.Source.FilePath);
+        if (relative.StartsWith("..", StringComparison.Ordinal))
+        {
+            return "(project)";
+        }
+
+        var directory = Path.GetDirectoryName(relative);
+        return string.IsNullOrEmpty(directory) ? "(project)" : directory.Replace('\\', '/');
+    }
+
     private void ApplyDocuments(SupDocumentScanResult scan)
     {
         var previousSelection = SelectedDocument?.Id;
@@ -5930,6 +6027,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         FreezeBaselineCommand.NotifyCanExecuteChanged();
         UpdateConfigurationSummary();
         RefreshProcessEvidence();
+        RebuildKnowledge();
     }
 
     private void UpdateConfigurationSummary()
@@ -5969,6 +6067,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     {
         SelectedDocument = Documents.FirstOrDefault(item =>
             string.Equals(item.Id, document.Id, StringComparison.OrdinalIgnoreCase));
+        if (document.IsWiki)
+        {
+            return;
+        }
+
         foreach (var link in document.Links)
         {
             if (_nodesById.TryGetValue(TraceIdentity.CreateKey(link), out var viewModel))
@@ -7987,7 +8090,23 @@ public sealed class SupDocumentViewModel
     public string Detail { get; }
     public bool IsApproved { get; }
     public bool IsUnapproved { get; }
+    public bool IsWiki => Document.IsWiki;
+    public string KindText => IsWiki
+        ? Document.Tags.Count == 0 ? "wiki" : $"wiki · {string.Join(", ", Document.Tags)}"
+        : "requirement";
     public IRelayCommand SelectCommand { get; }
+}
+
+public sealed class KnowledgeGroupViewModel
+{
+    public KnowledgeGroupViewModel(string title)
+    {
+        Title = title;
+    }
+
+    public string Title { get; }
+    public ObservableCollection<SupDocumentViewModel> Pages { get; } = [];
+    public string CountText => Pages.Count == 1 ? "1 page" : $"{Pages.Count} pages";
 }
 
 public sealed class AiChatMessageViewModel

@@ -12,7 +12,7 @@ internal static class TraceReviewOpenXml
 {
     private static readonly string[] ItemHeaders = ["ID", "Kind", "Title", "Process", "Owner", "Status", "Verification", "Revision", "Outgoing links"];
     private static readonly string[] LinkHeaders = ["From", "Relation", "To", "Status", "Provenance"];
-    private static readonly string[] DocumentHeaders = ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"];
+    private static readonly string[] DocumentHeaders = ["ID", "Kind", "Title", "Version", "Status", "Owner", "Approved by", "Links"];
     private static readonly string[] ProcessHeaders = ["Process", "Status", "Items", "Gaps", "Suspect", "Errors"];
     private static readonly string[] CoverageHeaders = ["Requirement", "State", "Verification tests"];
     private static readonly string[] ChainHeaders = ["Requirement", "Design", "Code", "Verification tests", "Breaks"];

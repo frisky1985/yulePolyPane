@@ -2136,6 +2136,22 @@
                                  FontSize="11"
                                  Foreground="{DynamicResource MutedTextBrush}" />
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <Button Classes="mode"
+                              Classes.on="{Binding !IsKnowledgeView}"
+                              Content="Docs"
+                              Command="{Binding ShowDocumentsCommand}" />
+                      <Button Classes="mode"
+                              Classes.on="{Binding IsKnowledgeView}"
+                              Content="Knowledge"
+                              Command="{Binding ShowKnowledgeCommand}" />
+                    </StackPanel>
+                    <TextBox Text="{Binding KnowledgeFilter}"
+                             Watermark="Filter pages by id, title, tag or path"
+                             FontSize="11"
+                             Padding="6,3"
+                             IsVisible="{Binding IsKnowledgeView}" />
+                    <StackPanel IsVisible="{Binding IsDocumentsView}" Spacing="6">
                     <TextBlock Text="No managed documents. Add a fenced polypane-doc block with id, version and status."
                                IsVisible="{Binding !HasDocuments}"
                                FontSize="11"
@@ -2171,6 +2187,61 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                     </ScrollViewer>
+                    </StackPanel>
+                    <StackPanel IsVisible="{Binding IsKnowledgeView}" Spacing="4">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="eyebrow" Text="KNOWLEDGE" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding KnowledgeSummary}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </Grid>
+                      <TextBlock Text="{Binding KnowledgeIndexText}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 TextWrapping="Wrap" />
+                      <ScrollViewer MaxHeight="200"
+                                    VerticalScrollBarVisibility="Auto"
+                                    IsVisible="{Binding HasKnowledgePages}">
+                        <ItemsControl ItemsSource="{Binding KnowledgeGroups}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:KnowledgeGroupViewModel">
+                              <StackPanel Spacing="2" Margin="0,2,0,5">
+                                <Grid ColumnDefinitions="*,Auto">
+                                  <TextBlock Text="{Binding Title}"
+                                             FontSize="11"
+                                             FontWeight="SemiBold"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Grid.Column="1"
+                                             Text="{Binding CountText}"
+                                             FontSize="10"
+                                             Foreground="{DynamicResource MutedTextBrush}" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding Pages}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SupDocumentViewModel">
+                                      <Button Classes="trace-link"
+                                              Command="{Binding SelectCommand}"
+                                              ToolTip.Tip="{Binding Detail}">
+                                        <StackPanel Spacing="1">
+                                          <TextBlock Text="{Binding Title}"
+                                                     FontSize="12"
+                                                     TextTrimming="CharacterEllipsis" />
+                                          <TextBlock Text="{Binding KindText}"
+                                                     FontSize="10"
+                                                     Foreground="{DynamicResource MutedTextBrush}"
+                                                     TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                      </Button>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <Button Content="Scan documents"
                               Command="{Binding ScanDocumentsCommand}"

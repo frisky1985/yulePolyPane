@@ -407,6 +407,7 @@ internal static class TraceReviewContent
             .Select(document => (IReadOnlyList<string>)
             [
                 document.Id,
+                document.Kind,
                 document.DisplayTitle,
                 document.VersionText,
                 document.Status.ToString(),

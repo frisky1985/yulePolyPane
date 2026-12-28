@@ -1032,6 +1032,77 @@ public sealed class TraceExplorerViewModelTests
             });
         }
     }
+
+    [AvaloniaFact]
+    public async Task Knowledge_view_groups_wiki_pages_and_filters_them()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs", "wiki"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "docs", "wiki", "logging.md"),
+            """
+            # Logging Convention
+
+            ```polypane-doc
+            {"id":"WIKI-LOG","title":"Logging Convention","kind":"wiki","tags":["runtime"],"owner":"arch","version":"1.0","status":"Approved","approvedBy":"lead","links":["SYS2-001"]}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.IsDocumentsView);
+        Assert.Single(viewModel.Documents);
+
+        viewModel.ShowKnowledgeCommand.Execute(null);
+
+        Assert.True(viewModel.IsKnowledgeView);
+        var group = Assert.Single(viewModel.KnowledgeGroups);
+        Assert.Equal(Path.Combine("docs", "wiki").Replace('\\', '/'), group.Title);
+        var page = Assert.Single(group.Pages);
+        Assert.True(page.IsWiki);
+        Assert.Contains("runtime", page.KindText, StringComparison.Ordinal);
+        Assert.True(viewModel.HasKnowledgePages);
+
+        viewModel.KnowledgeFilter = "logging";
+        Assert.Single(viewModel.KnowledgeGroups);
+
+        viewModel.KnowledgeFilter = "no-such-page";
+        Assert.Empty(viewModel.KnowledgeGroups);
+        Assert.False(viewModel.HasKnowledgePages);
+    }
+
+    [AvaloniaFact]
+    public async Task Selecting_a_wiki_page_does_not_drive_the_item_pane()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "logging.md"),
+            """
+            ```polypane-doc
+            {"id":"WIKI-LOG","title":"Logging Convention","kind":"wiki","version":"1.0","status":"Approved","links":["SYS2-001"]}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowKnowledgeCommand.Execute(null);
+        var page = Assert.Single(Assert.Single(viewModel.KnowledgeGroups).Pages);
+        var selectionBefore = viewModel.SelectionTitle;
+        page.SelectCommand.Execute(null);
+
+        Assert.Equal("WIKI-LOG", viewModel.SelectedDocument?.Id);
+        Assert.Equal(selectionBefore, viewModel.SelectionTitle);
+    }
 }
 
 /// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>

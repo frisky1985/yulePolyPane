@@ -44,6 +44,34 @@ public static class SupDocumentStatuses
     }
 }
 
+/// <summary>Recognised <c>kind</c> values for managed documents.</summary>
+public static class SupDocumentKinds
+{
+    public const string Requirement = "requirement";
+    public const string Wiki = "wiki";
+
+    public static bool TryNormalize(string? value, out string kind)
+    {
+        kind = Requirement;
+        var text = value?.Trim() ?? string.Empty;
+        if (text.Length == 0 || string.Equals(text, Requirement, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(text, Wiki, StringComparison.OrdinalIgnoreCase))
+        {
+            kind = Wiki;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool IsWiki(string? kind) =>
+        string.Equals(kind?.Trim(), Wiki, StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>
 /// A managed document declared in a fenced <c>polypane-doc</c> block. Documents are
 /// configuration items but never trace nodes; links are validated against the graph.
@@ -57,6 +85,15 @@ public sealed record SupDocument
     public string Owner { get; init; } = string.Empty;
     public string ApprovedBy { get; init; } = string.Empty;
     public IReadOnlyList<string> Links { get; init; } = [];
+
+    /// <summary>Content class, <c>requirement</c> or <c>wiki</c>; omitted means requirement.</summary>
+    public string Kind { get; init; } = SupDocumentKinds.Requirement;
+
+    /// <summary>Free-form labels used for knowledge grouping; never used for rule decisions.</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>Knowledge pages register as configuration items but never supply SUP.7 by default.</summary>
+    public bool IsWiki => SupDocumentKinds.IsWiki(Kind);
 
     /// <summary>
     /// Processes this record provides evidence for. Empty means the legacy default,
@@ -408,8 +445,23 @@ public sealed partial class SupDocumentScanner
                 ? explicitTitle.Trim()
                 : FindHeading(headings, openingIndex, closingIndex);
 
+            var kindText = ReadString(rootElement, "kind");
+            var kind = SupDocumentKinds.Requirement;
+            if (!SupDocumentKinds.TryNormalize(kindText, out kind))
+            {
+                kind = SupDocumentKinds.Requirement;
+                diagnostics.Add(new TraceDiagnostic
+                {
+                    Code = TraceDiagnosticCode.UnknownDocumentKind,
+                    Severity = TraceDiagnosticSeverity.Warning,
+                    NodeId = normalizedId,
+                    Source = source,
+                    Message = $"Document '{normalizedId}' declares the unknown kind '{kindText}'; it is treated as a requirement."
+                });
+            }
+
             var owner = ReadString(rootElement, "owner")?.Trim() ?? string.Empty;
-            var processes = ReadProcesses(rootElement, normalizedId, source, diagnostics);
+            var processes = ReadProcesses(rootElement, normalizedId, source, diagnostics, SupDocumentKinds.IsWiki(kind));
             var evidenceType = ReadString(rootElement, "evidenceType")?.Trim() ?? string.Empty;
             if (evidenceType.Length > 0 &&
                 !Aspice31EvidenceCatalog.AllSlots.Any(slot =>
@@ -450,6 +502,8 @@ public sealed partial class SupDocumentScanner
                 Owner = owner,
                 ApprovedBy = ReadString(rootElement, "approvedBy")?.Trim() ?? string.Empty,
                 Links = links,
+                Kind = kind,
+                Tags = ReadTags(rootElement),
                 Processes = processes,
                 EvidenceType = evidenceType,
                 NotApplicable = notApplicable,
@@ -468,12 +522,17 @@ public sealed partial class SupDocumentScanner
         JsonElement rootElement,
         string documentId,
         TraceSourceLocation source,
-        List<TraceDiagnostic> diagnostics)
+        List<TraceDiagnostic> diagnostics,
+        bool isWiki)
     {
         var processes = new List<string>();
         if (!rootElement.TryGetProperty("processes", out var processesElement))
         {
-            processes.Add("SUP.7");
+            if (!isWiki)
+            {
+                processes.Add("SUP.7");
+            }
+
             return processes;
         }
 
@@ -524,6 +583,32 @@ public sealed partial class SupDocumentScanner
         }
 
         return processes;
+    }
+
+    private static List<string> ReadTags(JsonElement rootElement)
+    {
+        var tags = new List<string>();
+        if (!rootElement.TryGetProperty("tags", out var tagsElement) ||
+            tagsElement.ValueKind != JsonValueKind.Array)
+        {
+            return tags;
+        }
+
+        foreach (var tagElement in tagsElement.EnumerateArray())
+        {
+            if (tagElement.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var tag = tagElement.GetString()?.Trim() ?? string.Empty;
+            if (tag.Length > 0 && !tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+            {
+                tags.Add(tag);
+            }
+        }
+
+        return tags;
     }
 
     private static int FindClosingFence(string[] lines, int start, string openingFence)

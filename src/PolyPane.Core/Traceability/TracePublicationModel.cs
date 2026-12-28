@@ -127,9 +127,9 @@ internal static class TracePublicationModel
             string.Empty,
             true,
             Table(
-                ["ID", "Title", "Version", "Status", "Owner", "Approved by", "Links"],
+                ["ID", "Kind", "Title", "Version", "Status", "Owner", "Approved by", "Links"],
                 TraceReviewContent.DocumentRows(package),
-                [2, 3, 1, 2, 2, 2, 3])));
+                [2, 1, 3, 1, 2, 2, 2, 3])));
         sections.Add(Section(
             "Trace items",
             string.Empty,

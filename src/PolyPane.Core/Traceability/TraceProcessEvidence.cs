@@ -245,7 +245,7 @@ public static class TraceProcessEvidence
     private static bool MatchesSlot(SupDocument document, string process, AspiceEvidenceSlot slot)
     {
         var processes = document.Processes.Count == 0
-            ? (IReadOnlyList<string>)["SUP.7"]
+            ? (IReadOnlyList<string>)(document.IsWiki ? [] : ["SUP.7"])
             : document.Processes;
         if (!processes.Contains(process, StringComparer.OrdinalIgnoreCase))
         {
