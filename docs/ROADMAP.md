@@ -45,6 +45,7 @@
 - [x] M2 扩展: ASPICE 3.1 审计趋势（P3 部分）——`TraceAuditTrends` 仅提供事实计数、审批/文档迁移/验证导入数量与连接器陈旧天数，不含合规分数；组织目录固定版本、ReqIF 导入与 OIDC 待采用需求明确后再实施。
 - [x] M2 扩展: 工具栏创作入口修复——`+ Item` / `+ Doc` 的 AUTHORING 卡片从右栏底部 DELIVER 折叠区移到右栏顶部（SELECTED ITEM 之前），打开时 `BringIntoView` 自动滚到可见位置；字段与命令不变，新增卡片位置与可见性回归测试（v2.26.1）。
 - [x] M2 扩展: AI 助手接入（AI draft / AI review）——`.polypane/trace/ai.json` 声明 OpenAI 兼容端点（可选 `provider` 仅作可读性元数据、`baseUrl`、`model`），密钥走 `POLYPANE_AI_KEY` 或 `0600` 的 `ai-key`；AUTHORING 卡片 `AI draft` 只回填 BODY，写盘仍由人工点击 `Create Markdown` 经 `TraceTemplateWriter` 完成并保持 Draft；文档面板 `AI review` 只输出带 `file:line` 的建议，不修改文件、生命周期或基线；项目内容按不可信数据处理，拒绝生成声明块、合规分数与虚假证据；审计 `ai.draft`/`ai.review` 只记模型名与内容哈希；未配置时两个入口隐藏，离线行为不变（v2.27.0）。
+- [x] M2 扩展: AI 助手面板——右侧抽屉可随时召唤，`Ask` 围绕上下文标签连续问答并引用 `file:line`，`Propose changes` 生成锚定替换提案：`AiProposalText` 只允许正文区唯一命中，任何围栏代码块逐字节不变，`ProseHash` 与磁盘不一致即整份拒绝；人工 `Apply` 才原子写盘并重扫，`Discard` 不动磁盘；会话仅在内存并按 12 条截断，审计 `ai.chat`/`ai.propose`/`ai.apply` 只记模型名与哈希；未配置时工具栏、文档面板与抽屉入口全部隐藏（v2.28.0，见 `docs/staging/specs/2026-12-28-ai-chat-assistant.md`）。
 - [x] M4: 团队服务、PostgreSQL、权限审批、组织级模板与跨项目审计。（M4.1 快照服务、M4.2 角色与四眼审批、M4.3 组织模板与跨项目审计已完成，v2.8.0 收口）
 
 约束：完整 SYS/SWE 的身份、关系和版本语义从 M1 建立；里程碑只划分交付闭环，不允许后续通过重写身份模型补全范围。
