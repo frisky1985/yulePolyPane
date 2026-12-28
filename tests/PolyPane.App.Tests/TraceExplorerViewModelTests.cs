@@ -1103,6 +1103,110 @@ public sealed class TraceExplorerViewModelTests
         Assert.Equal("WIKI-LOG", viewModel.SelectedDocument?.Id);
         Assert.Equal(selectionBefore, viewModel.SelectionTitle);
     }
+
+    [AvaloniaFact]
+    public async Task Graph_view_draws_items_and_documents_and_honours_its_filters()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "docs", "srs.md"),
+            """
+            ```polypane-doc
+            {"id":"DOC-SRS","title":"System specification","version":"1.0","status":"Approved","approvedBy":"lead","links":["SYS3-001"]}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.SetAssuranceViewCommand.Execute("Graph");
+
+        Assert.True(viewModel.IsGraphSelected);
+        Assert.True(viewModel.VModel.IsGraphMode);
+        Assert.Equal(5, viewModel.VModel.GraphNodes.Count(node => !node.IsDocument));
+        Assert.Single(viewModel.VModel.GraphNodes, node => node.IsDocument && node.Id == "DOC-SRS");
+        var sys3 = viewModel.VModel.GraphNodes.First(node => node.Id == "SYS3-001");
+        Assert.True(sys3.HasGap);
+        Assert.DoesNotContain("no_evidence", sys3.GapText, StringComparison.Ordinal);
+        Assert.Contains(viewModel.VModel.GraphNodes, node => node.Id == "SYS5-001" && node.HasGap);
+        Assert.Contains("5 item(s)", viewModel.VModel.GraphCountText, StringComparison.Ordinal);
+
+        viewModel.VModel.ShowGraphDocuments = false;
+
+        Assert.DoesNotContain(viewModel.VModel.GraphNodes, node => node.IsDocument);
+        Assert.Equal(0, viewModel.VModel.GraphMap.DocumentCount);
+
+        viewModel.VModel.ShowGraphDocuments = true;
+        viewModel.VModel.FocusGraphGaps = true;
+
+        var focused = viewModel.VModel.GraphMap;
+        Assert.All(
+            focused.Nodes,
+            node => Assert.True(
+                node.IsGap || focused.Edges.Any(edge => edge.From == node.Key || edge.To == node.Key)));
+    }
+
+    [AvaloniaFact]
+    public async Task Clicking_a_graph_node_selects_the_item_or_the_document()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "docs", "srs.md"),
+            """
+            ```polypane-doc
+            {"id":"DOC-SRS","title":"System specification","version":"1.0","status":"Approved","approvedBy":"lead","links":["SYS3-001"]}
+            ```
+            """);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.SetAssuranceViewCommand.Execute("Graph");
+
+        var item = viewModel.VModel.GraphNodes.First(node => node.Id == "SYS4-001");
+        item.SelectCommand.Execute(null);
+
+        Assert.Equal("SYS4-001", viewModel.SelectedNode?.Id);
+        Assert.True(item.IsSelected);
+        Assert.DoesNotContain(viewModel.VModel.GraphNodes, node => node.IsSelected && node.Id != "SYS4-001");
+
+        var document = viewModel.VModel.GraphNodes.First(node => node.IsDocument);
+        var selectionBefore = viewModel.SelectionTitle;
+        document.SelectCommand.Execute(null);
+
+        Assert.Equal("DOC-SRS", viewModel.SelectedDocument?.Id);
+        Assert.Equal(selectionBefore, viewModel.SelectionTitle);
+    }
+
+    [AvaloniaFact]
+    public async Task Export_graph_writes_a_csv_with_the_visible_nodes()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.SetAssuranceViewCommand.Execute("Graph");
+
+        await viewModel.VModel.ExportGraphCommand.ExecuteAsync(null);
+
+        var path = Assert.Single(Directory.GetFiles(Path.Combine(temp.Root, "exports"), "graph-*.csv"));
+        var lines = await File.ReadAllLinesAsync(path);
+        Assert.Equal(viewModel.VModel.GraphMap.Nodes.Count + 2, lines.Length);
+        Assert.Contains("Lane,Type,Id,Title,Status,Gaps", lines);
+        Assert.Contains("Exported", viewModel.VModel.GraphStatusText, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>

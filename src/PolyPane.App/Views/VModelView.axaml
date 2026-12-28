@@ -184,6 +184,41 @@
       <Setter Property="StrokeThickness" Value="1.4" />
       <Setter Property="Opacity" Value="0.6" />
     </Style>
+    <Style Selector="Border.graphlane">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="Border.graphnode">
+      <Setter Property="Width" Value="104" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Padding" Value="5,2" />
+    </Style>
+    <Style Selector="Border.graphnode.gap">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+      <Setter Property="BorderThickness" Value="1.6" />
+    </Style>
+    <Style Selector="Border.graphnode.document">
+      <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <Style Selector="Border.graphnode.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Path.graphdoc">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="StrokeThickness" Value="1" />
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
     <Style Selector="Button.drill">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -1056,6 +1091,191 @@
                        Foreground="{DynamicResource MutedTextBrush}" />
             <TextBlock Text="No link matches the current filters."
                        IsVisible="{Binding ShowLinkEmpty}"
+                       IsHitTestVisible="False"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       Opacity="0.9" />
+          </Grid>
+        </Grid>
+      </Border>
+
+      <!-- Knowledge graph: items and controlled documents on process swimlanes -->
+      <Border IsVisible="{Binding IsGraphMode}"
+              Height="470"
+              Background="{DynamicResource SurfaceAltBrush}"
+              BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*">
+          <Border Grid.Row="0"
+                  Background="{DynamicResource SurfaceBrush}"
+                  BorderBrush="{DynamicResource BorderBrush}"
+                  BorderThickness="0,0,0,1"
+                  Padding="10,6">
+            <StackPanel Spacing="5">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="GRAPH"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ToggleButton Classes="chip"
+                              Content="Documents"
+                              IsChecked="{Binding ShowGraphDocuments, Mode=TwoWay}"
+                              ToolTip.Tip="Draw controlled documents and the items they link to" />
+                <ToggleButton Classes="chip"
+                              Content="Gaps"
+                              IsChecked="{Binding FocusGraphGaps, Mode=TwoWay}"
+                              ToolTip.Tip="Keep nodes with gaps and their neighbours; nothing is hidden silently" />
+                <TextBlock Text="{Binding GraphCountText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Margin="8,0,0,0"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <Button Classes="mode"
+                        Content="Export CSV"
+                        Command="{Binding ExportGraphCommand}"
+                        ToolTip.Tip="Write the visible graph to exports/graph-*.csv" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="relations"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ItemsControl ItemsSource="{Binding LinkRelationToggles}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:VModelLinkToggleViewModel">
+                      <ToggleButton Classes="chip" Content="{Binding Label}" IsChecked="{Binding IsOn, Mode=TwoWay}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="status"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ItemsControl ItemsSource="{Binding LinkStatusToggles}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" Spacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:VModelLinkToggleViewModel">
+                      <ToggleButton Classes="chip" Content="{Binding Label}" IsChecked="{Binding IsOn, Mode=TwoWay}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" BorderThickness="1.6" BorderBrush="{DynamicResource WarningBrush}" />
+                  <TextBlock Text="gap" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="9" Height="9" CornerRadius="2" VerticalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource SurfaceAltBrush}" />
+                  <TextBlock Text="document" FontSize="9" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+                <TextBlock Text="{Binding GraphSummaryText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding GraphStatusText}"
+                           FontSize="10"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Grid Grid.Row="1" ClipToBounds="True" Background="Transparent">
+            <ScrollViewer x:Name="GraphScroll"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          SizeChanged="OnGraphViewportSizeChanged">
+              <Grid x:Name="GraphCanvas"
+                    Width="{Binding GraphWidth}"
+                    Height="{Binding GraphHeight}">
+                <ItemsControl ItemsSource="{Binding GraphLanes}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <Canvas />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceKnowledgeLaneViewModel">
+                      <Border Classes="graphlane"
+                              Height="{Binding Height}"
+                              Width="{Binding $parent[ItemsControl].((vm:VModelViewModel)DataContext).GraphWidth}">
+                        <Border.RenderTransform>
+                          <TranslateTransform Y="{Binding Y}" />
+                        </Border.RenderTransform>
+                        <TextBlock Text="{Binding Process}"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   MaxWidth="64"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,0,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   ToolTip.Tip="{Binding CountText}" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Path Classes="edge" Data="{Binding GraphSolidGeometry}" />
+                <Path Classes="edge" Data="{Binding GraphDashedGeometry}" StrokeDashArray="5,4" />
+                <Path Classes="edge" Data="{Binding GraphDottedGeometry}" StrokeDashArray="1,3" />
+                <Path Classes="graphdoc" Data="{Binding GraphDocumentGeometry}" StrokeDashArray="2,3" />
+                <ItemsControl ItemsSource="{Binding GraphNodes}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <Canvas />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TraceKnowledgeNodeViewModel">
+                      <Border Classes="graphnode"
+                              Classes.gap="{Binding HasGap}"
+                              Classes.document="{Binding IsDocument}"
+                              Classes.selected="{Binding IsSelected}"
+                              PointerPressed="OnGraphNodePointerPressed"
+                              ToolTip.Tip="{Binding Detail}">
+                        <Border.RenderTransform>
+                          <TranslateTransform X="{Binding X}" Y="{Binding Y}" />
+                        </Border.RenderTransform>
+                        <StackPanel VerticalAlignment="Center" Spacing="0">
+                          <TextBlock Text="{Binding Label}"
+                                     FontSize="10"
+                                     FontWeight="SemiBold"
+                                     HorizontalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding KindText}"
+                                     FontSize="9"
+                                     HorizontalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Grid>
+            </ScrollViewer>
+            <TextBlock Text="Scan a folder to map the trace graph."
+                       IsVisible="{Binding !HasStations}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="No node matches the current filters."
+                       IsVisible="{Binding ShowGraphEmpty}"
                        IsHitTestVisible="False"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"

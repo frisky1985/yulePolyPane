@@ -70,6 +70,17 @@ public partial class VModelView : UserControl
         }
     }
 
+    private void OnGraphViewportSizeChanged(object? sender, SizeChangedEventArgs e) =>
+        ViewModel?.SetGraphViewport(e.NewSize.Width);
+
+    private void OnGraphNodePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: TraceKnowledgeNodeViewModel node })
+        {
+            node.SelectCommand.Execute(null);
+        }
+    }
+
     private void OnLinkNodePointerEntered(object? sender, PointerEventArgs e)
     {
         if (sender is Control { DataContext: VModelLinkNodeViewModel node })

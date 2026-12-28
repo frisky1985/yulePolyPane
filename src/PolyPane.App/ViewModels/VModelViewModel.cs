@@ -16,7 +16,8 @@ public enum AssuranceViewMode
     Grid,
     TraceMatrix,
     Coverage,
-    Evidence
+    Evidence,
+    Graph
 }
 
 public enum VModelStationState
@@ -46,6 +47,8 @@ public sealed partial class VModelViewModel : ObservableObject
     private readonly Action<string> _selectProcess;
     private readonly Action<string>? _selectItem;
     private readonly Func<string?>? _getSelectedItemId;
+    private readonly Action<string>? _selectDocument;
+    private readonly Func<TraceKnowledgeMap, Task<string>>? _exportGraph;
     private VModelLayoutResult _layout = VModelLayout.Build(1100, CanvasHeight);
     private IReadOnlyList<VModelEvidenceSummary> _packages = [];
     private IReadOnlyList<TraceEvidenceCatalogEntry> _catalog = [];
@@ -83,15 +86,30 @@ public sealed partial class VModelViewModel : ObservableObject
     private double _linkPanX;
     private double _linkPanY;
     private string _linkCountText = string.Empty;
+    private IReadOnlyList<SupDocument> _documents = [];
+    private TraceKnowledgeMap _graphMap = TraceKnowledgeMap.Empty(TraceKnowledgeGraph.MinimumWidth);
+    private double _graphViewportWidth;
+    private bool _showGraphDocuments = true;
+    private bool _focusGraphGaps;
+    private string _graphCountText = string.Empty;
+    private string _graphSummaryText = string.Empty;
+    private Geometry _graphSolidGeometry = new StreamGeometry();
+    private Geometry _graphDashedGeometry = new StreamGeometry();
+    private Geometry _graphDottedGeometry = new StreamGeometry();
+    private Geometry _graphDocumentGeometry = new StreamGeometry();
 
     public VModelViewModel(
         Action<string> selectProcess,
         Action<string>? selectItem = null,
-        Func<string?>? getSelectedItemId = null)
+        Func<string?>? getSelectedItemId = null,
+        Action<string>? selectDocument = null,
+        Func<TraceKnowledgeMap, Task<string>>? exportGraph = null)
     {
         _selectProcess = selectProcess;
         _selectItem = selectItem;
         _getSelectedItemId = getSelectedItemId;
+        _selectDocument = selectDocument;
+        _exportGraph = exportGraph;
         TraceMatrix = new TraceMatrixViewModel(selectItem ?? (_ => { }));
 
         foreach (var kind in Enum.GetValues<TraceRelationKind>())
@@ -99,7 +117,7 @@ public sealed partial class VModelViewModel : ObservableObject
             LinkRelationToggles.Add(new VModelLinkToggleViewModel(
                 kind,
                 kind.ToDeclarationName(),
-                RebuildLinkMap));
+                RebuildCanvases));
         }
 
         foreach (var status in Enum.GetValues<TraceLinkStatus>())
@@ -107,7 +125,7 @@ public sealed partial class VModelViewModel : ObservableObject
             LinkStatusToggles.Add(new VModelLinkToggleViewModel(
                 status,
                 status.ToString().ToLowerInvariant(),
-                RebuildLinkMap));
+                RebuildCanvases));
         }
     }
 
@@ -121,6 +139,8 @@ public sealed partial class VModelViewModel : ObservableObject
     public ObservableCollection<VModelMatrixRowViewModel> MatrixRows { get; } = [];
     public ObservableCollection<VModelDrillRowViewModel> DrillRows { get; } = [];
     public ObservableCollection<VModelLinkNodeViewModel> LinkNodes { get; } = [];
+    public ObservableCollection<TraceKnowledgeNodeViewModel> GraphNodes { get; } = [];
+    public ObservableCollection<TraceKnowledgeLaneViewModel> GraphLanes { get; } = [];
 
     /// <summary>Items by process matrix, distinct from the process by evidence package matrix.</summary>
     public TraceMatrixViewModel TraceMatrix { get; }
@@ -591,10 +611,17 @@ public sealed partial class VModelViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLinkMode));
         OnPropertyChanged(nameof(IsGridMode));
         OnPropertyChanged(nameof(IsTraceMatrixMode));
+        OnPropertyChanged(nameof(IsGraphMode));
         OnPropertyChanged(nameof(ShowVCanvas));
         OnPropertyChanged(nameof(ShowVToolbar));
         OnPropertyChanged(nameof(ShowFoldedSummary));
         OnPropertyChanged(nameof(ShowDetail));
+
+        if (mode == AssuranceViewMode.Graph)
+        {
+            // Pick up the current selection and the latest documents when the view opens.
+            BuildGraphMap();
+        }
     }
 
     public void Update(
@@ -611,6 +638,7 @@ public sealed partial class VModelViewModel : ObservableObject
         _graph = graph;
         _baseline = baseline;
         _catalog = catalog ?? [];
+        _documents = documents;
         _packages = [.. _catalog.Select(VModelEvidenceSummary.FromCatalogEntry)];
         var evidenceMap = VModelEvidenceMap.Build(_packages);
         var assessments = report.Processes.ToDictionary(process => process.Process, StringComparer.Ordinal);
@@ -635,6 +663,7 @@ public sealed partial class VModelViewModel : ObservableObject
         BuildMatrix();
         BuildDrill(assessments);
         BuildLinkMap();
+        BuildGraphMap();
         TraceMatrix.Update(graph);
         ApplyLayout(_viewportWidth <= 0 ? 1100 : _viewportWidth);
         ApplyCoverage();
@@ -1013,6 +1042,214 @@ public sealed partial class VModelViewModel : ObservableObject
     {
         SelectStationByProcess(process);
         _selectItem?.Invoke(id);
+    }
+
+    public bool IsGraphMode => Mode == AssuranceViewMode.Graph;
+
+    /// <summary>The graph currently drawn, for the CSV export.</summary>
+    public TraceKnowledgeMap GraphMap => _graphMap;
+
+    public bool ShowGraphDocuments
+    {
+        get => _showGraphDocuments;
+        set
+        {
+            if (SetProperty(ref _showGraphDocuments, value))
+            {
+                BuildGraphMap();
+            }
+        }
+    }
+
+    /// <summary>Keeps gap nodes and their neighbours; the rest is hidden, not solved.</summary>
+    public bool FocusGraphGaps
+    {
+        get => _focusGraphGaps;
+        set
+        {
+            if (SetProperty(ref _focusGraphGaps, value))
+            {
+                BuildGraphMap();
+            }
+        }
+    }
+
+    public double GraphWidth => _graphMap.Width;
+
+    public double GraphHeight => _graphMap.Height;
+
+    public string GraphCountText
+    {
+        get => _graphCountText;
+        private set => SetProperty(ref _graphCountText, value);
+    }
+
+    public string GraphSummaryText
+    {
+        get => _graphSummaryText;
+        private set => SetProperty(ref _graphSummaryText, value);
+    }
+
+    private string _graphStatusText = string.Empty;
+
+    /// <summary>Result of the last graph export; the write itself lives in the explorer.</summary>
+    public string GraphStatusText
+    {
+        get => _graphStatusText;
+        private set => SetProperty(ref _graphStatusText, value);
+    }
+
+    [RelayCommand]
+    private async Task ExportGraphAsync()
+    {
+        if (_exportGraph is null)
+        {
+            return;
+        }
+
+        GraphStatusText = await _exportGraph(_graphMap);
+    }
+
+    public bool HasGraphNodes => _graphMap.Nodes.Count > 0;
+
+    public bool ShowGraphEmpty => HasStations && !HasGraphNodes;
+
+    public Geometry GraphSolidGeometry
+    {
+        get => _graphSolidGeometry;
+        private set => SetProperty(ref _graphSolidGeometry, value);
+    }
+
+    public Geometry GraphDashedGeometry
+    {
+        get => _graphDashedGeometry;
+        private set => SetProperty(ref _graphDashedGeometry, value);
+    }
+
+    public Geometry GraphDottedGeometry
+    {
+        get => _graphDottedGeometry;
+        private set => SetProperty(ref _graphDottedGeometry, value);
+    }
+
+    /// <summary>Document links, drawn apart so a document edge cannot be read as a trace relation.</summary>
+    public Geometry GraphDocumentGeometry
+    {
+        get => _graphDocumentGeometry;
+        private set => SetProperty(ref _graphDocumentGeometry, value);
+    }
+
+    public TraceKnowledgeFilter CurrentGraphFilter => new()
+    {
+        Relations = LinkRelationToggles.Where(toggle => toggle.IsOn)
+            .Select(toggle => (TraceRelationKind)toggle.Key)
+            .ToHashSet(),
+        Statuses = LinkStatusToggles.Where(toggle => toggle.IsOn)
+            .Select(toggle => (TraceLinkStatus)toggle.Key)
+            .ToHashSet(),
+        ShowDocuments = ShowGraphDocuments,
+        FocusGaps = FocusGraphGaps
+    };
+
+    public void SetGraphViewport(double width)
+    {
+        if (double.IsNaN(width) || double.IsInfinity(width) || width <= 0)
+        {
+            return;
+        }
+
+        _graphViewportWidth = width;
+        BuildGraphMap();
+    }
+
+    private void RebuildCanvases()
+    {
+        BuildLinkMap();
+        BuildGraphMap();
+    }
+
+    private void BuildGraphMap()
+    {
+        var width = Math.Max(
+            _graphViewportWidth <= 0 ? 900 : _graphViewportWidth,
+            TraceKnowledgeGraph.MinimumWidth);
+        ApplyGraphMap(TraceKnowledgeGraph.Build(_graph, _documents, width, CurrentGraphFilter));
+    }
+
+    private void ApplyGraphMap(TraceKnowledgeMap map)
+    {
+        _graphMap = map;
+        var selected = _getSelectedItemId?.Invoke();
+        GraphNodes.Clear();
+        foreach (var node in map.Nodes)
+        {
+            GraphNodes.Add(new TraceKnowledgeNodeViewModel(
+                node,
+                SelectGraphNode,
+                selected is not null &&
+                node.Type == TraceKnowledgeNodeType.Item &&
+                TraceIdentity.IsSameId(node.Id, selected)));
+        }
+
+        GraphLanes.Clear();
+        foreach (var lane in map.Lanes)
+        {
+            GraphLanes.Add(new TraceKnowledgeLaneViewModel(lane));
+        }
+
+        var byKey = map.Nodes.ToDictionary(node => node.Key, StringComparer.Ordinal);
+        GraphSolidGeometry = CreateLines(map.Edges
+            .Where(edge => !edge.IsDocumentLink)
+            .Where(edge => edge.Relation is not (TraceRelationKind.VerifiedBy or TraceRelationKind.Refines))
+            .Select(edge => (CenterOf(byKey, edge.From), CenterOf(byKey, edge.To))));
+        GraphDashedGeometry = CreateLines(map.Edges
+            .Where(edge => edge.Relation == TraceRelationKind.VerifiedBy)
+            .Select(edge => (CenterOf(byKey, edge.From), CenterOf(byKey, edge.To))));
+        GraphDottedGeometry = CreateLines(map.Edges
+            .Where(edge => edge.Relation == TraceRelationKind.Refines)
+            .Select(edge => (CenterOf(byKey, edge.From), CenterOf(byKey, edge.To))));
+        GraphDocumentGeometry = CreateLines(map.Edges
+            .Where(edge => edge.IsDocumentLink)
+            .Select(edge => (CenterOf(byKey, edge.From), CenterOf(byKey, edge.To))));
+
+        GraphCountText =
+            $"{map.ItemCount} item(s) · {map.DocumentCount} document(s) · {map.GapCount} gap(s) · {map.Edges.Count} link(s)";
+        GraphSummaryText = map.HiddenCount > 0
+            ? $"{map.HiddenCount} node(s) hidden by the gap focus"
+            : map.DocumentCount == 0
+                ? "no controlled documents in this project"
+                : string.Empty;
+        OnPropertyChanged(nameof(GraphWidth));
+        OnPropertyChanged(nameof(GraphHeight));
+        OnPropertyChanged(nameof(HasGraphNodes));
+        OnPropertyChanged(nameof(ShowGraphEmpty));
+    }
+
+    private static VModelPoint CenterOf(IReadOnlyDictionary<string, TraceKnowledgeNode> nodes, string key) =>
+        nodes.TryGetValue(key, out var node)
+            ? new VModelPoint(
+                node.X + TraceKnowledgeGraph.NodeWidth / 2,
+                node.Y + TraceKnowledgeGraph.NodeHeight / 2)
+            : default;
+
+    /// <summary>
+    /// Selecting a graph node follows the same rule as the link graph for items, and
+    /// opens the document panel for a document.
+    /// </summary>
+    private void SelectGraphNode(TraceKnowledgeNodeViewModel node)
+    {
+        foreach (var candidate in GraphNodes)
+        {
+            candidate.IsSelected = ReferenceEquals(candidate, node);
+        }
+
+        if (node.IsDocument)
+        {
+            _selectDocument?.Invoke(node.Id);
+            return;
+        }
+
+        SelectLinkNode(node.Process, node.Id);
     }
 
     private IReadOnlyList<VModelEvidenceViewModel> BuildEvidenceDetails(VModelStationEvidence evidence)
@@ -1554,8 +1791,7 @@ public sealed partial class VModelLinkNodeViewModel : ObservableObject
 
 /// <summary>One chip in the link graph toolbar: a relation kind or a link status.</summary>
 public sealed partial class VModelLinkToggleViewModel : ObservableObject
-{
-    private readonly Action _changed;
+{    private readonly Action _changed;
     private bool _isOn = true;
 
     public VModelLinkToggleViewModel(object key, string label, Action changed)
@@ -1580,4 +1816,74 @@ public sealed partial class VModelLinkToggleViewModel : ObservableObject
             }
         }
     }
+}
+
+/// <summary>
+/// A work product or a controlled document on the knowledge graph. Gaps drive the
+/// border colour; nothing is sorted into "good" and "bad" beyond the flags.
+/// </summary>
+public sealed partial class TraceKnowledgeNodeViewModel : ObservableObject
+{
+    private bool _isSelected;
+
+    public TraceKnowledgeNodeViewModel(
+        TraceKnowledgeNode node,
+        Action<TraceKnowledgeNodeViewModel> select,
+        bool isSelected = false)
+    {
+        Id = node.Id;
+        Key = node.Key;
+        Label = node.Label;
+        Process = node.Process;
+        X = node.X;
+        Y = node.Y;
+        IsDocument = node.Type == TraceKnowledgeNodeType.Document;
+        KindText = IsDocument ? "document" : TraceNodeViewModel.FormatKind(node.ItemKind);
+        HasGap = node.IsGap;
+        GapText = node.GapText;
+        Detail = $"{node.Process} · {KindText} · {node.Degree} link(s)" +
+                 (node.IsGap ? $" · {node.GapText.Replace('_', ' ')}" : string.Empty);
+        _isSelected = isSelected;
+        SelectCommand = new RelayCommand(() => select(this));
+    }
+
+    public string Id { get; }
+    public string Key { get; }
+    public string Label { get; }
+    public string Process { get; }
+    public string KindText { get; }
+    public string Detail { get; }
+    public double X { get; }
+    public double Y { get; }
+    public bool IsDocument { get; }
+    public bool HasGap { get; }
+    public string GapText { get; }
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+}
+
+/// <summary>A process swimlane: its label, vertical position and node count.</summary>
+public sealed class TraceKnowledgeLaneViewModel
+{
+    public TraceKnowledgeLaneViewModel(TraceKnowledgeLane lane)
+    {
+        Process = lane.Process;
+        Group = lane.Group;
+        Y = lane.Y;
+        Height = lane.Height;
+        CountText = lane.NodeCount == 1 ? "1 node" : $"{lane.NodeCount} nodes";
+        IsDocumentLane = lane.IsDocumentLane;
+    }
+
+    public string Process { get; }
+    public string Group { get; }
+    public double Y { get; }
+    public double Height { get; }
+    public string CountText { get; }
+    public bool IsDocumentLane { get; }
 }

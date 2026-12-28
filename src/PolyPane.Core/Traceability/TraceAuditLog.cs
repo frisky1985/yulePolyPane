@@ -13,6 +13,7 @@ public static class TraceAuditActions
     public const string DiffExport = "diff.export";
     public const string ReqifExport = "reqif.export";
     public const string CoverageExport = "coverage.export";
+    public const string GraphExport = "graph.export";
     public const string VerificationImport = "verification.import";
     public const string ReviewSessionOpen = "review.session.open";
     public const string ReviewSessionComment = "review.session.comment";

@@ -526,7 +526,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             "Bring your own table",
             "Import an Excel or Word template, review the mapping, then write it into Markdown.",
             ImportCommand));
-        VModel = new VModelViewModel(SelectProcess, SelectNodeById, () => SelectedNode?.Id);
+        VModel = new VModelViewModel(
+            SelectProcess,
+            SelectNodeById,
+            () => SelectedNode?.Id,
+            SelectDocumentById,
+            ExportGraphAsync);
         Coverage.EditLink = EditCoverageLinkAsync;
         Coverage.UndoEdit = UndoCoverageEditAsync;
         Coverage.UndoEditEntry = UndoCoverageEntryAsync;
@@ -634,6 +639,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OnPropertyChanged(nameof(IsTraceMatrixSelected));
             OnPropertyChanged(nameof(IsCoverageSelected));
             OnPropertyChanged(nameof(IsEvidenceSelected));
+            OnPropertyChanged(nameof(IsGraphSelected));
         }
     }
 
@@ -676,6 +682,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsCoverageSelected => AssuranceView == AssuranceViewMode.Coverage;
 
     public bool IsEvidenceSelected => AssuranceView == AssuranceViewMode.Evidence;
+
+    public bool IsGraphSelected => AssuranceView == AssuranceViewMode.Graph;
 
     /// <summary>Available state filters for the Evidence mode.</summary>
     public IReadOnlyList<string> EvidenceStates { get; } =
@@ -1191,6 +1199,41 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             CoverageStatusText = $"Coverage could not be exported: {exception.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Writes the graph as it is currently drawn. It mirrors the Coverage export:
+    /// a timestamped CSV under exports/ plus one audit entry, nothing else.
+    /// </summary>
+    private async Task<string> ExportGraphAsync(TraceKnowledgeMap map)
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return "Scan a folder before exporting the graph.";
+        }
+
+        try
+        {
+            var directory = Path.Combine(_scannedRoot, "exports");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(
+                directory,
+                $"{TraceKnowledgeExport.FileNamePrefix}{DateTimeOffset.Now:yyyyMMdd-HHmmss}.csv");
+            await File.WriteAllTextAsync(
+                path,
+                TraceKnowledgeExport.RenderCsv(map),
+                new System.Text.UTF8Encoding(false));
+            await TryAuditAsync(
+                TraceAuditActions.GraphExport,
+                directory,
+                $"{_baseline?.BaselineId ?? "no baseline"} · {map.ItemCount} item(s) · " +
+                $"{map.DocumentCount} document(s) · {map.GapCount} gap(s)");
+            return $"Exported {map.Nodes.Count} node(s) to {Path.GetFileName(path)}.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"Graph could not be exported: {exception.Message}";
         }
     }
 
@@ -6080,6 +6123,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Selecting a document node on the knowledge graph opens that document. Unlike
+    /// <see cref="SelectDocument"/> it does not jump to the first linked item.
+    /// </summary>
+    private void SelectDocumentById(string id)
+    {
+        SelectedDocument = Documents.FirstOrDefault(document => TraceIdentity.IsSameId(document.Id, id));
     }
 
     private void RefreshSelectedDocument()
