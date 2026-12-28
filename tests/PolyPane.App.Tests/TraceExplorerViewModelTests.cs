@@ -639,6 +639,199 @@ public sealed class TraceExplorerViewModelTests
         viewModel.SplitRatio = double.NaN;
         Assert.Equal(0.38, viewModel.SplitRatio, 3);
     }
+
+    [AvaloniaFact]
+    public async Task Ai_draft_fills_the_body_and_waits_for_explicit_create()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var assistant = new FakeAiAssistant();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(assistant));
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.ShowItemTemplateCommand.Execute(null);
+        viewModel.TemplateId = "SYSR-900";
+        viewModel.TemplateTitle = "AI assisted requirement";
+        viewModel.TemplateBody = "Keep this intent.";
+        var expectedPath = Path.Combine(temp.Root, "requirements", "sys.2", "SYSR-900.md");
+
+        Assert.True(viewModel.HasAi);
+        await viewModel.AiDraftCommand.ExecuteAsync(null);
+
+        Assert.Equal("## AI draft\n\nThe system shall stop safely.", viewModel.TemplateBody);
+        Assert.Equal("SYSR-900", assistant.LastDraftRequest?.Id);
+        Assert.Equal("Keep this intent.", assistant.LastDraftRequest?.ExistingBody);
+        Assert.False(File.Exists(expectedPath));
+        Assert.Contains("No file written", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        var audit = Assert.Single(await new TraceAuditLog(temp.Root).ReadAsync());
+        Assert.Equal(TraceAuditActions.AiDraft, audit.Action);
+        Assert.Equal("SYSR-900", audit.Target);
+        Assert.Contains(assistant.DraftResult.Model, audit.Detail, StringComparison.Ordinal);
+        Assert.Contains(assistant.DraftResult.ContentHash, audit.Detail, StringComparison.Ordinal);
+
+        await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(expectedPath));
+        var markdown = await File.ReadAllTextAsync(expectedPath);
+        Assert.Contains("## AI draft", markdown, StringComparison.Ordinal);
+        var declarations = (await new MarkdownTraceScanner().ScanAsync(temp.Root)).Declarations;
+        Assert.Equal(
+            "draft",
+            declarations.Single(declaration => declaration.Id == "SYSR-900").GetAttribute(TraceAttributeNames.Status));
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_review_is_advisory_and_does_not_modify_the_document()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        var path = Path.Combine(temp.Root, "docs", "srs.md");
+        await File.WriteAllTextAsync(path, """
+            # Software requirements
+
+            The trigger is unclear.
+
+            ```polypane-doc
+            {"id":"DOC-SRS","title":"Software requirements","version":"0.1.0","status":"Draft","links":["SYS2-001"]}
+            ```
+            """);
+        var original = await File.ReadAllTextAsync(path);
+        var assistant = new FakeAiAssistant();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(assistant));
+        await viewModel.ScanAsync(temp.Root);
+        var baselineTitle = viewModel.BaselineTitle;
+
+        await viewModel.AiReviewCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.HasAiReview);
+        Assert.Contains("advisory", viewModel.AiReviewSummary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("docs/srs.md:3", viewModel.AiReviewText, StringComparison.Ordinal);
+        Assert.Contains("The trigger is ambiguous.", viewModel.AiReviewText, StringComparison.Ordinal);
+        Assert.Contains("Suggestion: Name the triggering event.", viewModel.AiReviewText, StringComparison.Ordinal);
+        Assert.Contains("No changes were written", viewModel.AiStatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+        Assert.Equal(SupDocumentStatus.Draft, DocumentStatusAssertions.StatusOf(viewModel, "DOC-SRS"));
+        Assert.Equal(baselineTitle, viewModel.BaselineTitle);
+        Assert.Equal("DOC-SRS", assistant.LastReviewRequest?.DocumentId);
+        Assert.Equal(original, assistant.LastReviewRequest?.Markdown);
+        var audit = Assert.Single(await new TraceAuditLog(temp.Root).ReadAsync());
+        Assert.Equal(TraceAuditActions.AiReview, audit.Action);
+        Assert.Contains(assistant.ReviewResult.Model, audit.Detail, StringComparison.Ordinal);
+        Assert.Contains(assistant.ReviewResult.ContentHash, audit.Detail, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_controls_are_hidden_without_config_and_wired_when_available()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "docs"));
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "docs", "doc.md"), """
+            ```polypane-doc
+            {"id":"DOC-1","version":"1.0","status":"Draft"}
+            ```
+            """);
+        var withoutAi = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await withoutAi.ScanAsync(temp.Root);
+        var firstView = new TraceExplorerView { DataContext = withoutAi };
+        var firstWindow = new Window { Width = 1500, Height = 900, Content = firstView };
+        try
+        {
+            firstWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(withoutAi.HasAi);
+            Assert.False(firstView.FindControl<Button>("AiDraftButton")!.IsVisible);
+            Assert.False(firstView.FindControl<Button>("AiReviewButton")!.IsVisible);
+        }
+        finally
+        {
+            firstWindow.Close();
+        }
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(new FakeAiAssistant()));
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.ShowItemTemplateCommand.Execute(null);
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var draft = view.FindControl<Button>("AiDraftButton");
+            var review = view.FindControl<Button>("AiReviewButton");
+            Assert.NotNull(draft);
+            Assert.NotNull(review);
+            Assert.True(draft.IsVisible);
+            Assert.True(review.IsVisible);
+            Assert.Same(viewModel.AiDraftCommand, draft.Command);
+            Assert.Same(viewModel.AiReviewCommand, review.Command);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class FakeAiAssistant : IAiAssistant
+    {
+        public AiDraftResult DraftResult { get; } = new()
+        {
+            Model = "fake-draft-model",
+            Markdown = "## AI draft\n\nThe system shall stop safely.",
+            ContentHash = "draft-content-hash"
+        };
+
+        public AiReviewResult ReviewResult { get; } = new()
+        {
+            Model = "fake-review-model",
+            ContentHash = "review-content-hash",
+            Findings =
+            [
+                new AiReviewFinding
+                {
+                    Severity = "warning",
+                    Message = "The trigger is ambiguous.",
+                    File = "docs/srs.md",
+                    Line = 3,
+                    Suggestion = "Name the triggering event."
+                }
+            ]
+        };
+
+        public AiDraftRequest? LastDraftRequest { get; private set; }
+        public AiReviewRequest? LastReviewRequest { get; private set; }
+
+        public Task<AiDraftResult> DraftAsync(
+            AiDraftRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            LastDraftRequest = request;
+            return Task.FromResult(DraftResult);
+        }
+
+        public Task<AiReviewResult> ReviewAsync(
+            AiReviewRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            LastReviewRequest = request;
+            return Task.FromResult(ReviewResult);
+        }
+    }
 }
 
 /// <summary>Writes a minimal single-sheet workbook the Excel importer accepts.</summary>

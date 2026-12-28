@@ -18,6 +18,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<Task<string?>> _pickFolder;
     private readonly Func<string, Task<string?>> _pickImportFile;
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
+    private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
+    private IAiAssistant? _aiAssistant;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
     private IReadOnlyList<TraceTableRow> _tableSource = [];
@@ -471,7 +473,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Action<string> reportStatus,
         Func<Task<string?>>? pickFolder = null,
         Func<string, Task<string?>>? pickImportFile = null,
-        Func<string, Task<string?>>? pickExcelTemplate = null)
+        Func<string, Task<string?>>? pickExcelTemplate = null,
+        Func<string, CancellationToken, Task<IAiAssistant?>>? aiAssistantFactory = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
@@ -479,6 +482,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
+        _aiAssistantFactory = aiAssistantFactory ??
+                              (async (root, cancellationToken) =>
+                                  await AiAssistant.CreateForProjectAsync(root, cancellationToken));
         WelcomeSteps.Add(new WelcomeStepViewModel(
             "1",
             "Open a project folder",
@@ -1242,6 +1248,199 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private void CancelAuthoring() => AuthoringMode = string.Empty;
 
     [RelayCommand]
+    private async Task AiDraftAsync()
+    {
+        if (!IsAuthoring || IsAiBusy || _aiAssistant is not { } assistant)
+        {
+            return;
+        }
+
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            TemplateStatusText = "Open a project folder before requesting an AI draft.";
+            return;
+        }
+
+        IsAiBusy = true;
+        TemplateStatusText = string.Empty;
+        AiStatusText = "Requesting an AI draft. No file written.";
+        try
+        {
+            var result = await assistant.DraftAsync(new AiDraftRequest
+            {
+                Id = TemplateId.Trim(),
+                Title = TemplateTitle.Trim(),
+                ItemKind = IsItemTemplate ? SelectedTemplateKind?.Kind.ToString() ?? string.Empty : "ManagedDocument",
+                Process = IsItemTemplate ? SelectedTemplateProcess : string.Empty,
+                Owner = TemplateOwner.Trim(),
+                Verification = SelectedTemplateVerification == "(not set)" ? string.Empty : SelectedTemplateVerification,
+                ExistingBody = TemplateBody,
+                Relations = DraftRelations(),
+                EvidenceRequirements = DraftEvidenceRequirements()
+            });
+            if (!ReferenceEquals(_aiAssistant, assistant))
+            {
+                return;
+            }
+
+            TemplateBody = result.Markdown;
+            AiStatusText =
+                $"AI draft ready · {result.Model} · hash {ShortHash(result.ContentHash)} · No file written. " +
+                "Review the text, then select Create Markdown.";
+            await TryAuditAsync(
+                TraceAuditActions.AiDraft,
+                string.IsNullOrWhiteSpace(TemplateId) ? "authoring" : TemplateId.Trim(),
+                $"{result.Model} · sha256:{result.ContentHash}");
+            await RefreshAuditAsync();
+        }
+        catch (Exception exception) when (exception is AiApiException or HttpRequestException
+                                             or InvalidOperationException or IOException
+                                             or UnauthorizedAccessException or TaskCanceledException)
+        {
+            TemplateStatusText = $"AI draft failed: {exception.Message}";
+            AiStatusText = "No file written.";
+        }
+        finally
+        {
+            IsAiBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task AiReviewAsync()
+    {
+        if (SelectedDocument is not { } selected || IsAiBusy || _aiAssistant is not { } assistant)
+        {
+            return;
+        }
+
+        if (_scannedRoot.Length == 0)
+        {
+            AiStatusText = "Open a project folder before requesting an AI review. No changes were written.";
+            return;
+        }
+
+        IsAiBusy = true;
+        ClearAiReview();
+        AiStatusText = "Requesting an AI review. No changes were written.";
+        try
+        {
+            var document = selected.Document;
+            var source = await ReadTextAsync(document.Source.FilePath);
+            var relativePath = Path.GetRelativePath(_scannedRoot, document.Source.FilePath).Replace('\\', '/');
+            var linkedIds = document.Links.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var traceContext = _graph.Relations
+                .Where(relation => linkedIds.Contains(relation.From) || linkedIds.Contains(relation.To))
+                .Select(relation => relation.Describe())
+                .Distinct(StringComparer.Ordinal)
+                .Take(40)
+                .ToArray();
+            var result = await assistant.ReviewAsync(new AiReviewRequest
+            {
+                DocumentId = document.Id,
+                Title = document.Title,
+                RelativePath = relativePath,
+                Markdown = source.Text,
+                Status = document.Status.ToString(),
+                Version = document.Version,
+                Links = document.Links,
+                TraceContext = traceContext
+            });
+            if (!ReferenceEquals(_aiAssistant, assistant))
+            {
+                return;
+            }
+
+            AiReviewSummary =
+                $"{result.Findings.Count} AI finding(s) · {result.Model} · advisory only; " +
+                "not rule diagnostics or an approval.";
+            AiReviewText = result.Findings.Count == 0
+                ? "No findings returned. This is not evidence of approval."
+                : string.Join("\n\n", result.Findings.Select((finding, index) =>
+                    $"{index + 1}. [{finding.Severity}] {finding.Location}\n" +
+                    $"{finding.Message}\nSuggestion: {finding.Suggestion}"));
+            HasAiReview = true;
+            AiStatusText = "AI review complete. No changes were written.";
+            await TryAuditAsync(
+                TraceAuditActions.AiReview,
+                document.Id,
+                $"{result.Model} · sha256:{result.ContentHash} · {result.Findings.Count} finding(s)");
+            await RefreshAuditAsync();
+        }
+        catch (Exception exception) when (exception is AiApiException or HttpRequestException
+                                             or InvalidOperationException or IOException
+                                             or UnauthorizedAccessException or TaskCanceledException)
+        {
+            AiStatusText = $"AI review failed: {exception.Message} No changes were written.";
+        }
+        finally
+        {
+            IsAiBusy = false;
+        }
+    }
+
+    private IReadOnlyList<string> DraftRelations()
+    {
+        var id = TemplateId.Trim();
+        if (id.Length == 0)
+        {
+            return [];
+        }
+
+        return _graph.Relations
+            .Where(relation => TraceIdentity.IsSameId(relation.From, id) || TraceIdentity.IsSameId(relation.To, id))
+            .Select(relation => relation.Describe())
+            .Take(40)
+            .ToArray();
+    }
+
+    private IReadOnlyList<string> DraftEvidenceRequirements()
+    {
+        if (!IsItemTemplate)
+        {
+            return [];
+        }
+
+        return Aspice31EvidenceCatalog.Processes
+            .Where(process => string.Equals(process.Process, SelectedTemplateProcess, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(process => process.Slots)
+            .Select(slot => $"{slot.SlotId} · {slot.Title} · {slot.EvidenceType}")
+            .ToArray();
+    }
+
+    private async Task RefreshAiAsync(string root, CancellationToken cancellationToken)
+    {
+        if (_aiAssistant is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+
+        _aiAssistant = null;
+        HasAi = false;
+        AiStatusText = string.Empty;
+        ClearAiReview();
+        try
+        {
+            _aiAssistant = await _aiAssistantFactory(root, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            HasAi = _aiAssistant is not null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            AiStatusText = $"AI unavailable: {exception.Message}";
+        }
+    }
+
+    private void ClearAiReview()
+    {
+        AiReviewSummary = string.Empty;
+        AiReviewText = string.Empty;
+        HasAiReview = false;
+    }
+
+    [RelayCommand]
     private async Task CreateFromTemplateAsync()
     {
         var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
@@ -1730,6 +1929,24 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private string _templateStatusText = string.Empty;
 
+    [ObservableProperty]
+    private bool _hasAi;
+
+    [ObservableProperty]
+    private bool _isAiBusy;
+
+    [ObservableProperty]
+    private string _aiStatusText = string.Empty;
+
+    [ObservableProperty]
+    private string _aiReviewSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _aiReviewText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasAiReview;
+
     public ObservableCollection<TraceImportItemViewModel> ImportItems { get; } = [];
     public ObservableCollection<TraceImportChecklistEntryViewModel> ImportChecklist { get; } = [];
 
@@ -1871,6 +2088,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
             _scannedRoot = scan.RootPath;
             OnPropertyChanged(nameof(ProjectName));
+            await RefreshAiAsync(scan.RootPath, cancellation.Token);
             await LoadRuleConfigurationAsync(scan.RootPath, cancellation.Token);
             _ruleSourceGraph = graph;
             _evidenceEntries = await TraceEvidenceCatalog.LoadAsync(scan.RootPath, cancellation.Token);
@@ -5291,6 +5509,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private void RefreshSelectedDocument()
     {
+        ClearAiReview();
         DocumentDiffSummary = string.Empty;
         DocumentDiffText = string.Empty;
         HasDocumentDiff = false;

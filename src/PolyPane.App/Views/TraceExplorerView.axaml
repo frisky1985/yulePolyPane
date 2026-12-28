@@ -1205,6 +1205,18 @@
                              TextWrapping="Wrap"
                              MinHeight="90"
                              MaxHeight="180" />
+                    <Button x:Name="AiDraftButton"
+                            Content="AI draft"
+                            HorizontalAlignment="Left"
+                            IsVisible="{Binding HasAi}"
+                            IsEnabled="{Binding !IsAiBusy}"
+                            Command="{Binding AiDraftCommand}"
+                            ToolTip.Tip="Fill BODY with advisory AI draft text. Nothing is written until you select Create Markdown." />
+                    <TextBlock Text="{Binding AiStatusText}"
+                               IsVisible="{Binding HasAi}"
+                               FontSize="10"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextWrapping="Wrap" />
                     <TextBlock Text="{Binding TemplateStatusText}"
                                FontSize="11"
                                Foreground="{DynamicResource ErrorBrush}"
@@ -2244,6 +2256,12 @@
                                    Text="{Binding DocumentLifecycleNotice}"
                                    TextWrapping="Wrap" />
                         <WrapPanel>
+                          <Button x:Name="AiReviewButton"
+                                  Content="AI review"
+                                  IsVisible="{Binding HasAi}"
+                                  IsEnabled="{Binding !IsAiBusy}"
+                                  Command="{Binding AiReviewCommand}"
+                                  ToolTip.Tip="Show advisory AI findings with source lines. Never edits or approves this document." />
                           <Button Content="Version diff"
                                   Command="{Binding LoadDocumentDiffCommand}"
                                   ToolTip.Tip="Compare this Markdown with the frozen baseline copy" />
@@ -2268,6 +2286,26 @@
                                                Text="{Binding DocumentDiffText}"
                                                TextWrapping="NoWrap" />
                         </ScrollViewer>
+                        <TextBlock Text="{Binding AiStatusText}"
+                                   IsVisible="{Binding HasAi}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextWrapping="Wrap" />
+                        <StackPanel x:Name="AiReviewPanel"
+                                    IsVisible="{Binding HasAiReview}"
+                                    Spacing="4">
+                          <TextBlock Text="{Binding AiReviewSummary}"
+                                     FontSize="10"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource AccentBrush}"
+                                     TextWrapping="Wrap" />
+                          <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
+                            <SelectableTextBlock FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                                 FontSize="10"
+                                                 Text="{Binding AiReviewText}"
+                                                 TextWrapping="Wrap" />
+                          </ScrollViewer>
+                        </StackPanel>
                         <TextBlock FontSize="11"
                                    IsVisible="{Binding HasDocumentLifecycleMessage}"
                                    Text="{Binding DocumentLifecycleMessage}"

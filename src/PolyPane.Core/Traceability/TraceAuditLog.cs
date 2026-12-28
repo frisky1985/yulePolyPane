@@ -36,6 +36,8 @@ public static class TraceAuditActions
     public const string TeamAuditUpload = "team.audit";
     public const string TemplateApply = "template.apply";
     public const string TraceImportApply = "trace.import.apply";
+    public const string AiDraft = "ai.draft";
+    public const string AiReview = "ai.review";
 }
 
 public sealed record TraceAuditEntry
