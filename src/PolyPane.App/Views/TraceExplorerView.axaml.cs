@@ -151,6 +151,16 @@ public sealed partial class TraceExplorerView : UserControl
         () => this.FindControl<Border>("AuthoringPanel")?.BringIntoView(),
         DispatcherPriority.Loaded);
 
+    /// <summary>Double-clicking a module title opens its inline rename box.</summary>
+    private void OnModuleTitleDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Control { DataContext: DocumentModuleRowViewModel row })
+        {
+            _viewModel?.BeginModuleTitleEdit(row);
+            e.Handled = true;
+        }
+    }
+
     private void RenderMarkdown()
     {
         if (_viewModel is null)
@@ -164,7 +174,8 @@ public sealed partial class TraceExplorerView : UserControl
                 _viewModel.DocumentMarkdown,
                 _viewModel.DocumentFocusLine,
                 _viewModel.SelectReferenceTarget,
-                _viewModel.ShowDocumentSource);
+                _viewModel.ShowDocumentSource,
+                _viewModel.SaveBlockAsync);
             ScrollToFocus();
         }, DispatcherPriority.Loaded);
     }

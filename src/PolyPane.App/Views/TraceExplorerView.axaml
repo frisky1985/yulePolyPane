@@ -55,6 +55,23 @@
     <Style Selector="TextBlock.status.blocked">
       <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
     </Style>
+    <Style Selector="TextBlock.block-status">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.block-status.error">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="Border.module-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="Padding" Value="2,3" />
+    </Style>
+    <Style Selector="Border.module-row.selected">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+    </Style>
     <Style Selector="Button.doc-link">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -1450,6 +1467,7 @@
                                  TextTrimming="CharacterEllipsis" />
                       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                         <Button Classes="mode" Classes.on="{Binding IsRenderedDocument}" Content="Rendered" Command="{Binding SetDocumentModeCommand}" CommandParameter="Rendered" ToolTip.Tip="Render headings, lists, tables and references" />
+                        <Button Classes="mode" Classes.on="{Binding IsModuleDocument}" Content="Module" Command="{Binding SetDocumentModeCommand}" CommandParameter="Module" ToolTip.Tip="List the headings, items and document of this file as objects" />
                         <Button Classes="mode" Classes.on="{Binding IsSourceDocument}" Content="Source" Command="{Binding SetDocumentModeCommand}" CommandParameter="Source" ToolTip.Tip="Raw Markdown with line numbers" />
                         <Button Classes="mode" Classes.on="{Binding IsDocumentEditing}" Content="Edit" Command="{Binding ToggleDocumentEditCommand}" IsVisible="{Binding HasDocument}" ToolTip.Tip="Edit the raw Markdown in place" />
                       </StackPanel>
@@ -1468,6 +1486,97 @@
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="Double-click a heading, paragraph or list item to edit it in place."
+                               IsVisible="{Binding IsRenderedDocument}"
+                               FontSize="10"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Classes="block-status"
+                               Classes.error="{Binding DocumentBlockStatusIsError}"
+                               Text="{Binding DocumentBlockStatus}"
+                               IsVisible="{Binding HasDocumentBlockStatus}" />
+                    <StackPanel Spacing="4" IsVisible="{Binding IsModuleDocument}">
+                      <Grid ColumnDefinitions="38,132,*,108">
+                        <TextBlock Grid.Column="0" Classes="eyebrow" Text="LINE" />
+                        <TextBlock Grid.Column="1" Classes="eyebrow" Text="OBJECT" />
+                        <TextBlock Grid.Column="2" Classes="eyebrow" Text="TITLE" />
+                        <TextBlock Grid.Column="3" Classes="eyebrow" Text="STATE" />
+                      </Grid>
+                      <ListBox x:Name="ModuleRowList"
+                               ItemsSource="{Binding DocumentModuleRows}"
+                               Background="Transparent"
+                               BorderThickness="0"
+                               Padding="0"
+                               MaxHeight="300"
+                               SelectionMode="Single"
+                               ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <ListBox.Styles>
+                          <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Background" Value="Transparent" />
+                          </Style>
+                          <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                            <Setter Property="Background" Value="Transparent" />
+                          </Style>
+                          <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                            <Setter Property="Background" Value="Transparent" />
+                          </Style>
+                        </ListBox.Styles>
+                        <ListBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DocumentModuleRowViewModel">
+                            <Border Classes="module-row" Classes.selected="{Binding IsSelected}">
+                              <Grid ColumnDefinitions="38,132,*,108">
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding LineText}"
+                                           FontSize="10"
+                                           Margin="0,2,8,0"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                <Button Grid.Column="1"
+                                        Classes="doc-link"
+                                        Content="{Binding Label}"
+                                        Command="{Binding NavigateCommand}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Top"
+                                        ToolTip.Tip="{Binding ToolTip}" />
+                                <StackPanel Grid.Column="2" Spacing="2">
+                                  <TextBlock Text="{Binding Title}"
+                                             FontSize="11"
+                                             TextWrapping="Wrap"
+                                             ToolTip.Tip="Double-click to rename"
+                                             DoubleTapped="OnModuleTitleDoubleTapped"
+                                             IsVisible="{Binding !IsEditing}" />
+                                  <StackPanel Spacing="2" IsVisible="{Binding IsEditing}">
+                                    <TextBox Text="{Binding DraftTitle, Mode=TwoWay}"
+                                             FontSize="11"
+                                             MinHeight="24"
+                                             Padding="6,2" />
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                      <Button Classes="link-action" Content="Save" Command="{Binding SaveEditCommand}" />
+                                      <Button Classes="link-action" Content="Cancel" Command="{Binding CancelEditCommand}" />
+                                      <TextBlock Text="{Binding EditStatus}"
+                                                 FontSize="10"
+                                                 TextWrapping="Wrap"
+                                                 VerticalAlignment="Center"
+                                                 Foreground="{DynamicResource ErrorBrush}" />
+                                    </StackPanel>
+                                  </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="3"
+                                           Text="{Binding Detail}"
+                                           FontSize="10"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+                      <TextBlock Text="{Binding DocumentModuleSummary}"
+                                 FontSize="10"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                    </StackPanel>
                     <views:MarkdownDocumentView x:Name="MarkdownDocument"
                                                 IsVisible="{Binding IsRenderedDocument}" />
                     <TextBox IsVisible="{Binding IsDocumentEditing}"

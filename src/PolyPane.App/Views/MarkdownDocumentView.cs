@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Markdig;
 using Markdig.Extensions.Tables;
 using Markdig.Syntax;
@@ -23,7 +25,9 @@ public sealed class MarkdownDocumentView : StackPanel
         .Build();
 
     private readonly Dictionary<string, IBrush?> _brushes = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, MarkdownBlock> _blocksByLine = new();
     private readonly List<BlockEntry> _entries = [];
+    private Func<MarkdownBlock, string, Task<string?>>? _saveBlock;
     private string _lastMarkdown = string.Empty;
 
     public MarkdownDocumentView()
@@ -35,7 +39,12 @@ public sealed class MarkdownDocumentView : StackPanel
     /// <summary>The block that contains the focused source line, used for scrolling.</summary>
     public Control? FocusTarget { get; private set; }
 
-    public void Render(string markdown, int focusLine, Action<string> selectReference, Action<int> showSource)
+    public void Render(
+        string markdown,
+        int focusLine,
+        Action<string> selectReference,
+        Action<int> showSource,
+        Func<MarkdownBlock, string, Task<string?>>? saveBlock = null)
     {
         // Moving between nodes of the same file must not rebuild the visual tree;
         // only the focus band moves, so the document neither flickers nor reparses.
@@ -47,8 +56,18 @@ public sealed class MarkdownDocumentView : StackPanel
 
         Children.Clear();
         _entries.Clear();
+        _blocksByLine.Clear();
         FocusTarget = null;
         _lastMarkdown = markdown;
+        _saveBlock = saveBlock;
+        if (saveBlock is not null)
+        {
+            foreach (var block in MarkdownBlockEditor.ReadBlocks(markdown))
+            {
+                _blocksByLine.TryAdd(block.StartLine, block);
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(markdown))
         {
             return;
@@ -96,6 +115,11 @@ public sealed class MarkdownDocumentView : StackPanel
         if (control is null)
         {
             return;
+        }
+
+        if (block is HeadingBlock or ParagraphBlock)
+        {
+            control = WrapEditable(control, block);
         }
 
         if (!ReferenceEquals(target, this))
@@ -176,7 +200,7 @@ public sealed class MarkdownDocumentView : StackPanel
                         Foreground = Brush("MutedTextBrush") ?? Brushes.Gray
                     };
                     Grid.SetColumn(bullet, 0);
-                    var content = CreateParagraph(paragraph, selectReference);
+                    var content = WrapEditable(CreateParagraph(paragraph, selectReference), paragraph);
                     content.Margin = new Thickness(0);
                     Grid.SetColumn(content, 1);
                     row.Children.Add(bullet);
@@ -478,6 +502,143 @@ public sealed class MarkdownDocumentView : StackPanel
         };
         button.Click += (_, _) => selectReference(link.Target);
         return button;
+    }
+
+    /// <summary>
+    /// Wraps a rendered block so a double-click turns it into an inline editor.
+    /// Only blocks whose source range is known (paragraph/heading) get a wrapper.
+    /// </summary>
+    private Control WrapEditable(Control content, Block block)
+    {
+        if (_saveBlock is null || !_blocksByLine.TryGetValue(block.Line + 1, out var editable))
+        {
+            return content;
+        }
+
+        var host = new Border
+        {
+            Child = content,
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Ibeam)
+        };
+        ToolTip.SetTip(host, "Double-click to edit this block in place");
+        host.DoubleTapped += (_, e) =>
+        {
+            // A double-click on a reference chip belongs to the chip, not the block.
+            if (e.Source is Control source && source.FindAncestorOfType<Button>(includeSelf: true) is not null)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            BeginEdit(host, editable);
+        };
+        return host;
+    }
+
+    /// <summary>
+    /// In-place editor for one block: a draft box, a line diff preview, and
+    /// Save/Cancel. The draft is handed to the view model, which owns the write.
+    /// </summary>
+    private void BeginEdit(Border host, MarkdownBlock block)
+    {
+        if (_saveBlock is null || host.Child is StackPanel { Tag: "block-editor" })
+        {
+            return;
+        }
+
+        var original = host.Child;
+        var editor = new TextBox
+        {
+            Text = block.Text,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 60,
+            MaxHeight = 200,
+            FontFamily = new FontFamily("Consolas, Menlo, DejaVu Sans Mono, monospace"),
+            FontSize = 11,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        var preview = new TextBlock
+        {
+            FontFamily = new FontFamily("Consolas, Menlo, DejaVu Sans Mono, monospace"),
+            FontSize = 10,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brush("MutedTextBrush") ?? Brushes.Gray
+        };
+        var status = new TextBlock
+        {
+            FontSize = 10,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Brush("ErrorBrush") ?? Brushes.Red
+        };
+        var save = new Button
+        {
+            Content = "Save",
+            Classes = { "primary" },
+            FontSize = 10,
+            MinHeight = 22,
+            Padding = new Thickness(8, 1)
+        };
+        var cancel = new Button
+        {
+            Content = "Cancel",
+            FontSize = 10,
+            MinHeight = 22,
+            Padding = new Thickness(8, 1)
+        };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        actions.Children.Add(save);
+        actions.Children.Add(cancel);
+        actions.Children.Add(status);
+
+        var panel = new StackPanel { Spacing = 4, Tag = "block-editor" };
+        panel.Children.Add(editor);
+        panel.Children.Add(new ScrollViewer { MaxHeight = 96, Content = preview });
+        panel.Children.Add(actions);
+
+        void Restore() => host.Child = original;
+
+        void RefreshPreview()
+        {
+            var diff = MarkdownBlockEditor.Diff(block.Text, editor.Text);
+            preview.Text = string.Join('\n', diff.Select(line => $"{line.Prefix} {line.Text}"));
+            save.IsEnabled = diff.Any(line => line.Kind != MarkdownDiffLineKind.Context);
+            status.Text = string.Empty;
+        }
+
+        editor.TextChanged += (_, _) => RefreshPreview();
+        cancel.Click += (_, _) => Restore();
+        editor.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            Restore();
+        };
+        save.Click += async (_, _) =>
+        {
+            save.IsEnabled = false;
+            var message = await _saveBlock(block, editor.Text);
+            if (message is null)
+            {
+                // Success rebuilds the document from disk; restoring keeps the view
+                // sane when the write was a no-op.
+                Restore();
+                return;
+            }
+
+            status.Text = message;
+            save.IsEnabled = true;
+        };
+
+        host.Child = panel;
+        RefreshPreview();
+        editor.Focus();
     }
 
     private Border CreateHost(Control content) => new()

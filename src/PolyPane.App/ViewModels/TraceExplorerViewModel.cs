@@ -8,6 +8,14 @@ using PolyPane.Core.Traceability.Relay;
 
 namespace PolyPane.App.ViewModels;
 
+/// <summary>How the DOCUMENT panel presents the selected file.</summary>
+public enum DocumentViewMode
+{
+    Rendered,
+    Module,
+    Source
+}
+
 public sealed partial class TraceExplorerViewModel : ObservableObject
 {
     private const string AllProcesses = "All processes";
@@ -414,8 +422,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _documentMarkdown = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRenderedDocument))]
+    [NotifyPropertyChangedFor(nameof(IsModuleDocument))]
     [NotifyPropertyChangedFor(nameof(IsSourceDocument))]
-    private bool _isRenderedDocument = true;
+    [NotifyPropertyChangedFor(nameof(ShowSourceList))]
+    private DocumentViewMode _documentMode = DocumentViewMode.Rendered;
 
     [ObservableProperty]
     private string _documentSourceText = string.Empty;
@@ -429,7 +440,23 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private string _documentEditStatus = string.Empty;
 
-    public bool IsSourceDocument => !IsRenderedDocument;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDocumentBlockStatus))]
+    private string _documentBlockStatus = string.Empty;
+
+    [ObservableProperty]
+    private bool _documentBlockStatusIsError;
+
+    [ObservableProperty]
+    private string _documentModuleSummary = "No objects in this document.";
+
+    public bool IsRenderedDocument => DocumentMode == DocumentViewMode.Rendered;
+
+    public bool IsModuleDocument => DocumentMode == DocumentViewMode.Module;
+
+    public bool IsSourceDocument => DocumentMode == DocumentViewMode.Source;
+
+    public bool HasDocumentBlockStatus => DocumentBlockStatus.Length > 0;
 
     /// <summary>The read-only source list is replaced by the editor while editing.</summary>
     public bool ShowSourceList => IsSourceDocument && !IsDocumentEditing;
@@ -439,6 +466,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool CanSaveDocument => IsDocumentEditing && IsDocumentDirty && _documentPath.Length > 0;
 
     private string _documentOriginalText = string.Empty;
+    private string _documentFingerprint = string.Empty;
     private string _documentNewline = TraceMarkdownDraft.LineFeed;
     private string _documentPath = string.Empty;
     private bool _documentHasBom;
@@ -2388,6 +2416,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public ObservableCollection<KnowledgeGroupViewModel> KnowledgeGroups { get; } = [];
     public ObservableCollection<TraceReferenceViewModel> References { get; } = [];
     public ObservableCollection<DocumentLineViewModel> DocumentLines { get; } = [];
+    public ObservableCollection<DocumentModuleRowViewModel> DocumentModuleRows { get; } = [];
     public ObservableCollection<TraceNodeViewModel> LinkTargets { get; } = [];
     public ObservableCollection<TraceTableRowViewModel> TableRows { get; } = [];
     public ObservableCollection<TraceCoverageRowViewModel> CoverageRows { get; } = [];
@@ -7027,9 +7056,6 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     partial void OnDocumentSourceTextChanged(string value) =>
         IsDocumentDirty = IsDocumentEditing && TraceMarkdownDraft.IsChanged(_documentOriginalText, value);
 
-    partial void OnIsRenderedDocumentChanged(bool value) =>
-        OnPropertyChanged(nameof(ShowSourceList));
-
     partial void OnIsDocumentEditingChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowSourceList));
@@ -7050,11 +7076,16 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private void ClearDocument()
     {
         DocumentLines.Clear();
+        DocumentModuleRows.Clear();
+        DocumentModuleSummary = "No objects in this document.";
         DocumentMarkdown = string.Empty;
         DocumentTitle = string.Empty;
         DocumentReadStatus = string.Empty;
         DocumentSourceText = string.Empty;
         DocumentEditStatus = string.Empty;
+        DocumentBlockStatus = string.Empty;
+        DocumentBlockStatusIsError = false;
+        DocumentMode = DocumentViewMode.Rendered;
         IsDocumentEditing = false;
         IsDocumentDirty = false;
         _documentPath = string.Empty;
@@ -7065,20 +7096,24 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private void SetDocumentMode(string? mode)
     {
-        var rendered = !string.Equals(mode, "Source", StringComparison.OrdinalIgnoreCase);
-        if (rendered && IsDocumentDirty)
+        if (!Enum.TryParse<DocumentViewMode>(mode, ignoreCase: true, out var parsed))
+        {
+            parsed = DocumentViewMode.Rendered;
+        }
+
+        if (parsed != DocumentViewMode.Source && IsDocumentDirty)
         {
             DocumentEditStatus = "Save or discard the pending edits before leaving the source view.";
             return;
         }
 
-        IsRenderedDocument = rendered;
+        DocumentMode = parsed;
     }
 
     /// <summary>Switches to the source view and scrolls to the requested line.</summary>
     public void ShowDocumentSource(int line)
     {
-        IsRenderedDocument = false;
+        DocumentMode = DocumentViewMode.Source;
         DocumentFocusLine = line;
     }
 
@@ -7096,7 +7131,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             return;
         }
 
-        IsRenderedDocument = false;
+        DocumentMode = DocumentViewMode.Source;
         IsDocumentEditing = true;
         DocumentEditStatus = "Editing. Save writes this file and rescans the project.";
     }
@@ -7174,6 +7209,278 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             Path.GetFileName(path),
             $"{DocumentSourceText.Length} character(s)");
         await RefreshAuditAsync();
+    }
+
+    /// <summary>
+    /// Saves one edited prose block by replacing exactly its source range. The
+    /// guards keep the file as the single source of truth: the block must still
+    /// match the source, the file fingerprint must be unchanged, and the draft
+    /// must not be blank. Returns null on success, otherwise the inline message.
+    /// </summary>
+    public async Task<string?> SaveBlockAsync(MarkdownBlock block, string? text)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        var path = _documentPath;
+        if (path.Length == 0 || !IsWritableMarkdown(_scannedRoot, path))
+        {
+            return ReportBlockError("This document is outside the scanned project or is not a Markdown file.");
+        }
+
+        if (IsDocumentEditing && IsDocumentDirty)
+        {
+            return ReportBlockError("Save or discard the source editor draft before editing a block.");
+        }
+
+        string updated;
+        try
+        {
+            var current = await ReadTextAsync(path);
+            if (!string.Equals(
+                    TraceMarkdownDraft.Fingerprint(current.Text),
+                    _documentFingerprint,
+                    StringComparison.Ordinal))
+            {
+                return ReportBlockError("The file changed on disk since it was loaded; reload before editing.");
+            }
+
+            updated = MarkdownBlockEditor.ReplaceBlock(DocumentMarkdown, block, text);
+            if (!TraceMarkdownDraft.IsChanged(updated, _documentOriginalText))
+            {
+                DocumentBlockStatus = "No change to save.";
+                DocumentBlockStatusIsError = false;
+                _reportStatus(DocumentBlockStatus);
+                return null;
+            }
+
+            await WriteMarkdownAsync(
+                path,
+                TraceMarkdownDraft.ApplyNewline(updated, _documentNewline),
+                _documentHasBom);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return ReportBlockError(exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ReportBlockError($"Document could not be written: {exception.Message}");
+        }
+
+        await ScanAsync(_scannedRoot);
+        if (_selectedNode is not null)
+        {
+            await LoadDocumentAsync(_selectedNode);
+        }
+
+        DocumentBlockStatus = $"Saved {Path.GetFileName(path)} line {block.StartLine}.";
+        DocumentBlockStatusIsError = false;
+        _reportStatus(DocumentBlockStatus);
+        await TryAuditAsync(
+            TraceAuditActions.DocumentEdit,
+            Path.GetFileName(path),
+            $"line {block.StartLine} ({block.Kind})");
+        await RefreshAuditAsync();
+        return null;
+    }
+
+    private string ReportBlockError(string message)
+    {
+        DocumentBlockStatus = message;
+        DocumentBlockStatusIsError = true;
+        _reportStatus(message);
+        return message;
+    }
+
+    /// <summary>
+    /// Builds the module view of one file: its headings in document order plus the
+    /// items and the controlled document declared in it. A pure projection of the
+    /// scan, so the table can never disagree with the graph.
+    /// </summary>
+    private void FillDocumentModule(string markdown, string path, string selectedId)
+    {
+        DocumentModuleRows.Clear();
+        var rows = new List<DocumentModuleRowViewModel>();
+        foreach (var heading in MarkdownBlockEditor.ReadHeadings(markdown))
+        {
+            rows.Add(new DocumentModuleRowViewModel(
+                DocumentModuleRowKind.Heading,
+                $"H{heading.Level}",
+                heading.Text,
+                string.Empty,
+                heading.Line,
+                isSelected: false,
+                NavigateModuleRow,
+                SaveModuleTitleAsync));
+        }
+
+        foreach (var item in _tableSource.Where(row =>
+                     string.Equals(row.Node.Source.FilePath, path, PathComparison)))
+        {
+            rows.Add(new DocumentModuleRowViewModel(
+                DocumentModuleRowKind.Item,
+                item.Id,
+                item.Title,
+                ModuleState(item.Status, item.Result),
+                item.Node.Source.Line,
+                string.Equals(
+                    TraceIdentity.CreateKey(item.Id),
+                    TraceIdentity.CreateKey(selectedId),
+                    StringComparison.Ordinal),
+                NavigateModuleRow,
+                SaveModuleTitleAsync));
+        }
+
+        foreach (var document in _documents.Where(document =>
+                     string.Equals(document.Source.FilePath, path, PathComparison)))
+        {
+            rows.Add(new DocumentModuleRowViewModel(
+                DocumentModuleRowKind.Document,
+                document.Id,
+                document.DisplayTitle,
+                ModuleState(document.VersionText, document.Status.ToString()),
+                document.Source.Line,
+                isSelected: false,
+                NavigateModuleRow,
+                SaveModuleTitleAsync));
+        }
+
+        foreach (var row in rows.OrderBy(row => row.Line).ThenBy(row => row.Kind))
+        {
+            DocumentModuleRows.Add(row);
+        }
+
+        DocumentModuleSummary = DocumentModuleRows.Count == 0
+            ? "No headings, items or documents were found in this file."
+            : $"{DocumentModuleRows.Count} object(s) · double-click an item or document title to rename it.";
+    }
+
+    private static string ModuleState(string first, string second) =>
+        string.Join(" · ", new[] { first, second }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    /// <summary>A heading scrolls the rendered prose; item and document rows select.</summary>
+    private void NavigateModuleRow(DocumentModuleRowViewModel row)
+    {
+        switch (row.Kind)
+        {
+            case DocumentModuleRowKind.Heading:
+                DocumentMode = DocumentViewMode.Rendered;
+                DocumentFocusLine = row.Line;
+                break;
+            case DocumentModuleRowKind.Item:
+                if (_nodesById.TryGetValue(TraceIdentity.CreateKey(row.Label), out var node))
+                {
+                    SelectNode(node);
+                }
+
+                break;
+            case DocumentModuleRowKind.Document:
+                var document = _documents.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Id, row.Label, StringComparison.OrdinalIgnoreCase));
+                if (document is not null)
+                {
+                    SelectDocument(document);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Only one module row edits at a time, so two drafts cannot race.</summary>
+    public void BeginModuleTitleEdit(DocumentModuleRowViewModel row)
+    {
+        if (!row.CanEditTitle)
+        {
+            return;
+        }
+
+        foreach (var other in DocumentModuleRows)
+        {
+            if (!ReferenceEquals(other, row))
+            {
+                other.CancelEdit();
+            }
+        }
+
+        row.BeginEdit();
+    }
+
+    /// <summary>
+    /// Renames one declared object. Items and documents go through their own block
+    /// editors, so only the matched fence is rewritten and the prose stays intact.
+    /// </summary>
+    private async Task<string?> SaveModuleTitleAsync(DocumentModuleRowViewModel row, string? title)
+    {
+        var path = _documentPath;
+        if (path.Length == 0 || !IsWritableMarkdown(_scannedRoot, path))
+        {
+            return ReportBlockError("This document is outside the scanned project or is not a Markdown file.");
+        }
+
+        if (IsDocumentEditing && IsDocumentDirty)
+        {
+            return ReportBlockError("Save or discard the source editor draft before renaming an object.");
+        }
+
+        var text = title?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+        {
+            return ReportBlockError("A title cannot be empty.");
+        }
+
+        if (string.Equals(row.Title, text, StringComparison.Ordinal))
+        {
+            DocumentBlockStatus = "No change to save.";
+            DocumentBlockStatusIsError = false;
+            return null;
+        }
+
+        try
+        {
+            var current = await ReadTextAsync(path);
+            if (!string.Equals(
+                    TraceMarkdownDraft.Fingerprint(current.Text),
+                    _documentFingerprint,
+                    StringComparison.Ordinal))
+            {
+                return ReportBlockError("The file changed on disk since it was loaded; reload before editing.");
+            }
+
+            var updated = row.Kind == DocumentModuleRowKind.Document
+                ? SupDocumentEditor.SetFields(
+                    current.Text,
+                    row.Label,
+                    new Dictionary<string, string?> { ["title"] = text })
+                : TraceNodeEditor.SetTitle(current.Text, row.Label, text);
+            if (string.Equals(updated, current.Text, StringComparison.Ordinal))
+            {
+                DocumentBlockStatus = "No change to save.";
+                DocumentBlockStatusIsError = false;
+                return null;
+            }
+
+            await WriteMarkdownAsync(path, updated, current.HasBom);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException or ArgumentException)
+        {
+            return ReportBlockError(exception.Message);
+        }
+
+        await ScanAsync(_scannedRoot);
+        if (_selectedNode is not null)
+        {
+            await LoadDocumentAsync(_selectedNode);
+        }
+
+        DocumentBlockStatus = $"Renamed {row.Label}.";
+        DocumentBlockStatusIsError = false;
+        _reportStatus(DocumentBlockStatus);
+        await TryAuditAsync(
+            TraceAuditActions.DocumentEdit,
+            Path.GetFileName(path),
+            $"{row.Label} · title");
+        await RefreshAuditAsync();
+        return null;
     }
 
     /// <summary>A direct edit may only touch Markdown inside the scanned project.</summary>
@@ -7272,6 +7579,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
             _documentPath = node.SourcePath;
             _documentOriginalText = normalized;
+            _documentFingerprint = TraceMarkdownDraft.Fingerprint(original.Text);
             _documentNewline = TraceMarkdownDraft.NewlineOf(original.Text);
             _documentHasBom = original.HasBom;
             DocumentSourceText = normalized;
@@ -7279,6 +7587,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             DocumentTitle = $"{Path.GetFileName(node.SourcePath)} · {rows.Count} lines";
             DocumentMarkdown = normalized;
             DocumentReadStatus = string.Empty;
+            DocumentBlockStatus = string.Empty;
+            DocumentBlockStatusIsError = false;
+            FillDocumentModule(normalized, node.SourcePath, node.Id);
             DocumentEditStatus = discarded
                 ? "Unsaved edits to the previous document were discarded."
                 : string.Empty;

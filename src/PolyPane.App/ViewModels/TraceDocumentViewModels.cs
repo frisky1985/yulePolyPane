@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PolyPane.Core.Traceability;
 
@@ -115,6 +116,116 @@ public sealed class TraceImportChecklistEntryViewModel
     public string CodeText { get; }
     public string Message { get; }
     public string Location { get; }
+}
+
+/// <summary>What one module row stands for.</summary>
+public enum DocumentModuleRowKind
+{
+    Heading,
+    Item,
+    Document
+}
+
+/// <summary>
+/// One entry of the module view: a heading, a declared item or the controlled
+/// document block, listed in source order for the file in the DOCUMENT panel.
+/// Items and documents can be renamed in place; headings only navigate.
+/// </summary>
+public sealed partial class DocumentModuleRowViewModel : ObservableObject
+{
+    private readonly Action<DocumentModuleRowViewModel> _navigate;
+    private readonly Func<DocumentModuleRowViewModel, string, Task<string?>> _saveTitle;
+
+    public DocumentModuleRowViewModel(
+        DocumentModuleRowKind kind,
+        string label,
+        string title,
+        string detail,
+        int line,
+        bool isSelected,
+        Action<DocumentModuleRowViewModel> navigate,
+        Func<DocumentModuleRowViewModel, string, Task<string?>> saveTitle)
+    {
+        Kind = kind;
+        Label = label;
+        Title = title;
+        Detail = detail;
+        Line = line;
+        IsSelected = isSelected;
+        _navigate = navigate;
+        _saveTitle = saveTitle;
+        NavigateCommand = new RelayCommand(() => _navigate(this));
+        BeginEditCommand = new RelayCommand(BeginEdit);
+        CancelEditCommand = new RelayCommand(CancelEdit);
+        SaveEditCommand = new AsyncRelayCommand(SaveAsync);
+    }
+
+    public DocumentModuleRowKind Kind { get; }
+    public string Label { get; }
+    public string Title { get; }
+    public string Detail { get; }
+    public int Line { get; }
+    public string LineText => Line.ToString();
+    public bool CanEditTitle => Kind != DocumentModuleRowKind.Heading;
+    public string ToolTip => Kind switch
+    {
+        DocumentModuleRowKind.Heading => $"{Label} · jump to this heading",
+        DocumentModuleRowKind.Document => $"{Label} · controlled document",
+        _ => $"{Label} · select this item"
+    };
+
+    public IRelayCommand NavigateCommand { get; }
+    public IRelayCommand BeginEditCommand { get; }
+    public IRelayCommand CancelEditCommand { get; }
+    public IAsyncRelayCommand SaveEditCommand { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [ObservableProperty]
+    private bool _isEditing;
+
+    [ObservableProperty]
+    private string _draftTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _editStatus = string.Empty;
+
+    public void BeginEdit()
+    {
+        if (!CanEditTitle)
+        {
+            return;
+        }
+
+        DraftTitle = Title;
+        EditStatus = string.Empty;
+        IsEditing = true;
+    }
+
+    public void CancelEdit()
+    {
+        IsEditing = false;
+        EditStatus = string.Empty;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsEditing)
+        {
+            return;
+        }
+
+        EditStatus = string.Empty;
+        var message = await _saveTitle(this, DraftTitle);
+        if (message is null)
+        {
+            IsEditing = false;
+            return;
+        }
+
+        EditStatus = message;
+    }
 }
 
 public sealed class DocumentLineViewModel

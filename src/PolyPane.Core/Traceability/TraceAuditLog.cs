@@ -19,6 +19,7 @@ public static class TraceAuditActions
     public const string ReviewSessionComment = "review.session.comment";
     public const string ReviewSessionClose = "review.session.close";
     public const string DocumentSave = "document.save";
+    public const string DocumentEdit = "document.edit";
     public const string DocumentTransition = "document.transition";
     public const string DocumentDraft = "document.draft";
     public const string DocumentSkeleton = "document.skeleton";

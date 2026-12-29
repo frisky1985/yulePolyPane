@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace PolyPane.Core.Traceability;
 
 /// <summary>
@@ -23,6 +26,13 @@ public static class TraceMarkdownDraft
         text is not null && text.Contains(CarriageReturnLineFeed, StringComparison.Ordinal)
             ? CarriageReturnLineFeed
             : LineFeed;
+
+    /// <summary>
+    /// SHA-256 of the normalized text, used as the "has the file changed on disk"
+    /// guard before a block edit is written back.
+    /// </summary>
+    public static string Fingerprint(string? text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(text))));
 
     /// <summary>Normalizes a draft and restores the file's newline style.</summary>
     public static string ApplyNewline(string? draft, string newline) =>

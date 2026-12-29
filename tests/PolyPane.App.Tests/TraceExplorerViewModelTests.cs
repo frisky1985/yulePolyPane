@@ -1161,6 +1161,280 @@ public sealed class TraceExplorerViewModelTests
         Assert.True(viewModel.HasAiProposal);
     }
 
+    [AvaloniaFact]
+    public async Task Block_edit_writes_only_its_range_and_audits_the_change()
+    {
+        using var temp = new TempDirectory();
+        var path = await WriteBlockEditDocumentAsync(temp.Root);
+        const string document = BlockEditDocument;
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(viewModel);
+
+        var block = MarkdownBlockEditor.ReadBlocks(viewModel.DocumentMarkdown)
+            .Single(candidate => candidate.Text.Contains("200 ms", StringComparison.Ordinal));
+
+        var message = await viewModel.SaveBlockAsync(block, "The door shall stop within 100 ms.");
+
+        Assert.Null(message);
+        Assert.Equal(
+            document.Replace("200 ms", "100 ms", StringComparison.Ordinal),
+            await File.ReadAllTextAsync(path));
+        Assert.Contains("Saved", viewModel.DocumentBlockStatus, StringComparison.Ordinal);
+        Assert.False(viewModel.DocumentBlockStatusIsError);
+        var actions = (await new TraceAuditLog(temp.Root).ReadAsync()).Select(entry => entry.Action).ToArray();
+        Assert.Contains(TraceAuditActions.DocumentEdit, actions);
+        Assert.DoesNotContain(TraceAuditActions.DocumentSave, actions);
+    }
+
+    [AvaloniaFact]
+    public async Task Block_edit_is_rejected_when_the_file_changed_after_loading()
+    {
+        using var temp = new TempDirectory();
+        var path = await WriteBlockEditDocumentAsync(temp.Root);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(viewModel);
+        var block = MarkdownBlockEditor.ReadBlocks(viewModel.DocumentMarkdown)
+            .Single(candidate => candidate.Text.Contains("200 ms", StringComparison.Ordinal));
+
+        var external = BlockEditDocument.Replace("Second paragraph.", "Edited elsewhere.", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, external);
+        var message = await viewModel.SaveBlockAsync(block, "The door shall stop within 100 ms.");
+
+        Assert.NotNull(message);
+        Assert.Contains("changed on disk", message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(viewModel.DocumentBlockStatusIsError);
+        Assert.Equal(external, await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaFact]
+    public async Task Block_edit_waits_for_a_dirty_source_draft()
+    {
+        using var temp = new TempDirectory();
+        var path = await WriteBlockEditDocumentAsync(temp.Root);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(viewModel);
+        var block = MarkdownBlockEditor.ReadBlocks(viewModel.DocumentMarkdown)
+            .Single(candidate => candidate.Text.Contains("200 ms", StringComparison.Ordinal));
+
+        viewModel.ToggleDocumentEditCommand.Execute(null);
+        viewModel.DocumentSourceText += "\nPending source draft.";
+        Assert.True(viewModel.IsDocumentDirty);
+
+        var message = await viewModel.SaveBlockAsync(block, "The door shall stop within 100 ms.");
+
+        Assert.NotNull(message);
+        Assert.Contains("discard", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(BlockEditDocument, await File.ReadAllTextAsync(path));
+    }
+
+    [AvaloniaFact]
+    public async Task Rendered_document_shows_prose_after_a_node_is_selected()
+    {
+        using var temp = new TempDirectory();
+        await WriteBlockEditDocumentAsync(temp.Root);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(viewModel);
+
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var markdown = view.FindControl<MarkdownDocumentView>("MarkdownDocument");
+            Assert.NotNull(markdown);
+            Assert.NotEmpty(markdown!.Children);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Module_view_lists_headings_items_and_documents_in_source_order()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "srs.md"), ModuleDocument);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(
+            viewModel,
+            () => viewModel.DocumentModuleRows.Any(row => row.Kind == DocumentModuleRowKind.Document));
+
+        viewModel.SetDocumentModeCommand.Execute("Module");
+
+        Assert.True(viewModel.IsModuleDocument);
+        Assert.False(viewModel.IsRenderedDocument);
+        Assert.False(viewModel.ShowSourceList);
+        Assert.Equal(
+            [DocumentModuleRowKind.Heading, DocumentModuleRowKind.Item, DocumentModuleRowKind.Document],
+            viewModel.DocumentModuleRows.Select(row => row.Kind));
+        Assert.Equal(
+            ["H1", "SYS2-001", "DOC-DOOR"],
+            viewModel.DocumentModuleRows.Select(row => row.Label));
+        Assert.Equal("Door module", viewModel.DocumentModuleRows[0].Title);
+        Assert.Equal("Draft", viewModel.DocumentModuleRows[1].Detail);
+        Assert.True(viewModel.DocumentModuleRows[1].IsSelected);
+
+        var heading = viewModel.DocumentModuleRows[0];
+        heading.NavigateCommand.Execute(null);
+
+        Assert.True(viewModel.IsRenderedDocument);
+        Assert.Equal(1, viewModel.DocumentFocusLine);
+    }
+
+    [AvaloniaFact]
+    public async Task Module_rename_rewrites_the_item_block_and_audits()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Root, "srs.md");
+        await File.WriteAllTextAsync(path, ModuleDocument);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(viewModel);
+        viewModel.SetDocumentModeCommand.Execute("Module");
+        var row = viewModel.DocumentModuleRows.First(candidate => candidate.Label == "SYS2-001");
+
+        viewModel.BeginModuleTitleEdit(row);
+        Assert.True(row.IsEditing);
+        Assert.Equal("Door stop", row.DraftTitle);
+
+        row.DraftTitle = "Door latch";
+        await row.SaveEditCommand.ExecuteAsync(null);
+
+        Assert.False(row.IsEditing);
+        Assert.Equal(
+            ModuleDocument.Replace("\"title\":\"Door stop\"", "\"title\":\"Door latch\"", StringComparison.Ordinal),
+            await File.ReadAllTextAsync(path));
+        Assert.Equal(
+            "Door latch",
+            viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001").Node.Title);
+        Assert.Equal("Door latch", viewModel.DocumentModuleRows.First(candidate => candidate.Label == "SYS2-001").Title);
+        Assert.Contains("Renamed SYS2-001", viewModel.DocumentBlockStatus, StringComparison.Ordinal);
+        Assert.Contains(
+            TraceAuditActions.DocumentEdit,
+            (await new TraceAuditLog(temp.Root).ReadAsync()).Select(entry => entry.Action));
+    }
+
+    [AvaloniaFact]
+    public async Task Module_rename_uses_the_document_editor_for_doc_blocks()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Root, "srs.md");
+        await File.WriteAllTextAsync(path, ModuleDocument);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(
+            viewModel,
+            () => viewModel.DocumentModuleRows.Any(row => row.Label == "DOC-DOOR"));
+        viewModel.SetDocumentModeCommand.Execute("Module");
+        var row = viewModel.DocumentModuleRows.First(candidate => candidate.Label == "DOC-DOOR");
+
+        viewModel.BeginModuleTitleEdit(row);
+        row.DraftTitle = "Door specification v1";
+        await row.SaveEditCommand.ExecuteAsync(null);
+
+        var written = await File.ReadAllTextAsync(path);
+        Assert.Contains("\"title\": \"Door specification v1\"", written, StringComparison.Ordinal);
+        Assert.Contains("\"title\":\"Door stop\"", written, StringComparison.Ordinal);
+        Assert.Equal(
+            "Door specification v1",
+            viewModel.Documents.Single(document => document.Id == "DOC-DOOR").Title);
+    }
+
+    private static async Task<string> WriteBlockEditDocumentAsync(string root)
+    {
+        var path = Path.Combine(root, "srs.md");
+        await File.WriteAllTextAsync(path, BlockEditDocument);
+        return path;
+    }
+
+    /// <summary>
+    /// The document load runs off the selection command; pump until it lands. The
+    /// optional predicate waits for the module projection the test reads next.
+    /// </summary>
+    private static async Task WaitForDocumentAsync(TraceExplorerViewModel viewModel, Func<bool>? isReady = null)
+    {
+        bool Ready() => viewModel.HasDocument && (isReady?.Invoke() ?? true);
+        for (var attempt = 0; attempt < 200 && !Ready(); attempt++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(Ready());
+    }
+
+    private const string BlockEditDocument = """
+        # Door module
+
+        The door shall stop within 200 ms.
+
+        ```polypane
+        {"id":"SYS2-001","kind":"SystemRequirement","title":"Door stop","processes":["SYS.2"]}
+        ```
+
+        Second paragraph.
+        """;
+
+    private const string ModuleDocument = """
+        # Door module
+
+        The door shall stop within 200 ms.
+
+        ```polypane
+        {"id":"SYS2-001","kind":"SystemRequirement","title":"Door stop","processes":["SYS.2"],"attributes":{"status":"Draft"}}
+        ```
+
+        ```polypane-doc
+        {"id":"DOC-DOOR","title":"Door specification","version":"1.0","status":"Draft"}
+        ```
+
+        Second paragraph.
+        """;
+
     private const string AiDocument = """
         # Software requirements specification
 
