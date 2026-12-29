@@ -13,6 +13,16 @@
 - 只在用户明确要求时执行；失败（冲突、认证错误）立即停止并报告，禁止 force-push 或跳过 hooks。
 - 只提交与当前任务相关的文件，避免把演示数据、截图或本地设置带入提交。
 
+## 发布包（强制）
+
+每次对外发布版本，必须同时产出并上传 Windows 与 macOS 的免安装包，缺一不可：
+
+- Windows x64：`PolyPane-<ver>-win-x64.zip`（单文件）与 `PolyPane-<ver>-win-x64-portable.zip`（文件夹版）。
+- macOS：`PolyPane-<ver>-macos-arm64.zip`（Apple Silicon）与 `PolyPane-<ver>-macos-x64.zip`（Intel，或 Apple Silicon 上经 Rosetta 2），内容为 `PolyPane.app` 包。
+- 每个 zip 必须同时上传对应的 `.sha256`。
+
+统一用 `bash .release-tools/release.sh <ver> <notes-path>` 打包并创建 Release；加 `--no-publish` 只做打包演练、不创建 Release。macOS 包由 Linux 交叉编译，未签名、未公证，发布说明必须写明 Gatekeeper 放行方式、Apple Silicon 的临时签名命令，并且在 macOS 实机启动验证前不得声称已验证。
+
 ## 项目约定
 
 - 路线图见 `docs/ROADMAP.md`，技术规格见 `docs/staging/specs/`。
