@@ -25,6 +25,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Action<string> _reportStatus;
     private readonly Func<Task<string?>> _pickFolder;
     private readonly Func<string, Task<string?>> _pickImportFile;
+    private readonly Func<string, Task<string?>> _pickImage;
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
     private readonly Func<AiSettingsDraft, Task<AiSettingsDraft?>> _configureAi;
@@ -465,6 +466,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     public bool CanSaveDocument => IsDocumentEditing && IsDocumentDirty && _documentPath.Length > 0;
 
+    /// <summary>Folder of the displayed document, used to resolve relative image paths.</summary>
+    public string DocumentDirectory =>
+        _documentPath.Length == 0 ? string.Empty : Path.GetDirectoryName(_documentPath) ?? string.Empty;
+
     private string _documentOriginalText = string.Empty;
     private string _documentFingerprint = string.Empty;
     private string _documentNewline = TraceMarkdownDraft.LineFeed;
@@ -533,7 +538,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<string, Task<string?>>? pickExcelTemplate = null,
         Func<string, CancellationToken, Task<IAiAssistant?>>? aiAssistantFactory = null,
         Func<AiSettingsDraft, Task<AiSettingsDraft?>>? configureAi = null,
-        Func<string, IAiKeyStore>? aiKeyStoreFactory = null)
+        Func<string, IAiKeyStore>? aiKeyStoreFactory = null,
+        Func<string, Task<string?>>? pickImage = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
@@ -541,6 +547,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
+        _pickImage = pickImage ?? (_ => Task.FromResult<string?>(null));
         _configureAi = configureAi ?? (_ => Task.FromResult<AiSettingsDraft?>(null));
         _aiKeyStoreFactory = aiKeyStoreFactory ?? AiKeyStores.CreateForProject;
         _aiAssistantFactory = aiAssistantFactory ??
@@ -7281,6 +7288,54 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             $"line {block.StartLine} ({block.Kind})");
         await RefreshAuditAsync();
         return null;
+    }
+
+    /// <summary>
+    /// Copies a picked image next to the open document (under assets/) and returns
+    /// the path to insert in Markdown. Returns null when nothing was picked, so the
+    /// caller can fall back to the plain placeholder.
+    /// </summary>
+    public async Task<string?> ImportBlockImageAsync()
+    {
+        var path = _documentPath;
+        if (path.Length == 0 || !IsWritableMarkdown(_scannedRoot, path))
+        {
+            ReportBlockError("Open a document in the project before inserting an image.");
+            return null;
+        }
+
+        var picked = await _pickImage(DocumentDirectory);
+        if (string.IsNullOrWhiteSpace(picked) || !File.Exists(picked))
+        {
+            return null;
+        }
+
+        try
+        {
+            var assets = Path.Combine(DocumentDirectory, "assets");
+            Directory.CreateDirectory(assets);
+            var name = Path.GetFileName(picked);
+            var stem = Path.GetFileNameWithoutExtension(name);
+            var extension = Path.GetExtension(name);
+            var target = Path.Combine(assets, name);
+            var index = 1;
+            while (File.Exists(target))
+            {
+                target = Path.Combine(assets, $"{stem}-{index++}{extension}");
+            }
+
+            File.Copy(picked, target);
+            var relative = $"assets/{Path.GetFileName(target)}";
+            DocumentBlockStatus = $"Copied {Path.GetFileName(target)} into the document folder.";
+            DocumentBlockStatusIsError = false;
+            _reportStatus(DocumentBlockStatus);
+            return relative;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            ReportBlockError($"Image could not be copied: {exception.Message}");
+            return null;
+        }
     }
 
     private string ReportBlockError(string message)

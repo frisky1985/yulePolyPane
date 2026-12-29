@@ -37,7 +37,16 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
             () => dialogs.PickFolderAsync("Select a project folder"),
             startFolder => dialogs.PickFileAsync("Select a Word or Excel file to import", startFolder, ".docx", ".xlsx"),
             startFolder => dialogs.PickFileAsync("Select the Excel template to fill", startFolder, ".xlsx"),
-            configureAi: draft => dialogs.ShowAiSettingsAsync(draft));
+            configureAi: draft => dialogs.ShowAiSettingsAsync(draft),
+            pickImage: startFolder => dialogs.PickFileAsync(
+                "Select an image for this document",
+                startFolder,
+                ".png",
+                ".jpg",
+                ".jpeg",
+                ".gif",
+                ".webp",
+                ".bmp"));
     }
 
     public TraceExplorerViewModel TraceExplorer { get; }

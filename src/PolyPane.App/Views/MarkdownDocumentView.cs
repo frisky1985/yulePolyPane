@@ -28,6 +28,9 @@ public sealed class MarkdownDocumentView : StackPanel
     private readonly Dictionary<int, MarkdownBlock> _blocksByLine = new();
     private readonly List<BlockEntry> _entries = [];
     private Func<MarkdownBlock, string, Task<string?>>? _saveBlock;
+    private Func<Task<string?>>? _pickImage;
+    private string _imageBaseDir = string.Empty;
+    private string _lastImageBaseDir = string.Empty;
     private string _lastMarkdown = string.Empty;
 
     public MarkdownDocumentView()
@@ -44,11 +47,18 @@ public sealed class MarkdownDocumentView : StackPanel
         int focusLine,
         Action<string> selectReference,
         Action<int> showSource,
-        Func<MarkdownBlock, string, Task<string?>>? saveBlock = null)
+        Func<MarkdownBlock, string, Task<string?>>? saveBlock = null,
+        string? imageBaseDir = null,
+        Func<Task<string?>>? pickImage = null)
     {
+        _imageBaseDir = imageBaseDir ?? string.Empty;
+        _pickImage = pickImage;
+
         // Moving between nodes of the same file must not rebuild the visual tree;
         // only the focus band moves, so the document neither flickers nor reparses.
-        if (_entries.Count > 0 && string.Equals(markdown, _lastMarkdown, StringComparison.Ordinal))
+        if (_entries.Count > 0 &&
+            string.Equals(markdown, _lastMarkdown, StringComparison.Ordinal) &&
+            string.Equals(_imageBaseDir, _lastImageBaseDir, StringComparison.Ordinal))
         {
             SetFocus(focusLine);
             return;
@@ -59,6 +69,7 @@ public sealed class MarkdownDocumentView : StackPanel
         _blocksByLine.Clear();
         FocusTarget = null;
         _lastMarkdown = markdown;
+        _lastImageBaseDir = _imageBaseDir;
         _saveBlock = saveBlock;
         if (saveBlock is not null)
         {
@@ -174,7 +185,68 @@ public sealed class MarkdownDocumentView : StackPanel
             panel.Children.Add(chips);
         }
 
+        foreach (var (alt, url) in CollectImages(paragraph.Inline))
+        {
+            panel.Children.Add(CreateImage(alt, url));
+        }
+
         return panel;
+    }
+
+    /// <summary>
+    /// Renders a local image reference. Remote URLs and missing files fall back to
+    /// a muted caption, so a broken reference never hides the paragraph text.
+    /// </summary>
+    private Control CreateImage(string alt, string url)
+    {
+        var path = ResolveImagePath(url);
+        if (path is not null)
+        {
+            try
+            {
+                return new Border
+                {
+                    Margin = new Thickness(0, 4, 0, 4),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Child = new Image
+                    {
+                        Source = new Avalonia.Media.Imaging.Bitmap(path),
+                        MaxWidth = 420,
+                        Stretch = Stretch.Uniform,
+                        StretchDirection = StretchDirection.DownOnly
+                    }
+                };
+            }
+            catch (Exception exception) when (
+                exception is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
+            {
+                // Unreadable or unsupported image: show the reference instead.
+            }
+        }
+
+        return new TextBlock
+        {
+            Text = $"image \u00b7 {alt} \u00b7 {url}",
+            FontSize = 10,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brush("MutedTextBrush") ?? Brushes.Gray
+        };
+    }
+
+    private string? ResolveImagePath(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url) ||
+            url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var local = Uri.UnescapeDataString(url);
+        var path = Path.IsPathRooted(local)
+            ? local
+            : _imageBaseDir.Length == 0 ? local : Path.Combine(_imageBaseDir, local);
+        return File.Exists(path) ? path : null;
     }
 
     private Control CreateList(
@@ -415,6 +487,10 @@ public sealed class MarkdownDocumentView : StackPanel
                 target.Add(span);
                 break;
 
+            case LinkInline link when link.IsImage:
+                // Rendered as a picture below the paragraph, not as alt text inline.
+                break;
+
             case LinkInline link:
                 AppendLinkText(target, link);
                 break;
@@ -457,6 +533,30 @@ public sealed class MarkdownDocumentView : StackPanel
         }
 
         return builder.ToString();
+    }
+
+    private static List<(string Alt, string Url)> CollectImages(ContainerInline? container)
+    {
+        var results = new List<(string, string)>();
+        if (container is null)
+        {
+            return results;
+        }
+
+        foreach (var inline in container)
+        {
+            switch (inline)
+            {
+                case LinkInline link when link.IsImage:
+                    results.Add((GetInlineText(link), link.Url ?? string.Empty));
+                    break;
+                case ContainerInline nested:
+                    results.AddRange(CollectImages(nested));
+                    break;
+            }
+        }
+
+        return results;
     }
 
     private static List<(string Text, string Target)> CollectReferences(ContainerInline? container)
@@ -537,8 +637,9 @@ public sealed class MarkdownDocumentView : StackPanel
     }
 
     /// <summary>
-    /// In-place editor for one block: a draft box, a line diff preview, and
-    /// Save/Cancel. The draft is handed to the view model, which owns the write.
+    /// In-place editor for one block: an inline-formatting toolbar, the Markdown
+    /// draft, a live rendered preview, a collapsible source diff, and Save/Cancel.
+    /// The draft is handed to the view model, which owns the write.
     /// </summary>
     private void BeginEdit(Border host, MarkdownBlock block)
     {
@@ -559,7 +660,8 @@ public sealed class MarkdownDocumentView : StackPanel
             FontSize = 11,
             Margin = new Thickness(0, 2, 0, 0)
         };
-        var preview = new TextBlock
+        var rendered = new MarkdownDocumentView { Margin = new Thickness(2, 4, 0, 2) };
+        var diffText = new TextBlock
         {
             FontFamily = new FontFamily("Consolas, Menlo, DejaVu Sans Mono, monospace"),
             FontSize = 10,
@@ -593,17 +695,62 @@ public sealed class MarkdownDocumentView : StackPanel
         actions.Children.Add(cancel);
         actions.Children.Add(status);
 
+        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2) };
         var panel = new StackPanel { Spacing = 4, Tag = "block-editor" };
+        panel.Children.Add(toolbar);
         panel.Children.Add(editor);
-        panel.Children.Add(new ScrollViewer { MaxHeight = 96, Content = preview });
+        panel.Children.Add(new Border
+        {
+            Background = Brush("SurfaceAltBrush"),
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(6, 2),
+            Child = new ScrollViewer { MaxHeight = 150, Content = rendered }
+        });
+        panel.Children.Add(new Expander
+        {
+            Header = new TextBlock { Text = "Source diff", FontSize = 10 },
+            FontSize = 10,
+            IsExpanded = false,
+            Content = new ScrollViewer { MaxHeight = 96, Content = diffText }
+        });
         panel.Children.Add(actions);
 
         void Restore() => host.Child = original;
 
+        void Apply(Func<string, int, int, MarkdownSelection> action)
+        {
+            var start = editor.SelectionStart;
+            var length = Math.Max(0, editor.SelectionEnd - editor.SelectionStart);
+            var result = action(editor.Text ?? string.Empty, start, length);
+            editor.Text = result.Text;
+            editor.SelectionStart = result.SelectionStart;
+            editor.SelectionEnd = result.SelectionStart + result.SelectionLength;
+            editor.Focus();
+        }
+
+        toolbar.Children.Add(ToolbarButton("B", "Bold (Ctrl/Cmd+B)", () =>
+            Apply((text, start, length) => MarkdownInlineEditor.Toggle(text, start, length, MarkdownInlineStyle.Bold))));
+        toolbar.Children.Add(ToolbarButton("I", "Italic (Ctrl/Cmd+I)", () =>
+            Apply((text, start, length) => MarkdownInlineEditor.Toggle(text, start, length, MarkdownInlineStyle.Italic))));
+        toolbar.Children.Add(ToolbarButton("S", "Strikethrough", () =>
+            Apply((text, start, length) => MarkdownInlineEditor.Toggle(text, start, length, MarkdownInlineStyle.Strikethrough))));
+        toolbar.Children.Add(ToolbarButton("`", "Inline code", () =>
+            Apply((text, start, length) => MarkdownInlineEditor.Toggle(text, start, length, MarkdownInlineStyle.Code))));
+        toolbar.Children.Add(ToolbarButton("Link", "Insert link", () =>
+            Apply((text, start, length) => MarkdownInlineEditor.InsertLink(text, start, length))));
+        toolbar.Children.Add(ToolbarButton("Image", "Insert an image from disk", async () =>
+        {
+            var path = _pickImage is null ? null : await _pickImage();
+            Apply((text, start, length) =>
+                MarkdownInlineEditor.InsertImage(text, start, length, path ?? "image.png"));
+        }));
+
         void RefreshPreview()
         {
-            var diff = MarkdownBlockEditor.Diff(block.Text, editor.Text);
-            preview.Text = string.Join('\n', diff.Select(line => $"{line.Prefix} {line.Text}"));
+            var draft = editor.Text ?? string.Empty;
+            rendered.Render(draft, 0, _ => { }, _ => { }, imageBaseDir: _imageBaseDir);
+            var diff = MarkdownBlockEditor.Diff(block.Text, draft);
+            diffText.Text = string.Join('\n', diff.Select(line => $"{line.Prefix} {line.Text}"));
             save.IsEnabled = diff.Any(line => line.Kind != MarkdownDiffLineKind.Context);
             status.Text = string.Empty;
         }
@@ -612,13 +759,32 @@ public sealed class MarkdownDocumentView : StackPanel
         cancel.Click += (_, _) => Restore();
         editor.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape)
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                Restore();
+                return;
+            }
+
+            // Cmd on macOS, Ctrl elsewhere: both format the current selection.
+            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Meta))
             {
                 return;
             }
 
-            e.Handled = true;
-            Restore();
+            switch (e.Key)
+            {
+                case Key.B:
+                    e.Handled = true;
+                    Apply((text, start, length) =>
+                        MarkdownInlineEditor.Toggle(text, start, length, MarkdownInlineStyle.Bold));
+                    break;
+                case Key.I:
+                    e.Handled = true;
+                    Apply((text, start, length) =>
+                        MarkdownInlineEditor.Toggle(text, start, length, MarkdownInlineStyle.Italic));
+                    break;
+            }
         };
         save.Click += async (_, _) =>
         {
@@ -639,6 +805,23 @@ public sealed class MarkdownDocumentView : StackPanel
         host.Child = panel;
         RefreshPreview();
         editor.Focus();
+    }
+
+    private static Button ToolbarButton(string label, string tip, Action click)
+    {
+        var button = new Button
+        {
+            Content = new TextBlock { Text = label, FontSize = 10 },
+            FontSize = 10,
+            MinHeight = 20,
+            Padding = new Thickness(6, 0),
+            Margin = new Thickness(0, 0, 4, 2),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(1)
+        };
+        ToolTip.SetTip(button, tip);
+        button.Click += (_, _) => click();
+        return button;
     }
 
     private Border CreateHost(Control content) => new()

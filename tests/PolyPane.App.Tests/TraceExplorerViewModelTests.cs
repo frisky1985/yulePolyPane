@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DocumentFormat.OpenXml;
@@ -1274,6 +1275,58 @@ public sealed class TraceExplorerViewModelTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public void Rendered_document_shows_local_images_and_captions_missing_ones()
+    {
+        using var temp = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(temp.Root, "assets"));
+        File.WriteAllBytes(Path.Combine(temp.Root, "assets", "arch.png"), OnePixelPng);
+
+        var view = new MarkdownDocumentView();
+        view.Render(
+            "![arch](assets/arch.png)\n\n![gone](assets/missing.png)",
+            0,
+            _ => { },
+            _ => { },
+            imageBaseDir: temp.Root);
+
+        var images = view.GetLogicalDescendants().OfType<Image>().ToList();
+        Assert.Single(images);
+        Assert.Contains(
+            view.GetLogicalDescendants().OfType<TextBlock>(),
+            text => text.Text is not null && text.Text.Contains("missing.png", StringComparison.Ordinal));
+    }
+
+    private static readonly byte[] OnePixelPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    [AvaloniaFact]
+    public async Task Inserting_an_image_copies_it_into_the_document_folder()
+    {
+        using var temp = new TempDirectory();
+        await WriteBlockEditDocumentAsync(temp.Root);
+        var source = Path.Combine(temp.Root, "arch.png");
+        await File.WriteAllBytesAsync(source, OnePixelPng);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            pickImage: _ => Task.FromResult<string?>(source));
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.Groups.SelectMany(group => group.Nodes).First(node => node.Id == "SYS2-001")
+            .SelectCommand.Execute(null);
+        await WaitForDocumentAsync(viewModel);
+
+        var first = await viewModel.ImportBlockImageAsync();
+        var second = await viewModel.ImportBlockImageAsync();
+
+        Assert.Equal("assets/arch.png", first);
+        Assert.Equal("assets/arch-1.png", second);
+        Assert.True(File.Exists(Path.Combine(temp.Root, "assets", "arch.png")));
+        Assert.True(File.Exists(Path.Combine(temp.Root, "assets", "arch-1.png")));
+        Assert.False(viewModel.DocumentBlockStatusIsError);
     }
 
     [AvaloniaFact]

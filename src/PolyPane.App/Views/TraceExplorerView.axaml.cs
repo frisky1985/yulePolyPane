@@ -175,7 +175,9 @@ public sealed partial class TraceExplorerView : UserControl
                 _viewModel.DocumentFocusLine,
                 _viewModel.SelectReferenceTarget,
                 _viewModel.ShowDocumentSource,
-                _viewModel.SaveBlockAsync);
+                _viewModel.SaveBlockAsync,
+                _viewModel.DocumentDirectory,
+                _viewModel.ImportBlockImageAsync);
             ScrollToFocus();
         }, DispatcherPriority.Loaded);
     }
