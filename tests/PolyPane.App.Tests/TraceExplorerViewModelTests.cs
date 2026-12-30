@@ -17,6 +17,11 @@ using S = DocumentFormat.OpenXml.Spreadsheet;
 
 [assembly: AvaloniaTestApplication(typeof(PolyPane.App.Tests.TestAppBuilder))]
 
+// Avalonia headless owns a single dispatcher thread, so two test collections rendering at the
+// same time race on the compositor's render loop and fail during cleanup. Running the App tests
+// one at a time keeps the headless harness deterministic.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace PolyPane.App.Tests;
 
 /// <summary>

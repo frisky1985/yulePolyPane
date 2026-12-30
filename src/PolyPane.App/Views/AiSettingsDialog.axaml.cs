@@ -21,7 +21,10 @@ public sealed partial class AiSettingsDialog : Window
     {
         base.OnOpened(e);
         var viewModel = (AiSettingsDialogViewModel)DataContext!;
-        var target = string.IsNullOrWhiteSpace(viewModel.BaseUrl) ? BaseUrlBox : ApiKeyBox;
+
+        // A project without a provider starts on the picker; one that already has an endpoint
+        // starts on the key, which is the only field the catalogue leaves to the user.
+        TextBox target = viewModel.IsProviderChosen ? ApiKeyBox : ProviderFilterBox;
         target.Focus();
         target.SelectAll();
     }

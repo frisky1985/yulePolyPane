@@ -3,7 +3,7 @@
         xmlns:vm="using:PolyPane.App.ViewModels"
         x:Class="PolyPane.App.Views.AiSettingsDialog"
         x:DataType="vm:AiSettingsDialogViewModel"
-        Width="500"
+        Width="520"
         SizeToContent="Height"
         CanResize="False"
         ShowInTaskbar="False"
@@ -11,24 +11,133 @@
         Title="{Binding Title}"
         Background="{DynamicResource WindowBackgroundBrush}"
         KeyDown="OnKeyDown">
+  <Window.Styles>
+    <Style Selector="TextBlock.teststatus">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.teststatus.failed">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="TextBlock.groupheader">
+      <Setter Property="FontSize" Value="9" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,6,0,1" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="ListBox.providers ListBoxItem">
+      <Setter Property="Padding" Value="6,4" />
+    </Style>
+    <Style Selector="ListBox.modelchips ListBoxItem">
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="Margin" Value="0,0,4,4" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="FontSize" Value="10" />
+    </Style>
+  </Window.Styles>
+
   <StackPanel Margin="22" Spacing="12">
     <TextBlock Text="Connect an AI model" FontSize="20" FontWeight="SemiBold" />
-    <TextBlock Text="PolyPane talks to an OpenAI-compatible chat completions endpoint. Drafts and reviews stay advisory; no file is written without Apply."
+    <TextBlock Text="Pick a provider and PolyPane fills in the endpoint and model, so usually only the key is left to type. Drafts and reviews stay advisory; no file is written without Apply."
                FontSize="11"
                TextWrapping="Wrap"
                Foreground="{DynamicResource MutedTextBrush}" />
 
-    <StackPanel Spacing="4">
-      <TextBlock Text="Base URL" FontSize="11" FontWeight="SemiBold" />
-      <TextBox x:Name="BaseUrlBox"
-               Text="{Binding BaseUrl}"
-               PlaceholderText="https://ark.cn-beijing.volces.com/api/coding/v3" />
+    <StackPanel Spacing="4" IsVisible="{Binding !IsProviderChosen}">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="Provider" FontSize="11" FontWeight="SemiBold" />
+        <TextBlock Grid.Column="1"
+                   Text="{Binding ProviderCountText}"
+                   FontSize="10"
+                   Foreground="{DynamicResource MutedTextBrush}"
+                   VerticalAlignment="Center" />
+      </Grid>
+      <TextBox x:Name="ProviderFilterBox"
+               Text="{Binding ProviderFilter}"
+               PlaceholderText="Search providers — deepseek, qwen, local…" />
+      <Border BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1"
+              CornerRadius="4">
+        <ListBox x:Name="ProviderList"
+                 Classes="providers"
+                 ItemsSource="{Binding VisibleProviders}"
+                 SelectedItem="{Binding SelectedProviderOption, Mode=TwoWay}"
+                 MaxHeight="248"
+                 Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:AiProviderOptionViewModel">
+              <StackPanel Spacing="1">
+                <TextBlock Classes="groupheader" Text="{Binding Group}" IsVisible="{Binding IsGroupStart}" />
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Border Width="20"
+                          Height="20"
+                          CornerRadius="4"
+                          Background="{Binding AccentBrush}"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Initial}"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="White"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="8,0,8,0" Spacing="0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="12" />
+                    <TextBlock Text="{Binding Note}"
+                               IsVisible="{Binding HasNote}"
+                               FontSize="9"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding BaseUrl}"
+                             FontSize="9"
+                             MaxWidth="168"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                </Grid>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
     </StackPanel>
 
-    <StackPanel Spacing="4">
-      <TextBlock Text="Model" FontSize="11" FontWeight="SemiBold" />
-      <TextBox Text="{Binding Model}" PlaceholderText="ark-code-latest" />
-    </StackPanel>
+    <Border IsVisible="{Binding IsProviderChosen}"
+            Padding="8"
+            CornerRadius="4"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource SurfaceAltBrush}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Border Width="20"
+                Height="20"
+                CornerRadius="4"
+                Background="{Binding AccentBrush}"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding Initial}"
+                     FontSize="10"
+                     FontWeight="Bold"
+                     Foreground="White"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center" />
+        </Border>
+        <StackPanel Grid.Column="1" Margin="8,0,8,0" Spacing="0" VerticalAlignment="Center">
+          <TextBlock Text="{Binding ChosenProviderName}" FontSize="12" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding ChosenProviderSummary}"
+                     FontSize="9"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <Button Grid.Column="2"
+                Content="Change"
+                FontSize="11"
+                Padding="8,2"
+                Command="{Binding ChangeProviderCommand}" />
+      </Grid>
+    </Border>
 
     <StackPanel Spacing="4">
       <Grid ColumnDefinitions="*,Auto">
@@ -52,18 +161,60 @@
                  Foreground="{DynamicResource MutedTextBrush}" />
     </StackPanel>
 
+    <Expander Header="Advanced — base URL and model"
+              IsExpanded="{Binding IsAdvancedOpen, Mode=TwoWay}"
+              HorizontalAlignment="Stretch"
+              FontSize="11">
+      <StackPanel Spacing="4" Margin="0,6,0,0">
+        <TextBlock Text="Base URL" FontSize="10" FontWeight="SemiBold" />
+        <TextBox x:Name="BaseUrlBox"
+                 Text="{Binding BaseUrl}"
+                 PlaceholderText="https://api.openai.com/v1" />
+        <TextBlock Text="Model" FontSize="10" FontWeight="SemiBold" Margin="0,4,0,0" />
+        <TextBox Text="{Binding Model}" PlaceholderText="gpt-4o" />
+        <ListBox Classes="modelchips"
+                 ItemsSource="{Binding ModelOptions}"
+                 SelectedItem="{Binding SelectedModelOption, Mode=TwoWay}"
+                 IsVisible="{Binding HasModelOptions}"
+                 Background="Transparent"
+                 Padding="0"
+                 Margin="0,2,0,0">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+        </ListBox>
+      </StackPanel>
+    </Expander>
+
     <TextBlock Text="{Binding EndpointHint}"
                FontSize="10"
                TextWrapping="Wrap"
                Foreground="{DynamicResource MutedTextBrush}" />
+    <TextBlock Classes="teststatus"
+               Classes.failed="{Binding TestFailed}"
+               Text="{Binding TestResult}"
+               IsVisible="{Binding HasTestResult}" />
     <TextBlock Text="{Binding ErrorText}"
                FontSize="11"
                TextWrapping="Wrap"
                Foreground="{DynamicResource ErrorBrush}" />
 
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
-      <Button Content="Cancel" Click="OnCancelClick" />
-      <Button Content="Save" Classes="primary" Click="OnSaveClick" IsDefault="True" />
-    </StackPanel>
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+      <Button Content="Test"
+              Command="{Binding TestConnectionCommand}"
+              IsEnabled="{Binding !IsTesting}"
+              FontSize="11" />
+      <Button Grid.Column="2"
+              Content="Cancel"
+              Margin="0,0,4,0"
+              Click="OnCancelClick" />
+      <Button Grid.Column="3"
+              Content="Save"
+              Classes="primary"
+              Click="OnSaveClick"
+              IsDefault="True" />
+    </Grid>
   </StackPanel>
 </Window>

@@ -1583,10 +1583,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         var current = _aiConfig ?? new AiProjectConfig();
         var draft = await _configureAi(new AiSettingsDraft
         {
+            Provider = current.Provider,
             BaseUrl = current.BaseUrl,
             Model = current.Model,
             ApiKey = string.Empty,
-            HasStoredKey = HasAiKey
+            HasStoredKey = HasAiKey,
+            StoredKeyReader = cancellationToken => _aiKeyStoreFactory(root).GetKeyAsync(cancellationToken)
         });
         if (draft is null)
         {
@@ -1597,7 +1599,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         {
             await AiProjectConfigStore.SaveAsync(root, new AiProjectConfig
             {
-                Provider = current.Provider,
+                Provider = draft.Provider,
                 BaseUrl = draft.BaseUrl.Trim(),
                 Model = draft.Model.Trim()
             });
