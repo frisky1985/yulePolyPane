@@ -116,7 +116,7 @@
                    VerticalContentAlignment="Center"
                    Text="{Binding SelectedTab.FilterText}"
                    KeyDown="OnFilterKeyDown"
-                   Watermark="Filter"
+                   PlaceholderText="Filter"
                    ToolTip.Tip="Filter names in this folder (Ctrl+F); press Esc to clear" />
           <Path Width="16" Height="16" Margin="7,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                 Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.4" Fill="Transparent" IsHitTestVisible="False"

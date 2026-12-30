@@ -302,7 +302,7 @@
                        Text="{Binding ImportTargetPath}"
                        FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                        FontSize="10"
-                       Watermark="imports/document.md" />
+                       PlaceholderText="imports/document.md" />
             </Grid>
             <TextBlock Text="{Binding ImportSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
@@ -589,7 +589,7 @@
                                      MinHeight="26"
                                      FontSize="11"
                                      Text="{Binding TableSearch}"
-                                     Watermark="Filter id, title, owner, status..." />
+                                     PlaceholderText="Filter id, title, owner, status..." />
                             <ComboBox Grid.Column="2"
                                       Margin="0,0,8,0"
                                       MinHeight="26"
@@ -616,7 +616,7 @@
                                      MinHeight="26"
                                      FontSize="11"
                                      Text="{Binding NewViewName}"
-                                     Watermark="View name" />
+                                     PlaceholderText="View name" />
                             <Button Grid.Column="2"
                                     Margin="0,0,6,0"
                                     Content="Save view"
@@ -764,7 +764,7 @@
                                    FontSize="10"
                                    Foreground="{DynamicResource MutedTextBrush}"
                                    TextWrapping="Wrap" />
-                        <TextBox Watermark="Path to local verification JSON"
+                        <TextBox PlaceholderText="Path to local verification JSON"
                                  Text="{Binding VerificationImportPath}"
                                  FontSize="11" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -1193,9 +1193,9 @@
                                Foreground="{DynamicResource MutedTextBrush}"
                                TextWrapping="Wrap" />
                     <TextBlock Classes="eyebrow" Text="ID" />
-                    <TextBox Text="{Binding TemplateId}" Watermark="SYSR-042 or DOC-SRS" />
+                    <TextBox Text="{Binding TemplateId}" PlaceholderText="SYSR-042 or DOC-SRS" />
                     <TextBlock Classes="eyebrow" Text="TITLE" />
-                    <TextBox Text="{Binding TemplateTitle}" Watermark="A clear, reviewable title" />
+                    <TextBox Text="{Binding TemplateTitle}" PlaceholderText="A clear, reviewable title" />
                     <StackPanel IsVisible="{Binding IsItemTemplate}" Spacing="6">
                       <TextBlock Classes="eyebrow" Text="KIND" />
                       <ComboBox ItemsSource="{Binding TemplateKinds}" SelectedItem="{Binding SelectedTemplateKind}" HorizontalAlignment="Stretch">
@@ -1212,18 +1212,18 @@
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsDocumentTemplate}" Spacing="6">
                       <TextBlock Classes="eyebrow" Text="VERSION" />
-                      <TextBox Text="{Binding TemplateVersion}" Watermark="0.1.0" />
+                      <TextBox Text="{Binding TemplateVersion}" PlaceholderText="0.1.0" />
                     </StackPanel>
                     <TextBlock Classes="eyebrow" Text="OWNER (OPTIONAL)" />
-                    <TextBox Text="{Binding TemplateOwner}" Watermark="owner or role" />
+                    <TextBox Text="{Binding TemplateOwner}" PlaceholderText="owner or role" />
                     <TextBlock Classes="eyebrow" Text="MARKDOWN FILE" />
                     <TextBox Text="{Binding TemplatePath}"
-                             Watermark="Filled automatically; existing files are appended, never replaced"
+                             PlaceholderText="Filled automatically; existing files are appended, never replaced"
                              FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
                              FontSize="10" />
                     <TextBlock Classes="eyebrow" Text="BODY (MARKDOWN)" />
                     <TextBox Text="{Binding TemplateBody}"
-                             Watermark="Leave empty to use the template guidance"
+                             PlaceholderText="Leave empty to use the template guidance"
                              AcceptsReturn="True"
                              TextWrapping="Wrap"
                              MinHeight="90"
@@ -1287,7 +1287,7 @@
                                    MinHeight="24"
                                    FontSize="11"
                                    Text="{Binding AttributeOwner}"
-                                   Watermark="unassigned" />
+                                   PlaceholderText="unassigned" />
                           <TextBlock Grid.Column="2" Text="Status" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11" />
                           <ComboBox Grid.Column="3"
                                     MinWidth="118"
@@ -1469,6 +1469,7 @@
                         <Button Classes="mode" Classes.on="{Binding IsRenderedDocument}" Content="Rendered" Command="{Binding SetDocumentModeCommand}" CommandParameter="Rendered" ToolTip.Tip="Render headings, lists, tables and references" />
                         <Button Classes="mode" Classes.on="{Binding IsModuleDocument}" Content="Module" Command="{Binding SetDocumentModeCommand}" CommandParameter="Module" ToolTip.Tip="List the headings, items and document of this file as objects" />
                         <Button Classes="mode" Classes.on="{Binding IsSourceDocument}" Content="Source" Command="{Binding SetDocumentModeCommand}" CommandParameter="Source" ToolTip.Tip="Raw Markdown with line numbers" />
+                        <Button Classes="mode" Classes.on="{Binding IsRichDocument}" Content="Rich" Command="{Binding SetDocumentModeCommand}" CommandParameter="Rich" IsVisible="{Binding CanUseRichDocument}" ToolTip.Tip="Edit in a native WebView: click a paragraph, format it, then Save" />
                         <Button Classes="mode" Classes.on="{Binding IsDocumentEditing}" Content="Edit" Command="{Binding ToggleDocumentEditCommand}" IsVisible="{Binding HasDocument}" ToolTip.Tip="Edit the raw Markdown in place" />
                       </StackPanel>
                     </Grid>
@@ -1488,6 +1489,11 @@
                                Foreground="{DynamicResource MutedTextBrush}" />
                     <TextBlock Text="Double-click a heading, paragraph or list item to edit it in place."
                                IsVisible="{Binding IsRenderedDocument}"
+                               FontSize="10"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="Click a paragraph, format it with the toolbar, then Save (Ctrl+S); fences and tables stay read-only."
+                               IsVisible="{Binding IsRichDocument}"
                                FontSize="10"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource MutedTextBrush}" />
@@ -1579,6 +1585,9 @@
                     </StackPanel>
                     <views:MarkdownDocumentView x:Name="MarkdownDocument"
                                                 IsVisible="{Binding IsRenderedDocument}" />
+                    <views:RichDocumentView x:Name="RichDocument"
+                                            Background="{DynamicResource SurfaceBrush}"
+                                            IsVisible="{Binding IsRichDocument}" />
                     <TextBox IsVisible="{Binding IsDocumentEditing}"
                              Text="{Binding DocumentSourceText, Mode=TwoWay}"
                              AcceptsReturn="True"
@@ -2153,12 +2162,12 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                     </ScrollViewer>
-                    <TextBox Watermark="New review title" Text="{Binding NewReviewTitle}" />
+                    <TextBox PlaceholderText="New review title" Text="{Binding NewReviewTitle}" />
                     <ComboBox ItemsSource="{Binding ReviewBaselineOptions}"
                               SelectedItem="{Binding SelectedReviewBaseline}"
                               HorizontalAlignment="Stretch"
                               ToolTip.Tip="Baseline this review is anchored to" />
-                    <TextBox Watermark="Scope: comma-separated item ids (empty = whole baseline)"
+                    <TextBox PlaceholderText="Scope: comma-separated item ids (empty = whole baseline)"
                              Text="{Binding NewReviewScope}" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <Button Content="Create review" Command="{Binding CreateReviewCommand}" />
@@ -2209,12 +2218,12 @@
                         </ItemsControl>
                       </ScrollViewer>
                       <StackPanel IsVisible="{Binding IsActiveReviewOpen}" Spacing="6">
-                        <TextBox Watermark="Comment item id (empty = general)"
+                        <TextBox PlaceholderText="Comment item id (empty = general)"
                                  Text="{Binding NewCommentItemId}" />
                         <ComboBox ItemsSource="{Binding CommentKindOptions}"
                                   SelectedItem="{Binding SelectedCommentKind}"
                                   HorizontalAlignment="Stretch" />
-                        <TextBox Watermark="Comment text"
+                        <TextBox PlaceholderText="Comment text"
                                  Text="{Binding NewCommentText}"
                                  AcceptsReturn="True"
                                  MinHeight="48"
@@ -2227,7 +2236,7 @@
                                   SelectedItem="{Binding SelectedOutcome}"
                                   HorizontalAlignment="Stretch"
                                   ToolTip.Tip="Outcome recorded when the review is closed" />
-                        <TextBox Watermark="Conclusion notes" Text="{Binding ConclusionNotes}" />
+                        <TextBox PlaceholderText="Conclusion notes" Text="{Binding ConclusionNotes}" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
                           <Button Content="Close review" Command="{Binding CloseReviewCommand}" />
                           <Button Content="Delete"
@@ -2263,7 +2272,7 @@
                               Command="{Binding ShowKnowledgeCommand}" />
                     </StackPanel>
                     <TextBox Text="{Binding KnowledgeFilter}"
-                             Watermark="Filter pages by id, title, tag or path"
+                             PlaceholderText="Filter pages by id, title, tag or path"
                              FontSize="11"
                              Padding="6,3"
                              IsVisible="{Binding IsKnowledgeView}" />
@@ -2398,7 +2407,7 @@
                                        Text="Actor (declared)" />
                             <TextBox MinHeight="26"
                                      FontSize="11"
-                                     Watermark="reviewer"
+                                     PlaceholderText="reviewer"
                                      Text="{Binding LifecycleActor}" />
                           </StackPanel>
                           <StackPanel Grid.Column="1" Margin="0,0,0,4">
@@ -2407,7 +2416,7 @@
                                        Text="Approval reference" />
                             <TextBox MinHeight="26"
                                      FontSize="11"
-                                     Watermark="APR-…"
+                                     PlaceholderText="APR-…"
                                      Text="{Binding LifecycleApprovalId}" />
                           </StackPanel>
                           <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
@@ -2416,7 +2425,7 @@
                                        Text="Approved at (ISO-8601)" />
                             <TextBox MinHeight="26"
                                      FontSize="11"
-                                     Watermark="2026-12-27T10:00:00Z"
+                                     PlaceholderText="2026-12-27T10:00:00Z"
                                      Text="{Binding LifecycleApprovedAt}" />
                           </StackPanel>
                         </Grid>
@@ -2527,7 +2536,7 @@
                         <Grid ColumnDefinitions="*,Auto">
                           <TextBox MinHeight="26"
                                    FontSize="11"
-                                   Watermark="Record id"
+                                   PlaceholderText="Record id"
                                    Text="{Binding EvidenceDraftId}" />
                           <Button Grid.Column="1"
                                   Margin="6,0,0,0"
@@ -2858,7 +2867,7 @@
         <StackPanel Spacing="8">
           <TextBox x:Name="CommandPaletteInput"
                    Text="{Binding CommandPaletteText}"
-                   Watermark="Command, item id, 'view &lt;name&gt;' or 'search &lt;text&gt;'..." />
+                   PlaceholderText="Command, item id, 'view &lt;name&gt;' or 'search &lt;text&gt;'..." />
           <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="CommandPaletteList" ItemsSource="{Binding CommandPaletteItems}">
               <ItemsControl.ItemTemplate>
@@ -3119,7 +3128,7 @@
                      TextWrapping="Wrap"
                      MinHeight="56"
                      MaxHeight="120"
-                     Watermark="Ask about this document, or describe the change you want." />
+                     PlaceholderText="Ask about this document, or describe the change you want." />
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Grid.Column="0"
                          Text="Nothing is written until you apply a proposal."

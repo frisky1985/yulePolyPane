@@ -22,12 +22,12 @@
       <TextBlock Text="Base URL" FontSize="11" FontWeight="SemiBold" />
       <TextBox x:Name="BaseUrlBox"
                Text="{Binding BaseUrl}"
-               Watermark="https://ark.cn-beijing.volces.com/api/coding/v3" />
+               PlaceholderText="https://ark.cn-beijing.volces.com/api/coding/v3" />
     </StackPanel>
 
     <StackPanel Spacing="4">
       <TextBlock Text="Model" FontSize="11" FontWeight="SemiBold" />
-      <TextBox Text="{Binding Model}" Watermark="ark-code-latest" />
+      <TextBox Text="{Binding Model}" PlaceholderText="ark-code-latest" />
     </StackPanel>
 
     <StackPanel Spacing="4">
@@ -45,7 +45,7 @@
       <TextBox x:Name="ApiKeyBox"
                Text="{Binding ApiKey}"
                PasswordChar="●"
-               Watermark="sk-..." />
+               PlaceholderText="sk-..." />
       <TextBlock Text="{Binding KeyHint}"
                  FontSize="10"
                  TextWrapping="Wrap"

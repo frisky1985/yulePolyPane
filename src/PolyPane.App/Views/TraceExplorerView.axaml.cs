@@ -127,6 +127,7 @@ public sealed partial class TraceExplorerView : UserControl
         {
             case nameof(TraceExplorerViewModel.DocumentMarkdown):
             case nameof(TraceExplorerViewModel.IsRenderedDocument):
+            case nameof(TraceExplorerViewModel.IsRichDocument):
                 RenderMarkdown();
                 break;
             case nameof(TraceExplorerViewModel.DocumentFocusLine):
@@ -170,6 +171,18 @@ public sealed partial class TraceExplorerView : UserControl
 
         Dispatcher.UIThread.Post(() =>
         {
+            if (_viewModel.IsRichDocument)
+            {
+                this.FindControl<RichDocumentView>("RichDocument")?.Render(
+                    _viewModel.DocumentMarkdown,
+                    _viewModel.DocumentFocusLine,
+                    _viewModel.DocumentDirectory,
+                    _viewModel.SaveBlockAsync,
+                    _viewModel.ImportBlockImageAsync,
+                    _viewModel.ReportRichMessage);
+                return;
+            }
+
             this.FindControl<MarkdownDocumentView>("MarkdownDocument")?.Render(
                 _viewModel.DocumentMarkdown,
                 _viewModel.DocumentFocusLine,

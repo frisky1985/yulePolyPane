@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DocumentFormat.OpenXml.Packaging;
+using PolyPane.App.Services;
 using PolyPane.Core.Team;
 using PolyPane.Core.Traceability;
 using PolyPane.Core.Traceability.Relay;
@@ -13,7 +14,8 @@ public enum DocumentViewMode
 {
     Rendered,
     Module,
-    Source
+    Source,
+    Rich
 }
 
 public sealed partial class TraceExplorerViewModel : ObservableObject
@@ -426,6 +428,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsRenderedDocument))]
     [NotifyPropertyChangedFor(nameof(IsModuleDocument))]
     [NotifyPropertyChangedFor(nameof(IsSourceDocument))]
+    [NotifyPropertyChangedFor(nameof(IsRichDocument))]
     [NotifyPropertyChangedFor(nameof(ShowSourceList))]
     private DocumentViewMode _documentMode = DocumentViewMode.Rendered;
 
@@ -456,6 +459,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     public bool IsModuleDocument => DocumentMode == DocumentViewMode.Module;
 
     public bool IsSourceDocument => DocumentMode == DocumentViewMode.Source;
+
+    public bool IsRichDocument => DocumentMode == DocumentViewMode.Rich;
+
+    /// <summary>Rich mode only appears where the platform ships an embedded WebView.</summary>
+    public bool CanUseRichDocument => WebViewSupport.IsAvailable;
 
     public bool HasDocumentBlockStatus => DocumentBlockStatus.Length > 0;
 
@@ -7108,6 +7116,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             parsed = DocumentViewMode.Rendered;
         }
 
+        if (parsed == DocumentViewMode.Rich && !CanUseRichDocument)
+        {
+            ReportRichMessage("Rich editing needs the native WebView, which PolyPane ships on Windows and macOS.");
+            return;
+        }
+
         if (parsed != DocumentViewMode.Source && IsDocumentDirty)
         {
             DocumentEditStatus = "Save or discard the pending edits before leaving the source view.";
@@ -7116,6 +7130,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         DocumentMode = parsed;
     }
+
+    /// <summary>Shows a message from the Rich editor next to the document.</summary>
+    public void ReportRichMessage(string message) => ReportBlockError(message);
 
     /// <summary>Switches to the source view and scrolls to the requested line.</summary>
     public void ShowDocumentSource(int line)

@@ -16,6 +16,7 @@ public sealed partial class FilePaneView : UserControl
     private FilePaneViewModel? _viewModel;
     private TabViewModel? _observedTab;
     private FileItemViewModel? _dragCandidate;
+    private PointerPressedEventArgs? _dragPress;
     private Point _dragStart;
     private bool _dragging;
 
@@ -56,7 +57,9 @@ public sealed partial class FilePaneView : UserControl
 
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
         {
-            await clipboard.SetTextAsync(string.Join(Environment.NewLine, paths));
+            var text = new DataTransfer();
+            text.Add(DataTransferItem.CreateText(string.Join(Environment.NewLine, paths)));
+            await clipboard.SetDataAsync(text);
             _viewModel.Workspace.ReportStatus($"Copied {paths.Count} path(s).");
         }
     }
@@ -239,11 +242,12 @@ public sealed partial class FilePaneView : UserControl
         }
 
         _dragStart = e.GetPosition(FileGrid);
+        _dragPress = e;
     }
 
     private async void OnFileGridPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_viewModel is null || _dragging || _dragCandidate is null)
+        if (_viewModel is null || _dragging || _dragCandidate is null || _dragPress is null)
         {
             return;
         }
@@ -252,6 +256,7 @@ public sealed partial class FilePaneView : UserControl
         if (!point.Properties.IsLeftButtonPressed)
         {
             _dragCandidate = null;
+            _dragPress = null;
             return;
         }
 
@@ -278,7 +283,7 @@ public sealed partial class FilePaneView : UserControl
         {
             var data = new DataTransfer();
             data.Add(DataTransferItem.Create(PaneDragFormat, JsonSerializer.Serialize(payload)));
-            await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Copy | DragDropEffects.Move);
+            await DragDrop.DoDragDropAsync(_dragPress, data, DragDropEffects.Copy | DragDropEffects.Move);
         }
         catch (Exception ex)
         {
@@ -288,6 +293,7 @@ public sealed partial class FilePaneView : UserControl
         {
             _dragging = false;
             _dragCandidate = null;
+            _dragPress = null;
         }
     }
 
