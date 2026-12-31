@@ -125,6 +125,30 @@ which is exactly the half-configured state.
 - `AiSettingsDialog.axaml` gained two checkboxes plus a hint line; per AGENTS.md that change needs
   real-display evidence before a release and does not have it yet.
 
+### Warning line: measured geometry
+
+Rendered through Skia in the headless harness (`UseHeadlessDrawing = false`), 1500×900 window,
+`TraceExplorerView` with the AI drawer open:
+
+| | Empty warning | Warning set |
+| --- | --- | --- |
+| `AiStorageWarningText.IsVisible` | false | true |
+| warning bounds | 0×0 at (0,0) | 433×28 at y+20 below the status line |
+| wrapped lines | — | 2 (433 px wide, 10 px font) |
+| `AiStatusText` bounds | 433×14 at y=255 | 433×14 at y=255 (unchanged) |
+| parent stack height | 544 | 544 (unchanged) |
+
+So an absent warning has a zero footprint, and a present one takes 28 px inside the existing
+content area without moving the status line or growing the drawer. Evidence:
+`artifacts/ui-probe/ai-panel-baseline.png`, `artifacts/ui-probe/ai-panel-warning.png`,
+`artifacts/ui-probe/ai-panel-warning-zoom.png`.
+
+**Colour is not verified by this harness.** Both `MutedTextBrush` and `ErrorBrush` resolve to
+black inside it (theme dictionaries are not applied), so the screenshot shows the text in the
+default foreground. The colour rests on `ErrorBrush` being defined in both themes in `App.axaml`
+(`#C42B1C` light, `#FF99A4` dark) and already used by other error labels in `MainWindow.axaml`;
+confirming the red needs a real macOS/Windows run.
+
 ## Open item: macOS checklist
 
 The P/Invoke layer cannot execute on the build machine, so it is unverified until someone runs

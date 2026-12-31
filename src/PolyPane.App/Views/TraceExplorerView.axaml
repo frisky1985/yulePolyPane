@@ -3115,7 +3115,8 @@
                        FontSize="10"
                        Foreground="{DynamicResource MutedTextBrush}"
                        TextWrapping="Wrap" />
-            <TextBlock Text="{Binding AiStorageWarning}"
+            <TextBlock x:Name="AiStorageWarningText"
+                       Text="{Binding AiStorageWarning}"
                        IsVisible="{Binding HasAiStorageWarning}"
                        FontSize="10"
                        Foreground="{DynamicResource ErrorBrush}"
