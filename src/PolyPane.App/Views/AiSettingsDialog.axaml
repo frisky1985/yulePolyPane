@@ -159,6 +159,18 @@
                  FontSize="10"
                  TextWrapping="Wrap"
                  Foreground="{DynamicResource MutedTextBrush}" />
+      <CheckBox Content="Don't save this key (this session only)"
+                IsChecked="{Binding SaveForSessionOnly}"
+                FontSize="10"
+                Margin="0,4,0,0" />
+      <CheckBox Content="Use this key for all projects"
+                IsChecked="{Binding ShareAcrossProjects}"
+                IsEnabled="{Binding !SaveForSessionOnly}"
+                FontSize="10" />
+      <TextBlock Text="{Binding KeyScopeHint}"
+                 FontSize="10"
+                 TextWrapping="Wrap"
+                 Foreground="{DynamicResource MutedTextBrush}" />
     </StackPanel>
 
     <Expander Header="Advanced — base URL and model"

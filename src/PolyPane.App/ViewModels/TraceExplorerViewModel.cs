@@ -1588,6 +1588,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             Model = current.Model,
             ApiKey = string.Empty,
             HasStoredKey = HasAiKey,
+            KeyScope = await AiKeyStores.GetKeyScopeAsync(root, CancellationToken.None) ?? AiKeyScope.Project,
             StoredKeyReader = cancellationToken => _aiKeyStoreFactory(root).GetKeyAsync(cancellationToken)
         });
         if (draft is null)
@@ -1605,7 +1606,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             });
             if (!string.IsNullOrWhiteSpace(draft.ApiKey))
             {
-                await _aiKeyStoreFactory(root).SetKeyAsync(draft.ApiKey);
+                try
+                {
+                    await SaveAiKeyAsync(root, draft);
+                }
+                catch (KeychainException exception)
+                {
+                    // The endpoint is saved, the credential is not. Saying so is the whole point:
+                    // a keychain write must never look like it worked.
+                    AiStatusText = $"The endpoint was saved, but the API key was not: {exception.Message}";
+                    await RefreshAiAsync(root, CancellationToken.None);
+                    return;
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
@@ -1617,9 +1629,39 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         await RefreshAiAsync(root, CancellationToken.None);
         AiStatusText = HasAi
-            ? $"AI is configured for this project. The API key is kept in {EncryptedAiKeyStore.ProtectionDescription}."
+            ? DescribeAiKeyLocation(draft.KeyScope)
             : $"AI configuration was saved to {AiSetupPath}, but it cannot be used yet. {AiConfigError}";
     }
+
+    /// <summary>Writes the key to the slot the dialog asked for, without leaking it to disk when
+    /// the user chose the session scope.</summary>
+    private async Task SaveAiKeyAsync(string root, AiSettingsDraft draft)
+    {
+        if (draft.KeyScope == AiKeyScope.Session)
+        {
+            await new SessionAiKeyStore(root).SetKeyAsync(draft.ApiKey, AiKeyScope.Session, CancellationToken.None);
+            return;
+        }
+
+        var store = _aiKeyStoreFactory(root);
+        if (store is IAiKeyScopeStore scoped)
+        {
+            await scoped.SetKeyAsync(draft.ApiKey, draft.KeyScope, CancellationToken.None);
+            return;
+        }
+
+        await store.SetKeyAsync(draft.ApiKey, CancellationToken.None);
+    }
+
+    private static string DescribeAiKeyLocation(AiKeyScope scope) => scope switch
+    {
+        AiKeyScope.Session =>
+            "AI is configured for this project. The API key is kept in memory only and is forgotten when PolyPane closes.",
+        AiKeyScope.Shared =>
+            $"AI is configured for this project. The API key is kept in {AiKeyStores.DescribeProtection()} and shared by every project on this machine.",
+        _ =>
+            $"AI is configured for this project. The API key is kept in {AiKeyStores.DescribeProtection()}."
+    };
 
     /// <summary>
     /// A quick entry never fails silently: when AI is not configured yet, the settings dialog
@@ -2615,7 +2657,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     /// <summary>Explains where the settings dialog keeps the key. Never contains the key itself.</summary>
     public string AiKeyHint =>
-        $"API key: entered in Configure and kept in {EncryptedAiKeyStore.ProtectionDescription}. POLYPANE_AI_KEY still works and takes precedence.";
+        $"API key: entered in Configure and kept in {AiKeyStores.DescribeProtection()}. POLYPANE_AI_KEY still works and takes precedence.";
 
     [ObservableProperty]
     private string _aiStatusText = string.Empty;

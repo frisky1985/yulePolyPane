@@ -190,6 +190,68 @@ public sealed class AiSettingsDialogViewModelTests
         Assert.Equal("https://api.openai.com/v1", viewModel.BaseUrl);
     }
 
+    [Fact]
+    public void The_draft_carries_the_project_scope_by_default()
+    {
+        var viewModel = Create();
+        viewModel.SelectedProviderOption = viewModel.ProviderOptions.First(option => option.Id == "openai");
+        viewModel.ApiKey = "sk-test";
+
+        Assert.Equal(AiKeyScope.Project, viewModel.TryCreateDraft()!.KeyScope);
+    }
+
+    [Fact]
+    public void Choosing_the_session_scope_unchecks_the_shared_scope()
+    {
+        var viewModel = Create();
+        viewModel.SelectedProviderOption = viewModel.ProviderOptions.First(option => option.Id == "openai");
+        viewModel.ApiKey = "sk-test";
+        viewModel.ShareAcrossProjects = true;
+
+        viewModel.SaveForSessionOnly = true;
+
+        Assert.False(viewModel.ShareAcrossProjects);
+        Assert.Equal(AiKeyScope.Session, viewModel.TryCreateDraft()!.KeyScope);
+        Assert.Contains("memory only", viewModel.KeyScopeHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Choosing_the_shared_scope_unchecks_the_session_scope()
+    {
+        var viewModel = Create();
+        viewModel.SelectedProviderOption = viewModel.ProviderOptions.First(option => option.Id == "openai");
+        viewModel.ApiKey = "sk-test";
+        viewModel.SaveForSessionOnly = true;
+
+        viewModel.ShareAcrossProjects = true;
+
+        Assert.False(viewModel.SaveForSessionOnly);
+        Assert.Equal(AiKeyScope.Shared, viewModel.TryCreateDraft()!.KeyScope);
+        Assert.Contains("every project", viewModel.KeyScopeHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_session_scope_requires_a_typed_key()
+    {
+        var viewModel = Create(new AiSettingsDraft { HasStoredKey = true });
+        viewModel.SelectedProviderOption = viewModel.ProviderOptions.First(option => option.Id == "openai");
+
+        viewModel.SaveForSessionOnly = true;
+
+        Assert.Null(viewModel.TryCreateDraft());
+        Assert.Contains("for this session", viewModel.ErrorText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reopening_restores_the_scope_that_is_in_use()
+    {
+        var viewModel = Create(new AiSettingsDraft { HasStoredKey = true, KeyScope = AiKeyScope.Shared });
+
+        Assert.True(viewModel.ShareAcrossProjects);
+        Assert.False(viewModel.SaveForSessionOnly);
+        Assert.Equal("Shared", viewModel.StoredKeyBadge);
+    }
+
     /// <summary>
     /// Smoke test only: the headless harness does not run real layout, so this proves the XAML
     /// loads and the picker is bound, not that the dialog looks right.

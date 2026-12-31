@@ -313,7 +313,7 @@ public sealed class FileAiKeyStore : IAiKeyStore
 /// payload is encrypted with DPAPI (current user); elsewhere it is an owner-only 0600 file in
 /// the user profile. Keys therefore never enter the repository, <c>ai.json</c>, logs or exports.
 /// </summary>
-public sealed class EncryptedAiKeyStore : IAiKeyStore
+public sealed class EncryptedAiKeyStore : IAiKeyScopeStore
 {
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
@@ -352,12 +352,72 @@ public sealed class EncryptedAiKeyStore : IAiKeyStore
         try
         {
             var keys = await ReadAsync(cancellationToken).ConfigureAwait(false);
-            return keys.TryGetValue(_projectKey, out var key) && key.Trim().Length > 0 ? key.Trim() : null;
+            if (TryRead(keys, _projectKey, out var key))
+            {
+                return key;
+            }
+
+            // An explicit cross-project key answers only when this project has none of its own,
+            // so a project-specific key always wins.
+            return TryRead(keys, AiKeySlots.Shared, out var shared) ? shared : null;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    public async Task<AiKeyScope?> GetScopeAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var keys = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (TryRead(keys, _projectKey, out _))
+            {
+                return AiKeyScope.Project;
+            }
+
+            return TryRead(keys, AiKeySlots.Shared, out _) ? AiKeyScope.Shared : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SetKeyAsync(string key, AiKeyScope scope, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        if (scope == AiKeyScope.Session)
+        {
+            throw new InvalidOperationException(
+                "Session keys are never persisted; write them to the in-memory store instead.");
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var keys = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            keys[scope == AiKeyScope.Shared ? AiKeySlots.Shared : _projectKey] = key.Trim();
+            await WriteAsync(keys, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static bool TryRead(Dictionary<string, string> keys, string slot, out string key)
+    {
+        if (keys.TryGetValue(slot, out var stored) && stored.Trim().Length > 0)
+        {
+            key = stored.Trim();
+            return true;
+        }
+
+        key = string.Empty;
+        return false;
     }
 
     public async Task SetKeyAsync(string key, CancellationToken cancellationToken = default)
@@ -467,10 +527,46 @@ public sealed class EncryptedAiKeyStore : IAiKeyStore
             }
 
             File.Move(temporaryPath, FilePath, overwrite: true);
+            if (OperatingSystem.IsWindows())
+            {
+                RestrictToCurrentUser(FilePath);
+            }
         }
         finally
         {
             TryDelete(temporaryPath);
+        }
+    }
+
+    /// <summary>
+    /// The payload is already DPAPI ciphertext; narrowing the ACL is depth in defence so other
+    /// accounts on the machine cannot even copy the blob. Failure here must not lose the key.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static void RestrictToCurrentUser(string path)
+    {
+        try
+        {
+            var owner = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+            if (owner is null)
+            {
+                return;
+            }
+
+            var security = new System.Security.AccessControl.FileSecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                owner,
+                System.Security.AccessControl.FileSystemRights.FullControl,
+                System.Security.AccessControl.AccessControlType.Allow));
+            new FileInfo(path).SetAccessControl(security);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException
+                                              or InvalidOperationException
+                                              or PlatformNotSupportedException
+                                              or System.Security.Principal.IdentityNotMappedException)
+        {
+            // The key is already encrypted; keeping it usable matters more than a stricter ACL.
         }
     }
 
@@ -501,7 +597,7 @@ public sealed class EncryptedAiKeyStore : IAiKeyStore
 }
 
 /// <summary>Reads the environment first and writes only to the file store.</summary>
-public sealed class LayeredAiKeyStore : IAiKeyStore
+public sealed class LayeredAiKeyStore : IAiKeyScopeStore
 {
     private readonly IReadOnlyList<IAiKeyStore> _stores;
     private readonly IAiKeyStore _writer;
@@ -539,6 +635,17 @@ public sealed class LayeredAiKeyStore : IAiKeyStore
     public Task RemoveKeyAsync(CancellationToken cancellationToken = default) =>
         _writer.RemoveKeyAsync(cancellationToken);
 
+    /// <summary>Scoped writes go straight to the writer, which decides where each slot lives.</summary>
+    public Task SetKeyAsync(string key, AiKeyScope scope, CancellationToken cancellationToken = default) =>
+        _writer is IAiKeyScopeStore scoped
+            ? scoped.SetKeyAsync(key, scope, cancellationToken)
+            : throw new InvalidOperationException("The underlying key store does not support key scopes.");
+
+    public Task<AiKeyScope?> GetScopeAsync(CancellationToken cancellationToken = default) =>
+        _writer is IAiKeyScopeStore scoped
+            ? scoped.GetScopeAsync(cancellationToken)
+            : Task.FromResult<AiKeyScope?>(null);
+
     private static IReadOnlyList<IAiKeyStore> RequireStores(IReadOnlyList<IAiKeyStore>? stores)
     {
         ArgumentNullException.ThrowIfNull(stores);
@@ -559,15 +666,41 @@ public sealed class LayeredAiKeyStore : IAiKeyStore
 public static class AiKeyStores
 {
     /// <summary>
-    /// Reads <c>POLYPANE_AI_KEY</c>, then the encrypted per-user key, then the legacy
-    /// plain-text <c>ai-key</c> file. New keys always go to the encrypted store.
+    /// Reads <c>POLYPANE_AI_KEY</c>, then a session key, then the per-user key (project slot,
+    /// then the shared slot), then the legacy plain-text <c>ai-key</c> file. New keys go to the
+    /// macOS login keychain there, and to the encrypted file everywhere else. On macOS the old
+    /// 0600 file is only a migration source.
     /// </summary>
     public static IAiKeyStore CreateForProject(string projectRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
         var encrypted = new EncryptedAiKeyStore(projectRoot);
+        var session = new SessionAiKeyStore(projectRoot);
+        var persisted = OperatingSystem.IsMacOS()
+            ? (IAiKeyStore)new KeychainAiKeyStore(new MacSecurityBackend(), projectRoot, encrypted, new FileAiKeyStore(projectRoot))
+            : encrypted;
         return new LayeredAiKeyStore(
-            encrypted,
-            [new EnvironmentAiKeyStore(), encrypted, new FileAiKeyStore(projectRoot)]);
+            persisted,
+            new IAiKeyStore[] { new EnvironmentAiKeyStore(), session, persisted, new FileAiKeyStore(projectRoot) });
     }
+
+    /// <summary>The slot that currently answers for this project, or null when unconfigured.</summary>
+    public static async Task<AiKeyScope?> GetKeyScopeAsync(
+        string projectRoot,
+        CancellationToken cancellationToken = default)
+    {
+        if (await new SessionAiKeyStore(projectRoot).GetKeyAsync(cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return AiKeyScope.Session;
+        }
+
+        return CreateForProject(projectRoot) is IAiKeyScopeStore scoped
+            ? await scoped.GetScopeAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>Where the key lives on this platform, for status text. Never contains the key.</summary>
+    public static string DescribeProtection() => OperatingSystem.IsMacOS()
+        ? "the macOS login keychain"
+        : EncryptedAiKeyStore.ProtectionDescription;
 }

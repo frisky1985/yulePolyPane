@@ -106,6 +106,9 @@ public sealed record AiSettingsDraft
     /// <summary>Catalogue id of the chosen provider, stored as readability metadata only.</summary>
     public string Provider { get; init; } = string.Empty;
 
+    /// <summary>Where the key currently lives, and where a new one should go.</summary>
+    public AiKeyScope KeyScope { get; init; } = AiKeyScope.Project;
+
     /// <summary>
     /// Reads the already stored key so <c>Test</c> works before the user retypes it.
     /// Null when no key store is available in this context.
@@ -188,6 +191,11 @@ public sealed partial class AiSettingsDialogViewModel : ObservableObject
             ApplyProvider(matched, keepEndpoint: true);
         }
 
+        // A session or shared key is what the user chose last time; reopen on the same answer
+        // instead of silently downgrading to the project slot.
+        SaveForSessionOnly = draft.KeyScope == AiKeyScope.Session;
+        ShareAcrossProjects = draft.KeyScope == AiKeyScope.Shared;
+
         RefreshProviderFilter();
         RefreshModelOptions();
     }
@@ -201,10 +209,29 @@ public sealed partial class AiSettingsDialogViewModel : ObservableObject
 
     public ObservableCollection<string> ModelOptions { get; } = [];
 
-    public string StoredKeyBadge => _hasStoredKey ? "Stored" : "Not stored";
+    public string StoredKeyBadge => !_hasStoredKey
+        ? "Not stored"
+        : ChosenScope switch
+        {
+            AiKeyScope.Session => "Session only",
+            AiKeyScope.Shared => "Shared",
+            _ => "Stored"
+        };
+
+    /// <summary>The scope a saved key would use right now.</summary>
+    public AiKeyScope ChosenScope => SaveForSessionOnly
+        ? AiKeyScope.Session
+        : ShareAcrossProjects ? AiKeyScope.Shared : AiKeyScope.Project;
+
+    public string KeyScopeHint => ChosenScope switch
+    {
+        AiKeyScope.Session => "Kept in memory only. PolyPane forgets it when the process exits; a key already stored for this project is left untouched.",
+        AiKeyScope.Shared => $"Kept in {AiKeyStores.DescribeProtection()} once for every project on this machine. A project that stores its own key still wins.",
+        _ => $"Kept in {AiKeyStores.DescribeProtection()} for this project only."
+    };
 
     public string EndpointHint =>
-        $"Saved to .polypane/trace/ai.json. The key is kept in {EncryptedAiKeyStore.ProtectionDescription} and never written to the project.";
+        $"Saved to .polypane/trace/ai.json. The key is kept in {AiKeyStores.DescribeProtection()} and never written to the project.";
 
     public bool IsProviderChosen => _provider is not null;
 
@@ -259,6 +286,34 @@ public sealed partial class AiSettingsDialogViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isTesting;
+
+    [ObservableProperty]
+    private bool _saveForSessionOnly;
+
+    [ObservableProperty]
+    private bool _shareAcrossProjects;
+
+    partial void OnSaveForSessionOnlyChanged(bool value)
+    {
+        if (value)
+        {
+            ShareAcrossProjects = false;
+        }
+
+        OnPropertyChanged(nameof(KeyScopeHint));
+        OnPropertyChanged(nameof(StoredKeyBadge));
+    }
+
+    partial void OnShareAcrossProjectsChanged(bool value)
+    {
+        if (value)
+        {
+            SaveForSessionOnly = false;
+        }
+
+        OnPropertyChanged(nameof(KeyScopeHint));
+        OnPropertyChanged(nameof(StoredKeyBadge));
+    }
 
     public string KeyHint => _hasStoredKey
         ? "A key is already stored. Leave this empty to keep it."
@@ -484,6 +539,12 @@ public sealed partial class AiSettingsDialogViewModel : ObservableObject
         }
 
         var key = ApiKey.Trim();
+        if (SaveForSessionOnly && key.Length == 0)
+        {
+            ErrorText = "Enter the key you want to use for this session.";
+            return null;
+        }
+
         if (key.Length == 0 && !_hasStoredKey && !AiEndpoints.IsLoopback(config))
         {
             ErrorText = "Enter the API key, or point the base URL at a model server on this machine.";
@@ -497,7 +558,8 @@ public sealed partial class AiSettingsDialogViewModel : ObservableObject
             BaseUrl = config.BaseUrl,
             Model = config.Model,
             ApiKey = key,
-            HasStoredKey = _hasStoredKey
+            HasStoredKey = _hasStoredKey,
+            KeyScope = ChosenScope
         };
     }
 }
