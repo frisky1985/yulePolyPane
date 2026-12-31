@@ -646,6 +646,9 @@ public sealed class LayeredAiKeyStore : IAiKeyScopeStore
             ? scoped.GetScopeAsync(cancellationToken)
             : Task.FromResult<AiKeyScope?>(null);
 
+    /// <summary>The store that owns the writes, so callers can inspect its state.</summary>
+    internal IAiKeyStore Writer => _writer;
+
     private static IReadOnlyList<IAiKeyStore> RequireStores(IReadOnlyList<IAiKeyStore>? stores)
     {
         ArgumentNullException.ThrowIfNull(stores);
@@ -703,4 +706,15 @@ public static class AiKeyStores
     public static string DescribeProtection() => OperatingSystem.IsMacOS()
         ? "the macOS login keychain"
         : EncryptedAiKeyStore.ProtectionDescription;
+
+    /// <summary>
+    /// A warning the store wants the user to see — currently "the keychain is unavailable, so the
+    /// old file is still in use". Set by the last read, so call it after reading the key.
+    /// </summary>
+    public static string? GetStorageWarning(IAiKeyStore? store) => store switch
+    {
+        KeychainAiKeyStore keychain => keychain.MigrationWarning,
+        LayeredAiKeyStore layered => GetStorageWarning(layered.Writer),
+        _ => null
+    };
 }

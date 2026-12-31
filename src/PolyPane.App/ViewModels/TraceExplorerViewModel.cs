@@ -1669,20 +1669,36 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// </summary>
     private async Task<bool> EnsureAiConfiguredAsync(string root)
     {
-        if (_aiAssistant is not null)
+        // A stored endpoint without a key is a half-configured project: sending a prompt would
+        // come back as a 401 from the service, so ask for the key first instead.
+        if (_aiAssistant is not null && !NeedsAiKey)
         {
             return true;
+        }
+
+        if (NeedsAiKey)
+        {
+            AiStatusText = "No API key is stored yet. Finish the AI setup in the dialog.";
         }
 
         await ShowAiSettingsAsync(root);
-        if (_aiAssistant is not null)
+        if (_aiAssistant is not null && !NeedsAiKey)
         {
             return true;
         }
 
-        AiStatusText = $"AI is not configured yet. {AiConfigError} Use Configure to add the endpoint and key.";
+        AiStatusText = HasAi
+            ? "No API key is stored yet. Finish the AI setup in the dialog."
+            : $"AI is not configured yet. {AiConfigError} Use Configure to add the endpoint and key.";
         return false;
     }
+
+    /// <summary>
+    /// An endpoint is configured but no key answers for it. A local model server is exempt,
+    /// because it legitimately runs without credentials.
+    /// </summary>
+    private bool NeedsAiKey =>
+        HasAi && !HasAiKey && _aiConfig is not null && !AiEndpoints.IsLoopback(_aiConfig);
 
     [RelayCommand]
     private void CloseAiPanel() => IsAiPanelOpen = false;
@@ -1742,6 +1758,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private async Task SendAiPromptAsync()
     {
+        // The chat entry point had no setup guard, so a project with an endpoint but no key
+        // produced a raw 401 instead of asking for the key.
+        if (ResolveAiRoot() is { } promptRoot && !await EnsureAiConfiguredAsync(promptRoot))
+        {
+            return;
+        }
+
         if (!HasAi || IsAiBusy || _aiAssistant is not { } assistant)
         {
             return;
@@ -2104,6 +2127,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasAiKey = false;
         AiStatusText = string.Empty;
         AiConfigError = string.Empty;
+        AiStorageWarning = string.Empty;
         ClearAiReview();
         if (!string.Equals(_aiContextRoot, root, StringComparison.Ordinal))
         {
@@ -2119,7 +2143,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             _aiConfig = await AiProjectConfigStore.LoadAsync(root, cancellationToken);
-            HasAiKey = await _aiKeyStoreFactory(root).GetKeyAsync(cancellationToken) is not null;
+            var keyStore = _aiKeyStoreFactory(root);
+            HasAiKey = await keyStore.GetKeyAsync(cancellationToken) is not null;
+
+            // Read after the key: the store records a failed keychain upgrade during the read.
+            AiStorageWarning = AiKeyStores.GetStorageWarning(keyStore) ?? string.Empty;
             _aiAssistant = await _aiAssistantFactory(root, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             HasAi = _aiAssistant is not null;
@@ -2661,6 +2689,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _aiStatusText = string.Empty;
+
+    /// <summary>Set when the key store could not finish its upgrade, e.g. a locked keychain.</summary>
+    [ObservableProperty]
+    private string _aiStorageWarning = string.Empty;
+
+    public bool HasAiStorageWarning => AiStorageWarning.Length > 0;
+
+    partial void OnAiStorageWarningChanged(string value) => OnPropertyChanged(nameof(HasAiStorageWarning));
 
     [ObservableProperty]
     private string _aiReviewSummary = string.Empty;

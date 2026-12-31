@@ -3115,6 +3115,11 @@
                        FontSize="10"
                        Foreground="{DynamicResource MutedTextBrush}"
                        TextWrapping="Wrap" />
+            <TextBlock Text="{Binding AiStorageWarning}"
+                       IsVisible="{Binding HasAiStorageWarning}"
+                       FontSize="10"
+                       Foreground="{DynamicResource ErrorBrush}"
+                       TextWrapping="Wrap" />
           </StackPanel>
         </ScrollViewer>
 

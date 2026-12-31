@@ -165,6 +165,32 @@ public sealed class AiKeyScopeTests : IDisposable
         Assert.Equal(1, backend.Count);
     }
 
+    [Fact]
+    public async Task The_storage_warning_survives_the_layered_chain()
+    {
+        var legacy = new EncryptedAiKeyStore(_root, KeyFile);
+        await legacy.SetKeyAsync("sk-on-disk");
+        var keychain = new KeychainAiKeyStore(new LockedBackend(), _root, legacy);
+        var chain = new LayeredAiKeyStore(keychain, new IAiKeyStore[] { keychain, legacy });
+
+        Assert.Null(AiKeyStores.GetStorageWarning(chain));
+        Assert.Equal("sk-on-disk", await chain.GetKeyAsync());
+
+        Assert.Contains("still in use", AiKeyStores.GetStorageWarning(chain), StringComparison.Ordinal);
+    }
+
+    private sealed class LockedBackend : IAiSecretBackend
+    {
+        public string? Read(string service, string account) =>
+            throw new KeychainException("the login keychain is locked", -25308);
+
+        public void Write(string service, string account, string secret) =>
+            throw new KeychainException("the login keychain is locked", -25308);
+
+        public void Delete(string service, string account) =>
+            throw new KeychainException("the login keychain is locked", -25308);
+    }
+
     private sealed class RecordingBackend : IAiSecretBackend
     {
         private readonly Dictionary<string, string> _items = new(StringComparer.Ordinal);

@@ -43,10 +43,10 @@ behind. Subsequent reads hit only the keychain.
 
 `errSecInteractionNotAllowed (-25308)` is a normal state (locked screen, denied prompt):
 
-- **Read** falls back to the legacy file for that session and sets `MigrationWarning`, so a caller
-  *can* say the upgrade has not happened yet. The user is never locked out. The warning is not
-  wired into the status line yet: `ShowAiSettingsAsync` can reach it only through the chain, so
-  surfacing it is a follow-up rather than a cast through `LayeredAiKeyStore`.
+- **Read** falls back to the legacy file for that session and sets `MigrationWarning`. The user is
+  never locked out. The warning is surfaced in the AI panel next to the status line
+  (`AiStorageWarning`), because `AiKeyStores.GetStorageWarning` can reach through
+  `LayeredAiKeyStore` to the keychain store that produced it.
 - **Write** throws `KeychainException` (an `InvalidOperationException`), and the settings dialog
   reports `The endpoint was saved, but the API key was not: …`. A keychain write must never look
   like it worked while the old key keeps being used.
@@ -91,9 +91,21 @@ each atomic write on Windows the descriptor is now protected (`SetAccessRuleProt
 false)`) with a single ACE for the current user. Failure is swallowed on purpose: the payload is
 already encrypted, and a stricter ACL must never cost the user their key.
 
+## Half-configured projects
+
+A stored endpoint with no key answers every request with a 401, which reads like a broken model
+rather than a missing credential. `NeedsAiKey` now gates the AI entry points: draft, review and
+chat all run `EnsureAiConfiguredAsync` first, which opens the settings dialog and says
+`No API key is stored yet.` A loopback endpoint is exempt, because a local model server
+legitimately runs without credentials, and so is a project with no configuration at all (that
+path already prompted).
+
+This matters more since the session scope landed: after a restart the in-memory key is gone,
+which is exactly the half-configured state.
+
 ## Verification
 
-- 735 tests green (Core 650, App 84, 1 platform-skipped), 0 warnings.
+- 737 tests green (Core 651, App 86, 1 platform-skipped), 0 warnings.
 - New Core tests (10) run on Linux against the fake backend: add/read round-trip, duplicate
   write becomes `SecItemUpdate`, delete, migration deletes the `0600` file, migration also clears
   the plain-text legacy file, locked read falls back and keeps the file, locked write throws with
@@ -106,6 +118,9 @@ already encrypted, and a stricter ACL must never cost the user their key.
   honours the shared slot with a single entry.
 - Dialog tests (5 more): default project scope, the two checkboxes clearing each other, session
   scope requiring a typed key, and reopening on the stored scope.
+- Half-configured handling: a stored endpoint without a key opens the dialog from the chat entry
+  point and leaves the conversation empty; a blocked keychain upgrade sets `AiStorageWarning`
+  through a layered chain and keeps the legacy file.
 - The demo transcript that drove this design is at `artifacts/keychain-demo/transcript.txt`.
 - `AiSettingsDialog.axaml` gained two checkboxes plus a hint line; per AGENTS.md that change needs
   real-display evidence before a release and does not have it yet.

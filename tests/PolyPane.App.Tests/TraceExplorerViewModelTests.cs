@@ -987,6 +987,77 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Sending_a_prompt_asks_for_the_key_instead_of_firing_a_401()
+    {
+        using var temp = new TempDirectory();
+        using var secrets = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        await AiProjectConfigStore.SaveAsync(temp.Root, new AiProjectConfig
+        {
+            BaseUrl = "https://ai.example/v1",
+            Model = "review-model"
+        });
+        var keyStore = new EncryptedAiKeyStore(temp.Root, Path.Combine(secrets.Root, "ai-key"));
+        var asked = false;
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            configureAi: _ =>
+            {
+                asked = true;
+                return Task.FromResult<AiSettingsDraft?>(null);
+            },
+            aiKeyStoreFactory: _ => keyStore);
+        await viewModel.ScanAsync(temp.Root);
+        Assert.True(viewModel.HasAi);
+        Assert.False(viewModel.HasAiKey);
+
+        await viewModel.SendAiPromptCommand.ExecuteAsync(null);
+
+        Assert.True(asked);
+        Assert.Contains("No API key", viewModel.AiStatusText, StringComparison.Ordinal);
+        Assert.Empty(viewModel.AiMessages);
+    }
+
+    [AvaloniaFact]
+    public async Task A_blocked_keychain_upgrade_is_surfaced_next_to_the_ai_status()
+    {
+        using var temp = new TempDirectory();
+        using var secrets = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var legacyPath = Path.Combine(secrets.Root, "ai-key");
+        var legacy = new EncryptedAiKeyStore(temp.Root, legacyPath);
+        await legacy.SetKeyAsync("sk-from-the-old-file");
+        var keychain = new KeychainAiKeyStore(new LockedBackend(), temp.Root, legacy);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            aiKeyStoreFactory: _ => keychain);
+
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.True(viewModel.HasAiKey);
+        Assert.True(viewModel.HasAiStorageWarning);
+        Assert.Contains("still in use", viewModel.AiStorageWarning, StringComparison.Ordinal);
+        Assert.True(File.Exists(legacyPath));
+    }
+
+    /// <summary>Stands in for a login keychain that refuses access.</summary>
+    private sealed class LockedBackend : IAiSecretBackend
+    {
+        public string? Read(string service, string account) =>
+            throw new KeychainException("the login keychain is locked", -25308);
+
+        public void Write(string service, string account, string secret) =>
+            throw new KeychainException("the login keychain is locked", -25308);
+
+        public void Delete(string service, string account) =>
+            throw new KeychainException("the login keychain is locked", -25308);
+    }
+
+    [AvaloniaFact]
     public void Ai_settings_dialog_requires_a_key_for_remote_endpoints()
     {
         var dialog = new AiSettingsDialogViewModel(new AiSettingsDraft());
