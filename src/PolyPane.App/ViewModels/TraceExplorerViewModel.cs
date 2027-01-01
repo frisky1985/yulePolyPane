@@ -4070,6 +4070,35 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         await _openSource(_selectedNode.Node.Source.FilePath);
     }
 
+    /// <summary>
+    /// Pins the audit chain into a file that is meant to be committed. The chain alone is only
+    /// tamper-evident; once a head is committed, rebuilding the log stops matching it.
+    /// </summary>
+    private async Task<string> AnchorAuditAsync(string baselineId)
+    {
+        try
+        {
+            using var key = new TraceApprovalStore(_scannedRoot).TryLoadLocalKey();
+            var record = await TraceAuditAnchors.CaptureAsync(
+                _scannedRoot,
+                key,
+                baselineId,
+                _baseline?.GraphDigest ?? string.Empty).ConfigureAwait(true);
+            new TraceAnchorStore(_scannedRoot).Write(record);
+            await TryAuditAsync(
+                TraceAuditActions.AuditAnchor,
+                baselineId,
+                key is null ? "unsigned anchor" : $"signed by {key.KeyId[..Math.Min(8, key.KeyId.Length)]}");
+            await RefreshAuditAsync();
+            return key is null ? "Audit chain anchored (unsigned)." : "Audit chain anchored.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or CryptographicException or InvalidOperationException)
+        {
+            return $"Audit anchor could not be written: {exception.Message}";
+        }
+    }
+
     private bool CanFreezeBaseline() =>
         !_graph.IsEmpty && _scannedRoot.Length > 0 && _assurance.ErrorCount == 0 &&
         _documents.All(document => document.IsApproved);
@@ -4139,6 +4168,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             await RefreshAuditAsync();
             await RefreshReviewsAsync();
             RefreshNextStep();
+            BaselineStatusText = $"{BaselineStatusText} {await AnchorAuditAsync(_baseline.BaselineId)}";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or InvalidDataException)

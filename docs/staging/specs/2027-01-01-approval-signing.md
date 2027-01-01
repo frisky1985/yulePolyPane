@@ -107,3 +107,19 @@
 
 - P2 的 anchor 文件引用 `approvals/` 中记录的哈希列表 + audit 链头，因此本规格要求记录**可排序、可枚举**（JSONL 按 `at` 追加）。
 - P3 的 CI 校验读取同样的负载与信任库，不需要额外导出格式；CLI 只做「验证 + 退出码」。
+
+---
+
+## 8. P2 已落地：审计锚定
+
+- `TraceAuditAnchors.CaptureAsync` 取当前 audit 末尾，生成 `polypane.anchor/1` 负载（`at`、`auditCount`、`auditHead`、`baselineId`、`baselineDigest`、`keyId`），有密钥时用同一把 P-256 密钥签名。
+- 文件写在 `.polypane/trace/anchors/<时间>-<头8位>.json`，**需要提交进仓库**——锚定之所以有效，正是因为它在 Git 里。
+- `TraceAnchorVerifier.Check` 只校验**被锚定的前缀**：之后继续追加是正常行为仍算 `Verified`；把日志重写或截断使前缀哈希对不上则为 `Broken`。其余状态：`Unsigned`（未签名但前缀一致）、`Unverified`（签名者密钥未登记）、`Invalid`（签名不符）、`Missing`（从未锚定）。
+- 触发点：基线冻结成功后自动锚定，并把结果追加到 `BaselineStatusText`（`Audit chain anchored.` / `(unsigned)`）。
+
+## 9. P3 已落地：CI 校验
+
+- `TraceGate.RunAsync(root)` 只读地跑四类检查：audit 链完整、锚点前缀一致（`Broken`/`Invalid` 阻断，`Missing`/`Unsigned`/`Unverified` 仅告警）、已批准文档的签名（`Stale`/`Invalid` 阻断，`Missing`/`Unverified` 告警）、trace 缺口（有缺口即阻断）。
+- `src/PolyPane.Verify` 是它的命令行外壳：`PolyPane.Verify [project-root] [--json]`，退出码 `0` 通过、`1` 有阻断项、`2` 无法运行。
+- `.github/workflows/verify.yml` 为手动触发（`workflow_dispatch`）：本仓库是工具本身，不是一个带追踪数据的项目，所以不挂 push，避免每次提交都因缺少项目数据而红。
+- 仍未实现：第 4 节的写入路径冲突检测（`Conflict` 语义）。
