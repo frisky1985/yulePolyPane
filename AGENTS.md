@@ -36,3 +36,19 @@
 2. 滚动、折叠、尺寸类改动必须给出「改前 / 改后」两组测量值，不允许只写「结构保证」「布局推算」；
 3. 本仓库的 headless 环境只能做到视图实例化冒烟（`Explorer_view_constructs_and_shows_headlessly`）：它**不执行真实布局**，所有 `ScrollViewer` 的 extent/viewport 均为 0，因此不构成视觉验证，禁止据此发布布局改动；
 4. 未经渲染验证的布局改动一律回滚，不得以「先发了再看」收尾。
+
+### 验收包（维护者选择，长期有效）
+
+UI 类改动由维护者在真机上验收，**先出 Windows portable 包，再由维护者验收**，通过后才创建 GitHub Release：
+
+- 只出一个包供验收，不要先打包全部四包；命令：
+
+  ```bash
+  dotnet publish src/PolyPane.App/PolyPane.App.csproj -c Release -r win-x64 \
+    --self-contained true -p:PublishSingleFile=false \
+    -o artifacts/pkg-build/pkg-verify/PolyPane-<ver>-win-x64-portable
+  ```
+
+  然后在 `artifacts/pkg-build` 下压成 `PolyPane-<ver>-win-x64-portable.zip` 并生成 `.sha256`，把路径与校验值告诉维护者。
+- 维护者验收期间不得声称「已验证」；发布说明里的未验证项照实写。
+- 验收通过后仍按上面的强制约定出齐四包（单文件 + portable + macOS arm64/x64），用 `bash .release-tools/release.sh <ver> <notes-path>` 创建 Release。
