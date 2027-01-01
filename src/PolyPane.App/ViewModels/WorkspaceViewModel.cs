@@ -603,10 +603,17 @@ public partial class WorkspaceViewModel : ObservableObject
     private Task RenameAsync() => RenameForPaneAsync(ActivePane);
 
     [RelayCommand]
-    private Task DeleteAsync() => DeleteForPaneAsync(ActivePane, false);
+    private Task DeleteAsync() => DeleteSelectionAsync(permanent: false);
 
     [RelayCommand]
-    private Task PermanentDeleteAsync() => DeleteForPaneAsync(ActivePane, true);
+    private Task PermanentDeleteAsync() => DeleteSelectionAsync(permanent: true);
+
+    /// <summary>
+    /// The toolbar and the Delete key act on what the window shows. A workspace that
+    /// presents another view redirects the request, so the selection of a pane the
+    /// user cannot see is never deleted by accident.
+    /// </summary>
+    protected virtual Task DeleteSelectionAsync(bool permanent) => DeleteForPaneAsync(ActivePane, permanent);
 
     [RelayCommand]
     private Task CopyToOtherAsync() => CopyToOtherForPaneAsync(ActivePane, false);

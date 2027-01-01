@@ -65,6 +65,43 @@ public static class TraceNodeEditor
         return string.Join(newline, lines);
     }
 
+    /// <summary>
+    /// Removes the whole <c>polypane</c> block with a matching id, plus one adjacent
+    /// blank line so the surrounding prose keeps its spacing. Prose, links and the
+    /// other blocks of the file are left untouched.
+    /// </summary>
+    public static string Remove(string markdown, string id)
+    {
+        ArgumentNullException.ThrowIfNull(markdown);
+        if (!TraceIdentity.IsValid(id))
+        {
+            throw new ArgumentException("A delete needs a node id.", nameof(id));
+        }
+
+        var newline = markdown.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = markdown
+            .Split('\n')
+            .Select(line => line.EndsWith('\r') ? line[..^1] : line)
+            .ToList();
+        var block = FindBlock(lines, id) ??
+                    throw new InvalidOperationException($"No polypane block with id '{id}' was found.");
+
+        var start = block.Opening;
+        var count = block.Closing - block.Opening + 1;
+        if (block.Closing + 1 < lines.Count && string.IsNullOrWhiteSpace(lines[block.Closing + 1]))
+        {
+            count++;
+        }
+        else if (start > 0 && string.IsNullOrWhiteSpace(lines[start - 1]))
+        {
+            start--;
+            count++;
+        }
+
+        lines.RemoveRange(start, count);
+        return string.Join(newline, lines);
+    }
+
     private static Block? FindBlock(List<string> lines, string id)
     {
         for (var index = 0; index < lines.Count; index++)

@@ -46,8 +46,17 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
                 ".jpeg",
                 ".gif",
                 ".webp",
-                ".bmp"));
+                ".bmp"),
+            confirm: (title, message, confirmText) => dialogs.ConfirmAsync(title, message, confirmText));
     }
+
+    /// <summary>
+    /// In the Trace view Delete removes the selected trace item from its Markdown
+    /// source; the file panes are not on screen, so they never receive the request.
+    /// </summary>
+    protected override Task DeleteSelectionAsync(bool permanent) => IsProcessView
+        ? TraceExplorer.DeleteSelectedNodeAsync()
+        : base.DeleteSelectionAsync(permanent);
 
     public TraceExplorerViewModel TraceExplorer { get; }
 
@@ -62,6 +71,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
             }
 
             OnPropertyChanged(nameof(IsFilesView));
+            OnPropertyChanged(nameof(DeleteToolTip));
             if (value)
             {
                 _ = TraceExplorer.ScanAsync(TraceExplorer.ScanTarget);
@@ -70,6 +80,11 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
     }
 
     public bool IsFilesView => !IsProcessView;
+
+    /// <summary>The toolbar trash button deletes whatever the window is showing.</summary>
+    public string DeleteToolTip => IsProcessView
+        ? "Delete the selected trace item (Delete)"
+        : "Move selected items to Recycle Bin (Delete)";
 
     public event EventHandler? FocusAddressRequested;
 

@@ -31,6 +31,7 @@ public static class TraceAuditActions
     public const string TraceLink = "trace.link";
     public const string TraceUnlink = "trace.unlink";
     public const string TraceUndo = "trace.undo";
+    public const string TraceDelete = "trace.delete";
     public const string TeamPush = "team.push";
     public const string ApprovalSubmit = "approval.submit";
     public const string ApprovalDecide = "approval.decide";

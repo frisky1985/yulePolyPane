@@ -29,6 +29,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task<string?>> _pickImportFile;
     private readonly Func<string, Task<string?>> _pickImage;
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
+    private readonly Func<string, string, string, Task<bool>> _confirm;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
     private readonly Func<AiSettingsDraft, Task<AiSettingsDraft?>> _configureAi;
     private readonly Func<string, IAiKeyStore> _aiKeyStoreFactory;
@@ -547,7 +548,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<string, CancellationToken, Task<IAiAssistant?>>? aiAssistantFactory = null,
         Func<AiSettingsDraft, Task<AiSettingsDraft?>>? configureAi = null,
         Func<string, IAiKeyStore>? aiKeyStoreFactory = null,
-        Func<string, Task<string?>>? pickImage = null)
+        Func<string, Task<string?>>? pickImage = null,
+        Func<string, string, string, Task<bool>>? confirm = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
@@ -556,6 +558,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
         _pickImage = pickImage ?? (_ => Task.FromResult<string?>(null));
+        _confirm = confirm ?? ((_, _, _) => Task.FromResult(true));
         _configureAi = configureAi ?? (_ => Task.FromResult<AiSettingsDraft?>(null));
         _aiKeyStoreFactory = aiKeyStoreFactory ?? AiKeyStores.CreateForProject;
         _aiAssistantFactory = aiAssistantFactory ??
@@ -7268,6 +7271,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             SyncSelectedTableRow(string.Empty);
             OnPropertyChanged(nameof(SelectedNode));
             OpenSourceCommand.NotifyCanExecuteChanged();
+            DeleteSelectedNodeCommand.NotifyCanExecuteChanged();
             return;
         }
 
@@ -7340,6 +7344,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _ = LoadDocumentAsync(node);
         OnPropertyChanged(nameof(SelectedNode));
         OpenSourceCommand.NotifyCanExecuteChanged();
+        DeleteSelectedNodeCommand.NotifyCanExecuteChanged();
     }
 
     private void UpdateReferences(TraceNodeViewModel node)
@@ -7619,6 +7624,65 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             $"line {block.StartLine} ({block.Kind})");
         await RefreshAuditAsync();
         return null;
+    }
+
+    /// <summary>Delete needs something to delete, so the button is only live with a selection.</summary>
+    private bool CanDeleteSelectedNode() => _selectedNode is not null;
+
+    /// <summary>
+    /// Deletes the selected trace item by removing its <c>polypane</c> block from the
+    /// Markdown file that declares it. The file stays the source of truth: the graph
+    /// is rebuilt from disk afterwards, so items that linked to the deleted id now
+    /// report a gap instead of pointing at a phantom.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDeleteSelectedNode))]
+    public async Task DeleteSelectedNodeAsync()
+    {
+        if (_selectedNode is null)
+        {
+            StatusText = "Select a trace item to delete.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        var node = _selectedNode;
+        var path = node.SourcePath;
+        if (!IsWritableMarkdown(_scannedRoot, path))
+        {
+            StatusText = $"{node.Id} has no Markdown source inside the scanned project.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        if (!await _confirm(
+                "Delete trace item",
+                $"Remove {node.Id} from {Path.GetFileName(path)}? Links that point to it become gaps.",
+                "Delete item"))
+        {
+            return;
+        }
+
+        try
+        {
+            var current = await ReadTextAsync(path);
+            await WriteMarkdownAsync(path, TraceNodeEditor.Remove(current.Text, node.Id), current.HasBom);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            StatusText = $"Delete failed: {exception.Message}";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        // The file no longer declares the item, so it must not come back as a
+        // historical node while the scan rebuilds the graph from disk.
+        _graph = _graph.WithoutNode(node.Id);
+        await ScanAsync(_scannedRoot);
+        StatusText = $"Deleted {node.Id} from {Path.GetFileName(path)}.";
+        _reportStatus(StatusText);
+        await TryAuditAsync(TraceAuditActions.TraceDelete, node.Id, Path.GetFileName(path));
+        await RefreshAuditAsync();
     }
 
     /// <summary>

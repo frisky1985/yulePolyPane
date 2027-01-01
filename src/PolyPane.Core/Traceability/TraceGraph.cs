@@ -87,6 +87,26 @@ public sealed class TraceGraph
         return false;
     }
 
+    /// <summary>
+    /// The same graph without one item. Reconciliation preserves nodes that lost
+    /// their declaration as history, so a deliberate delete drops the node from the
+    /// previous graph first: the retracted links stay, the item does not come back.
+    /// </summary>
+    public TraceGraph WithoutNode(string? id)
+    {
+        if (!TryGetNode(id, out _))
+        {
+            return this;
+        }
+
+        var key = TraceIdentity.CreateKey(id);
+        return new TraceGraph(
+            Nodes.Where(node => !string.Equals(TraceIdentity.CreateKey(node.Id), key, StringComparison.Ordinal)),
+            _relations,
+            StructuralDiagnostics,
+            _inlineReferences);
+    }
+
     public IReadOnlyList<TraceNode> FindNodes(TraceNodeKind kind) =>
         [.. Nodes.Where(node => node.Kind == kind)];
 

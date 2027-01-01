@@ -1252,6 +1252,75 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Deleting_the_selected_item_removes_its_block_from_the_markdown_file()
+    {
+        using var temp = new TempDirectory();
+        var sourcePath = Path.Combine(temp.Root, "requirements.md");
+        await File.WriteAllTextAsync(sourcePath, Requirements);
+        var statuses = new List<string>();
+        var asked = string.Empty;
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            statuses.Add,
+            confirm: (title, message, confirmText) =>
+            {
+                asked = $"{title} · {message} · {confirmText}";
+                return Task.FromResult(true);
+            });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.TableRows.First(row => row.Id == "STKH-001").SelectCommand.Execute(null);
+
+        await viewModel.DeleteSelectedNodeAsync();
+
+        var text = await File.ReadAllTextAsync(sourcePath);
+        Assert.DoesNotContain("\"STKH-001\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"SYS2-001\"", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n\n\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(viewModel.TableRows, row => row.Id == "STKH-001");
+        Assert.Contains("STKH-001", asked, StringComparison.Ordinal);
+        Assert.Contains("Delete item", asked, StringComparison.Ordinal);
+        Assert.Contains(statuses, status => status.Contains("Deleted STKH-001", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task Declining_the_delete_confirm_leaves_the_file_untouched()
+    {
+        using var temp = new TempDirectory();
+        var sourcePath = Path.Combine(temp.Root, "requirements.md");
+        await File.WriteAllTextAsync(sourcePath, Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            confirm: (_, _, _) => Task.FromResult(false));
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.TableRows.First(row => row.Id == "SYS2-001").SelectCommand.Execute(null);
+
+        await viewModel.DeleteSelectedNodeAsync();
+
+        Assert.Equal(Requirements, await File.ReadAllTextAsync(sourcePath));
+        Assert.Contains(viewModel.TableRows, row => row.Id == "SYS2-001");
+    }
+
+    [AvaloniaFact]
+    public async Task Deleting_without_a_selected_item_reports_what_is_missing()
+    {
+        using var temp = new TempDirectory();
+        var statuses = new List<string>();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            statuses.Add);
+        await viewModel.ScanAsync(temp.Root);
+
+        await viewModel.DeleteSelectedNodeAsync();
+
+        Assert.Null(viewModel.SelectedNode);
+        Assert.Contains("Select a trace item to delete.", statuses);
+    }
+
+    [AvaloniaFact]
     public async Task New_documents_prefill_the_module_folder_and_its_own_sequence()
     {
         using var temp = new TempDirectory();

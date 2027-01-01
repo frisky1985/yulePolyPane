@@ -61,6 +61,51 @@ public sealed class TraceNodeEditorTests
     }
 
     [Fact]
+    public void Remove_deletes_only_the_matching_block_and_one_blank_line()
+    {
+        const string expected = """
+            # Requirements
+
+            Body text refers to [[SYS2-001]].
+
+            ```polypane
+            {"id":"SYS3-001","kind":"SystemArchitecture","title":"Door controller"}
+            ```
+            """;
+
+        Assert.Equal(expected, TraceNodeEditor.Remove(Items, "SYS2-001"));
+    }
+
+    [Fact]
+    public void Remove_of_the_last_block_keeps_the_prose_spacing()
+    {
+        var updated = TraceNodeEditor.Remove(Items, "SYS3-001");
+
+        Assert.EndsWith("Body text refers to [[SYS2-001]].", updated, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n\n\n", updated, StringComparison.Ordinal);
+        Assert.Contains("\"title\":\"Door stop\"", updated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Remove_keeps_the_crlf_style_of_a_windows_file()
+    {
+        var windows = Items.Replace("\n", "\r\n", StringComparison.Ordinal);
+
+        var updated = TraceNodeEditor.Remove(windows, "SYS2-001");
+
+        Assert.DoesNotContain("\n", updated.Replace("\r\n", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain("\r\n\r\n\r\n", updated, StringComparison.Ordinal);
+        Assert.Contains("Body text refers to [[SYS2-001]].", updated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Remove_rejects_invalid_and_unknown_ids()
+    {
+        Assert.Throws<InvalidOperationException>(() => TraceNodeEditor.Remove(Items, "SYS9-999"));
+        Assert.Throws<ArgumentException>(() => TraceNodeEditor.Remove(Items, string.Empty));
+    }
+
+    [Fact]
     public void SetTitle_keeps_a_multi_line_block_multi_line()
     {
         const string block = """
