@@ -5,12 +5,17 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PolyPane.App.ViewModels;
 
 namespace PolyPane.App.Views;
 
 public sealed partial class TraceExplorerView : UserControl
 {
+    /// <summary>Long enough to survive a stray click, short enough to feel immediate.</summary>
+    private static readonly TimeSpan AiHideGrace = TimeSpan.FromMilliseconds(350);
+
+    private readonly DispatcherTimer _aiHideTimer;
     private TraceExplorerViewModel? _viewModel;
 
     public TraceExplorerView()
@@ -18,8 +23,81 @@ public sealed partial class TraceExplorerView : UserControl
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
+        AddHandler(GotFocusEvent, OnAnyGotFocus, RoutingStrategies.Bubble);
         AttachedToVisualTree += (_, _) => ApplySplitRatio();
         this.FindControl<GridSplitter>("TraceColumnSplitter")!.DragCompleted += OnSplitDragCompleted;
+
+        _aiHideTimer = new DispatcherTimer { Interval = AiHideGrace };
+        _aiHideTimer.Tick += OnAiHideTick;
+        if (this.FindControl<Border>("AiDrawer") is { } drawer)
+        {
+            drawer.PointerEntered += (_, _) => CancelAiHide();
+        }
+    }
+
+    /// <summary>
+    /// Unpinned panels leave after a short grace once the pointer or focus works elsewhere.
+    /// Pinned and busy panels are exempt, and so is a click that never left the panel.
+    /// </summary>
+    private void ScheduleAiHide()
+    {
+        if (_viewModel is not { IsAiPanelOpen: true, IsAiPinned: false, IsAiBusy: false } viewModel)
+        {
+            return;
+        }
+
+        viewModel.IsAiHidePending = true;
+        _aiHideTimer.Stop();
+        _aiHideTimer.Start();
+    }
+
+    private void CancelAiHide() => _viewModel?.IsAiHidePending = false;
+
+    private void OnAiHideTick(object? sender, EventArgs e)
+    {
+        _aiHideTimer.Stop();
+        _viewModel?.HideAiPanelOnBlur();
+    }
+
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (IsInsideAiDrawer(e.Source as Visual))
+        {
+            CancelAiHide();
+            return;
+        }
+
+        ScheduleAiHide();
+    }
+
+    private void OnAnyGotFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (IsInsideAiDrawer(e.Source as Visual))
+        {
+            CancelAiHide();
+            return;
+        }
+
+        ScheduleAiHide();
+    }
+
+    private bool IsInsideAiDrawer(Visual? source)
+    {
+        if (source is null || this.FindControl<Border>("AiDrawer") is not { } drawer)
+        {
+            return false;
+        }
+
+        for (Visual? visual = source; visual is not null; visual = visual.GetVisualParent())
+        {
+            if (ReferenceEquals(visual, drawer))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Puts the persisted column share back on the two star columns.</summary>

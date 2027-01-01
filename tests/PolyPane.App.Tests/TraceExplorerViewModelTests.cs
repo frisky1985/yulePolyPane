@@ -543,6 +543,51 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task The_pin_button_and_edge_tab_are_wired_to_the_panel()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        var view = new TraceExplorerView { DataContext = viewModel };
+        var window = new Window { Width = 1500, Height = 900, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            viewModel.HasAi = true;
+            viewModel.IsAiPanelOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            var tab = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AiEdgeTab");
+            Assert.True(tab.IsVisible);
+            Assert.Same(viewModel.ShowAiPanelCommand, tab.Command);
+
+            viewModel.IsAiPanelOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(tab.IsVisible);
+
+            var pin = view.GetVisualDescendants().OfType<ToggleButton>().Single(button => button.Name == "AiPinToggle");
+            pin.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewModel.IsAiPinned);
+
+            pin.IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(viewModel.IsAiPinned);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void V_model_zoom_scales_display_without_changing_station_layout()
     {
         var viewModel = new VModelViewModel(_ => { });
@@ -1042,6 +1087,115 @@ public sealed class TraceExplorerViewModelTests
         Assert.True(viewModel.HasAiStorageWarning);
         Assert.Contains("still in use", viewModel.AiStorageWarning, StringComparison.Ordinal);
         Assert.True(File.Exists(legacyPath));
+    }
+
+    [Fact]
+    public void An_unpinned_panel_hides_once_focus_moves_away()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        viewModel.IsAiPanelOpen = true;
+
+        viewModel.HideAiPanelOnBlur();
+
+        Assert.False(viewModel.IsAiPanelOpen);
+    }
+
+    [Fact]
+    public void A_pinned_panel_ignores_focus_loss()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        viewModel.IsAiPinned = true;
+        viewModel.IsAiPanelOpen = true;
+
+        viewModel.HideAiPanelOnBlur();
+
+        Assert.True(viewModel.IsAiPanelOpen);
+    }
+
+    [Fact]
+    public void A_panel_waiting_for_an_answer_ignores_focus_loss()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        viewModel.IsAiPanelOpen = true;
+        viewModel.IsAiBusy = true;
+
+        viewModel.HideAiPanelOnBlur();
+
+        Assert.True(viewModel.IsAiPanelOpen);
+    }
+
+    [Fact]
+    public void The_hint_explains_pin_busy_and_pending_states()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        Assert.Contains("Auto-hide on blur", viewModel.AiPanelHint, StringComparison.Ordinal);
+
+        viewModel.IsAiHidePending = true;
+        Assert.Contains("hiding", viewModel.AiPanelHint, StringComparison.Ordinal);
+
+        viewModel.IsAiHidePending = false;
+        viewModel.IsAiPinned = true;
+        Assert.Contains("Pinned", viewModel.AiPanelHint, StringComparison.Ordinal);
+
+        viewModel.IsAiPinned = false;
+        viewModel.IsAiBusy = true;
+        Assert.Contains("Request in flight", viewModel.AiPanelHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Closing_the_panel_clears_a_pending_hide()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        viewModel.IsAiPanelOpen = true;
+        viewModel.IsAiHidePending = true;
+
+        viewModel.CloseAiPanelCommand.Execute(null);
+
+        Assert.False(viewModel.IsAiPanelOpen);
+        Assert.False(viewModel.IsAiHidePending);
+    }
+
+    [Fact]
+    public void The_edge_tab_needs_a_closed_panel_and_a_configured_model()
+    {
+        using var temp = new TempDirectory();
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        Assert.False(viewModel.IsAiEdgeTabVisible);
+
+        viewModel.HasAi = true;
+        Assert.True(viewModel.IsAiEdgeTabVisible);
+
+        viewModel.IsAiPanelOpen = true;
+        Assert.False(viewModel.IsAiEdgeTabVisible);
+
+        var changed = new List<string>();
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName ?? string.Empty);
+        viewModel.IsAiPanelOpen = false;
+
+        Assert.Contains(nameof(TraceExplorerViewModel.IsAiEdgeTabVisible), changed);
     }
 
     /// <summary>Stands in for a login keychain that refuses access.</summary>

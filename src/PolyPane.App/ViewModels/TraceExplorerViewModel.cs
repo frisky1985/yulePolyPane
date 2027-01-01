@@ -1703,6 +1703,20 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private void CloseAiPanel() => IsAiPanelOpen = false;
 
+    /// <summary>
+    /// Keeps an unpinned panel out of the way once the user works somewhere else. Pinned and
+    /// busy panels are exempt: hiding mid-request would drop the answer out of sight.
+    /// </summary>
+    public void HideAiPanelOnBlur()
+    {
+        if (!IsAiPanelOpen || IsAiPinned || IsAiBusy)
+        {
+            return;
+        }
+
+        IsAiPanelOpen = false;
+    }
+
     [RelayCommand]
     private void ShowAiAskMode() => IsAiProposeMode = false;
 
@@ -2672,12 +2686,25 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendAi))]
+    [NotifyPropertyChangedFor(nameof(AiPanelHint))]
     private bool _isAiBusy;
 
     [ObservableProperty]
     private string _aiConfigError = string.Empty;
 
     public bool CanSendAi => HasAi && !IsAiBusy;
+
+    /// <summary>Both closing paths leave the tab, so the panel is always one click away.</summary>
+    public bool IsAiEdgeTabVisible => !IsAiPanelOpen && HasAi;
+
+    /// <summary>Explains what the pin button does right now.</summary>
+    public string AiPanelHint => IsAiHidePending
+        ? "Unfocused \u00b7 hiding the panel now"
+        : IsAiPinned
+            ? "Pinned \u00b7 stays open while you edit; \u00d7 or Esc still closes it"
+            : IsAiBusy
+                ? "Request in flight \u00b7 the panel stays open while it runs"
+                : "Auto-hide on blur \u00b7 pin to keep this panel open";
 
     public string AiSetupPath => _scannedRoot.Length == 0
         ? ".polypane/trace/ai.json"
@@ -2698,6 +2725,20 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     partial void OnAiStorageWarningChanged(string value) => OnPropertyChanged(nameof(HasAiStorageWarning));
 
+    partial void OnIsAiPanelOpenChanged(bool value)
+    {
+        if (!value)
+        {
+            IsAiHidePending = false;
+        }
+
+        OnPropertyChanged(nameof(IsAiEdgeTabVisible));
+    }
+
+    partial void OnHasAiChanged(bool value) => OnPropertyChanged(nameof(IsAiEdgeTabVisible));
+
+    partial void OnIsAiPinnedChanged(bool value) => OnPropertyChanged(nameof(AiPanelHint));
+
     [ObservableProperty]
     private string _aiReviewSummary = string.Empty;
 
@@ -2709,6 +2750,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isAiPanelOpen;
+
+    /// <summary>A pinned panel ignores focus loss; unpinned ones auto-hide after a short grace.</summary>
+    [ObservableProperty]
+    private bool _isAiPinned;
+
+    /// <summary>True while the grace timer runs, so the footer can show why the panel is leaving.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AiPanelHint))]
+    private bool _isAiHidePending;
 
     [ObservableProperty]
     private bool _isAiProposeMode;

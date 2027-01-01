@@ -29,6 +29,20 @@
       <Setter Property="Padding" Value="12,7" />
       <Setter Property="Margin" Value="0" />
     </Style>
+    <Style Selector="ToggleButton.ai-pin">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.ai-pin:checked">
+      <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.ai-pin:checked Path">
+      <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+    </Style>
     <Style Selector="Button.mode">
       <Setter Property="MinHeight" Value="22" />
       <Setter Property="Padding" Value="8,1" />
@@ -2924,12 +2938,27 @@
                          FontSize="10"
                          Foreground="{DynamicResource MutedTextBrush}" />
             </StackPanel>
-            <Button Grid.Column="1"
-                    Content="×"
-                    Padding="7,0"
-                    VerticalAlignment="Top"
-                    Command="{Binding CloseAiPanelCommand}"
-                    ToolTip.Tip="Close the AI panel; the conversation stays in memory" />
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="2"
+                        VerticalAlignment="Top">
+              <ToggleButton x:Name="AiPinToggle"
+                            Classes="ai-pin"
+                            IsChecked="{Binding IsAiPinned, Mode=TwoWay}"
+                            Padding="5,3"
+                            ToolTip.Tip="Keep the panel open; pinned panels ignore focus loss">
+                <Path Width="11"
+                      Height="11"
+                      Stretch="Uniform"
+                      Data="M9 3 L15 3 L14 9 L17 12 L17 14 L7 14 L7 12 L10 9 Z M12 14 L12 21"
+                      Stroke="{DynamicResource TextBrush}"
+                      StrokeThickness="1.6" />
+              </ToggleButton>
+              <Button Content="×"
+                      Padding="7,0"
+                      ToolTip.Tip="Close the AI panel; the conversation stays in memory"
+                      Command="{Binding CloseAiPanelCommand}" />
+            </StackPanel>
           </Grid>
         </Border>
 
@@ -3155,13 +3184,32 @@
           </StackPanel>
         </Border>
 
-        <TextBlock Grid.Row="5"
-                   Text="The conversation stays in memory; the audit log records only the model name and hashes."
-                   FontSize="10"
-                   Margin="12,6,12,10"
-                   Foreground="{DynamicResource MutedTextBrush}"
-                   TextWrapping="Wrap" />
+        <StackPanel Grid.Row="5" Margin="12,6,12,10" Spacing="2">
+          <TextBlock Text="{Binding AiPanelHint}"
+                     FontSize="10"
+                     Foreground="{DynamicResource AccentBrush}"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="The conversation stays in memory; the audit log records only the model name and hashes."
+                     FontSize="10"
+                     Foreground="{DynamicResource MutedTextBrush}"
+                     TextWrapping="Wrap" />
+        </StackPanel>
       </Grid>
     </Border>
+
+    <Button x:Name="AiEdgeTab"
+            Grid.Row="1"
+            IsVisible="{Binding IsAiEdgeTabVisible}"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center"
+            Padding="3,9"
+            Background="{DynamicResource SurfaceAltBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="1,1,0,1"
+            CornerRadius="4,0,0,4"
+            Command="{Binding ShowAiPanelCommand}"
+            ToolTip.Tip="Show the AI panel (Ctrl+K)">
+      <TextBlock Text="AI" FontSize="10" Foreground="{DynamicResource AccentBrush}" />
+    </Button>
   </Grid>
 </UserControl>
