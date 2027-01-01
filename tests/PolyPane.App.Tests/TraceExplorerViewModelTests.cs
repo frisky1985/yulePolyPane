@@ -1331,6 +1331,40 @@ public sealed class TraceExplorerViewModelTests
         Assert.False(viewModel.CanCreateFromTemplate);
     }
 
+    [AvaloniaFact]
+    public async Task Process_groups_start_collapsed_and_the_selection_opens_its_own()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        // The scan selects the first item, so exactly its group opens and the rest stay folded.
+        Assert.Equal(["SYS.1"], viewModel.ExpandedGroups);
+        Assert.Single(viewModel.Groups, group => group.IsExpanded);
+
+        viewModel.TableRows.First(row => row.Id == "SYS3-001").SelectCommand.Execute(null);
+
+        var group = viewModel.Groups.First(candidate => candidate.Name == "SYS.3");
+        Assert.True(group.IsExpanded);
+        Assert.Equal("\u25be", group.Chevron);
+        Assert.Equal(["SYS.1", "SYS.3"], viewModel.ExpandedGroups);
+
+        group.ToggleCommand.Execute(null);
+        Assert.False(group.IsExpanded);
+        Assert.Equal("\u25b8", group.Chevron);
+        Assert.Equal(["SYS.1"], viewModel.ExpandedGroups);
+
+        viewModel.ApplyExpandedGroups(["SYS.2", "SYS.2", " "]);
+
+        Assert.True(viewModel.Groups.First(candidate => candidate.Name == "SYS.2").IsExpanded);
+        Assert.False(viewModel.Groups.First(candidate => candidate.Name == "SYS.1").IsExpanded);
+        Assert.Equal(["SYS.2"], viewModel.ExpandedGroups);
+    }
+
     /// <summary>Stands in for a login keychain that refuses access.</summary>
     private sealed class LockedBackend : IAiSecretBackend
     {

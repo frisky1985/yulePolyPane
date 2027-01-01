@@ -2595,7 +2595,57 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             "Attributes are unchanged.");
     }
 
-    public ObservableCollection<ProcessGroupViewModel> Groups { get; } = [];    public ObservableCollection<TraceLinkViewModel> Upstream { get; } = [];
+    public ObservableCollection<ProcessGroupViewModel> Groups { get; } = [];
+
+    /// <summary>
+    /// Groups the user left open. Kept here rather than on the group view models because groups are
+    /// rebuilt on every scan, and the panel should look the same afterwards.
+    /// </summary>
+    private readonly HashSet<string> _expandedGroups = new(StringComparer.Ordinal);
+
+    /// <summary>Open group names, sorted so the persisted settings stay byte-stable.</summary>
+    public IReadOnlyList<string> ExpandedGroups =>
+        [.. _expandedGroups.OrderBy(name => name, StringComparer.Ordinal)];
+
+    public void ApplyExpandedGroups(IEnumerable<string> names)
+    {
+        _expandedGroups.Clear();
+        foreach (var name in names)
+        {
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                _expandedGroups.Add(name.Trim());
+            }
+        }
+
+        foreach (var group in Groups)
+        {
+            group.IsExpanded = _expandedGroups.Contains(group.Name);
+        }
+    }
+
+    private void AddGroup(ProcessGroupViewModel group)
+    {
+        group.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(ProcessGroupViewModel.IsExpanded))
+            {
+                return;
+            }
+
+            if (group.IsExpanded)
+            {
+                _expandedGroups.Add(group.Name);
+            }
+            else
+            {
+                _expandedGroups.Remove(group.Name);
+            }
+        };
+        Groups.Add(group);
+    }
+
+    public ObservableCollection<TraceLinkViewModel> Upstream { get; } = [];
     public ObservableCollection<TraceLinkViewModel> Downstream { get; } = [];
     public ObservableCollection<TraceDiagnosticViewModel> SelectionGaps { get; } = [];
     public ObservableCollection<TraceChainRowViewModel> ChainRows { get; } = [];
@@ -6910,17 +6960,18 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             .ThenBy(node => node.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var expanded = _expandedGroups;
         foreach (var process in TraceProcessValues.All)
         {
             if (byProcess.TryGetValue(process, out var members))
             {
-                Groups.Add(new ProcessGroupViewModel(process, members));
+                AddGroup(new ProcessGroupViewModel(process, members, expanded.Contains(process)));
             }
         }
 
         if (unassigned.Count > 0)
         {
-            Groups.Add(new ProcessGroupViewModel("Unassigned", unassigned));
+            AddGroup(new ProcessGroupViewModel("Unassigned", unassigned, expanded.Contains("Unassigned")));
         }
 
         var gapTotal = graph.Diagnostics.Count(diagnostic => IsGap(diagnostic.Code));
@@ -7225,6 +7276,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         _selectedNode = node;
         node.IsSelected = true;
+        // A collapsed group would hide the item the user just selected from the table or the graph.
+        foreach (var group in Groups)
+        {
+            if (group.Nodes.Contains(node))
+            {
+                group.IsExpanded = true;
+                break;
+            }
+        }
         HasSelection = true;
         SelectionTitle = $"{node.Id} · {node.Title}";
         SelectionKind = $"{node.KindText} · {node.ProcessText}";
@@ -7992,13 +8052,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         : StringComparison.Ordinal;
 }
 
-public sealed class ProcessGroupViewModel
+public sealed partial class ProcessGroupViewModel : ObservableObject
 {
-    public ProcessGroupViewModel(string name, IReadOnlyList<TraceNodeViewModel> nodes)
+    public ProcessGroupViewModel(string name, IReadOnlyList<TraceNodeViewModel> nodes, bool isExpanded)
     {
         Name = name;
         Nodes = [.. nodes];
         GapCount = nodes.Sum(node => node.GapCount);
+        _isExpanded = isExpanded;
+        ToggleCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
     }
 
     public string Name { get; }
@@ -8006,6 +8068,15 @@ public sealed class ProcessGroupViewModel
     public int GapCount { get; }
     public bool HasGaps => GapCount > 0;
     public string Header => HasGaps ? $"{Name}  ({Nodes.Count}) · {GapCount} gap(s)" : $"{Name}  ({Nodes.Count})";
+
+    /// <summary>Groups start collapsed so ten modules fit on one screen; the selection opens its own.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Chevron))]
+    private bool _isExpanded;
+
+    public string Chevron => IsExpanded ? "\u25be" : "\u25b8";
+
+    public IRelayCommand ToggleCommand { get; }
 }
 
 public sealed partial class TraceNodeViewModel : ObservableObject

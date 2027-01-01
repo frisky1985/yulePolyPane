@@ -94,6 +94,19 @@
     <Style Selector="Button.sidebar-icon:pointerover Path">
       <Setter Property="Stroke" Value="{DynamicResource TextBrush}" />
     </Style>
+    <Style Selector="Button.process-group">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="4,3" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+    <Style Selector="Button.process-group:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+    </Style>
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
@@ -396,21 +409,30 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ProcessGroupViewModel">
                     <StackPanel Margin="0,3,0,1">
-                      <StackPanel Orientation="Horizontal" Spacing="5" Margin="6,3,6,2">
-                        <Path Width="13"
-                              Height="13"
-                              Stretch="Uniform"
-                              Stroke="{DynamicResource FolderBrush}"
-                              StrokeThickness="1.2"
-                              VerticalAlignment="Center"
-                              Data="M2 4.6 L5.9 4.6 L7.4 6.6 L14 6.6 L14 12.9 L2 12.9 Z" />
-                        <TextBlock Text="{Binding Header}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource MutedTextBrush}"
-                                   VerticalAlignment="Center" />
-                      </StackPanel>
-                      <ItemsControl ItemsSource="{Binding Nodes}">
+                      <Button Classes="process-group"
+                              Command="{Binding ToggleCommand}"
+                              ToolTip.Tip="Collapse or expand this module">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <TextBlock Text="{Binding Chevron}"
+                                     FontSize="9"
+                                     Width="9"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                          <Path Width="13"
+                                Height="13"
+                                Stretch="Uniform"
+                                Stroke="{DynamicResource FolderBrush}"
+                                StrokeThickness="1.2"
+                                VerticalAlignment="Center"
+                                Data="M2 4.6 L5.9 4.6 L7.4 6.6 L14 6.6 L14 12.9 L2 12.9 Z" />
+                          <TextBlock Text="{Binding Header}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <ItemsControl ItemsSource="{Binding Nodes}" IsVisible="{Binding IsExpanded}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:TraceNodeViewModel">
                             <Button Classes="trace-node"
@@ -419,16 +441,7 @@
                                     ToolTip.Tip="{Binding SourcePath}">
                               <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" Spacing="0">
-                                  <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Width="11"
-                                          Height="11"
-                                          Stretch="Uniform"
-                                          Stroke="{DynamicResource MutedTextBrush}"
-                                          StrokeThickness="1.3"
-                                          VerticalAlignment="Center"
-                                          Data="M3.8 1.9 L8.9 1.9 L12.2 5.2 L12.2 14.1 L3.8 14.1 Z M8.9 1.9 L8.9 5.2 L12.2 5.2" />
-                                    <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                  </StackPanel>
+                                  <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                   <TextBlock Text="{Binding KindText}"
                                              FontSize="11"
                                              Foreground="{DynamicResource MutedTextBrush}"

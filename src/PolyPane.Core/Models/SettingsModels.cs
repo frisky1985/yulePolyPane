@@ -14,6 +14,9 @@ public sealed class AppSettings
     public double FourPaneRowRatio { get; set; } = 0.5;
     public double TraceSplitRatio { get; set; } = 0.38;
     public bool AiPanelPinned { get; set; }
+
+    /// <summary>Process groups the user left open in the Processes panel.</summary>
+    public List<string> ExpandedProcessGroups { get; set; } = [];
     public List<FavoriteItem> Favorites { get; set; } = [];
     public List<PaneSettings> Panes { get; set; } = [];
 }

@@ -182,6 +182,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         FourPaneRowRatio = NormalizePaneRatio(settings.FourPaneRowRatio);
         TraceExplorer.SplitRatio = settings.TraceSplitRatio;
         TraceExplorer.IsAiPinned = settings.AiPanelPinned;
+        TraceExplorer.ApplyExpandedGroups(settings.ExpandedProcessGroups);
     }
 
     protected override void CaptureAdditionalSettings(AppSettings settings)
@@ -194,6 +195,7 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
         settings.FourPaneRowRatio = NormalizePaneRatio(FourPaneRowRatio);
         settings.TraceSplitRatio = TraceExplorer.SplitRatio;
         settings.AiPanelPinned = TraceExplorer.IsAiPinned;
+        settings.ExpandedProcessGroups = [.. TraceExplorer.ExpandedGroups];
     }
 
     private static double NormalizePaneRatio(double value) =>
