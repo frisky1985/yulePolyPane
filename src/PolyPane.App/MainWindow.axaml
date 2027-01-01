@@ -439,15 +439,33 @@
                                     Classes.selected="{Binding IsSelected}"
                                     Command="{Binding SelectCommand}"
                                     ToolTip.Tip="{Binding SourcePath}">
-                              <Grid ColumnDefinitions="*,Auto">
-                                <StackPanel Grid.Column="0" Spacing="0">
+                              <Grid ColumnDefinitions="18,*,Auto">
+                                <Panel Grid.Column="0">
+                                  <Grid RowDefinitions="*,*">
+                                    <Border Grid.Row="0"
+                                            Width="1"
+                                            HorizontalAlignment="Center"
+                                            Background="{DynamicResource BorderBrush}" />
+                                    <Border Grid.Row="1"
+                                            Width="1"
+                                            HorizontalAlignment="Center"
+                                            Background="{DynamicResource BorderBrush}"
+                                            IsVisible="{Binding !IsLastInGroup}" />
+                                  </Grid>
+                                  <Border Width="9"
+                                          Height="1"
+                                          HorizontalAlignment="Right"
+                                          VerticalAlignment="Center"
+                                          Background="{DynamicResource BorderBrush}" />
+                                </Panel>
+                                <StackPanel Grid.Column="1" Spacing="0">
                                   <TextBlock Text="{Binding Id}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                   <TextBlock Text="{Binding KindText}"
                                              FontSize="11"
                                              Foreground="{DynamicResource MutedTextBrush}"
                                              TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
-                                <TextBlock Grid.Column="1"
+                                <TextBlock Grid.Column="2"
                                            Text="!"
                                            FontWeight="Bold"
                                            VerticalAlignment="Center"

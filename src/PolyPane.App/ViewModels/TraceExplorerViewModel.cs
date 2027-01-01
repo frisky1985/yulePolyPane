@@ -6950,6 +6950,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 .ToList();
             if (members.Count > 0)
             {
+                members[^1].IsLastInGroup = true;
                 byProcess[process] = members;
             }
         }
@@ -6971,6 +6972,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         if (unassigned.Count > 0)
         {
+            unassigned[^1].IsLastInGroup = true;
             AddGroup(new ProcessGroupViewModel("Unassigned", unassigned, expanded.Contains("Unassigned")));
         }
 
@@ -8102,6 +8104,12 @@ public sealed partial class TraceNodeViewModel : ObservableObject
     public int GapCount { get; }
     public bool HasGaps => GapCount > 0;
     public string GapBadge => GapCount == 0 ? string.Empty : $"{GapCount} gap(s)";
+
+    /// <summary>
+    /// Last item of its process group. The Processes tree draws a rail down the group and stops it
+    /// at this row's midpoint, the way a file tree ends its last branch.
+    /// </summary>
+    public bool IsLastInGroup { get; set; }
     public string SourcePath => Node.Source.FilePath;
     public IRelayCommand SelectCommand { get; }
 

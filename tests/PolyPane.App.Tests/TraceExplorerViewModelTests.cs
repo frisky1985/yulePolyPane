@@ -1365,6 +1365,25 @@ public sealed class TraceExplorerViewModelTests
         Assert.Equal(["SYS.2"], viewModel.ExpandedGroups);
     }
 
+    [AvaloniaFact]
+    public async Task Only_the_last_item_of_a_group_ends_the_tree_rail()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        foreach (var group in viewModel.Groups)
+        {
+            Assert.Equal([group.Nodes[^1].Id], group.Nodes.Where(node => node.IsLastInGroup).Select(node => node.Id));
+        }
+
+        Assert.All(viewModel.Groups, group => Assert.NotEmpty(group.Nodes));
+    }
+
     /// <summary>Stands in for a login keychain that refuses access.</summary>
     private sealed class LockedBackend : IAiSecretBackend
     {

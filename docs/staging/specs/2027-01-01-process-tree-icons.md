@@ -40,6 +40,19 @@ The glyphs are inline on the elements rather than a shared style because `MainWi
 carries its sizes inline for this panel; adding two `Path` entries is smaller than a style block plus
 two class names.
 
+### The rail
+
+A 18 px rail leads every item row, so a group reads as a branch instead of a list:
+
+- a 1 px vertical line centred in the rail, drawn by two `Border`s stacked in a `*,*` grid — the top
+  half always draws, the bottom half only when the row is **not** the last of its group, which is
+  how the branch ends exactly at the last row's midpoint without measuring anything;
+- a 9 px `Border` at the row's vertical centre joining the line to the item text;
+- `TraceNodeViewModel.IsLastInGroup` is set by `ApplyGraph` when it builds each process group, so the
+  information arrives with the row and no converter or index lookup is needed;
+- both use `BorderBrush`, not `AccentBrush`: the rail is structure, and ten expanded groups must not
+  compete with the selection.
+
 ### Deliberately not a TreeView
 
 The panel keeps its `ItemsControl` shape. Turning it into a `TreeView` would change keyboard
