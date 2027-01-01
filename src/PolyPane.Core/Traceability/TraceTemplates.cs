@@ -25,6 +25,10 @@ public sealed record TraceDocumentTemplateRequest
     public string Owner { get; init; } = string.Empty;
     public string Body { get; init; } = string.Empty;
     public string RelativePath { get; init; } = string.Empty;
+
+    /// <summary>Owning process; documents are filed under <c>documents/&lt;process&gt;/</c> when set.</summary>
+    public string? Process { get; init; }
+
     public IReadOnlyList<string> Links { get; init; } = [];
 }
 
@@ -140,7 +144,23 @@ public static class TraceMarkdownTemplates
     public static string DefaultDocumentPath(TraceDocumentTemplateRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return $"documents/{FileSegment(request.Id)}.md";
+        var folder = ProcessFolder(request.Process);
+        return folder.Length == 0
+            ? $"documents/{FileSegment(request.Id)}.md"
+            : $"documents/{folder}/{FileSegment(request.Id)}.md";
+    }
+
+    private static string ProcessFolder(string? requested)
+    {
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            return string.Empty;
+        }
+
+        var process = requested.Trim();
+        return TraceProcessValues.IsKnown(process)
+            ? TraceProcessValues.Canonicalize(process).ToLowerInvariant()
+            : throw new ArgumentException($"Unknown process '{process}'.", nameof(requested));
     }
 
     private static string ResolveProcess(TraceNodeKind kind, string? requested)

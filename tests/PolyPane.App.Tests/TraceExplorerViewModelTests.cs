@@ -711,6 +711,12 @@ public sealed class TraceExplorerViewModelTests
             aiAssistantFactory: (_, _) => Task.FromResult<IAiAssistant?>(assistant));
         await viewModel.ScanAsync(temp.Root);
         viewModel.ShowItemTemplateCommand.Execute(null);
+
+        // The card prefills the kind and the module from the selection now; this test is about
+        // the AI draft, so pin the pair it writes to.
+        viewModel.SelectedTemplateKind =
+            viewModel.TemplateKinds.First(option => option.Kind == TraceNodeKind.SystemRequirement);
+        viewModel.SelectedTemplateProcess = "SYS.2";
         viewModel.TemplateId = "SYSR-900";
         viewModel.TemplateTitle = "AI assisted requirement";
         viewModel.TemplateBody = "Keep this intent.";
@@ -1196,6 +1202,133 @@ public sealed class TraceExplorerViewModelTests
         viewModel.IsAiPanelOpen = false;
 
         Assert.Contains(nameof(TraceExplorerViewModel.IsAiEdgeTabVisible), changed);
+    }
+
+    [AvaloniaFact]
+    public async Task New_items_prefill_the_identifier_and_the_file_of_the_selected_module()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.TableRows.First(row => row.Id == "STKH-001").SelectCommand.Execute(null);
+
+        viewModel.ShowItemTemplateCommand.Execute(null);
+
+        Assert.Equal("STKH-002", viewModel.TemplateId);
+        Assert.Equal("SYS.1", viewModel.SelectedTemplateProcess);
+        Assert.Equal(TraceNodeKind.StakeholderRequirement, viewModel.SelectedTemplateKind?.Kind);
+        Assert.Equal("requirements/sys.1/STKH-002.md", viewModel.TemplatePath);
+    }
+
+    [AvaloniaFact]
+    public async Task Switching_the_selection_moves_the_prefill_to_the_other_module()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.TableRows.First(row => row.Id == "SYS2-001").SelectCommand.Execute(null);
+        viewModel.ShowItemTemplateCommand.Execute(null);
+
+        // The fixture spells its identifiers SYS2-001, so the next one keeps that spelling
+        // instead of the SYSR convention.
+        Assert.Equal("SYS2-002", viewModel.TemplateId);
+        Assert.Equal("requirements/sys.2/SYS2-002.md", viewModel.TemplatePath);
+
+        viewModel.CancelAuthoringCommand.Execute(null);
+        viewModel.TableRows.First(row => row.Id == "SYS4-001").SelectCommand.Execute(null);
+        viewModel.ShowItemTemplateCommand.Execute(null);
+
+        Assert.Equal("SYS4-002", viewModel.TemplateId);
+        Assert.Equal("requirements/sys.4/SYS4-002.md", viewModel.TemplatePath);
+    }
+
+    [AvaloniaFact]
+    public async Task New_documents_prefill_the_module_folder_and_its_own_sequence()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "review.md"), """
+            ```polypane-doc
+            {"id":"DOC-SYS1-001","title":"Existing record","version":"1.0","status":"Approved","links":[]}
+            ```
+            """);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.TableRows.First(row => row.Id == "STKH-001").SelectCommand.Execute(null);
+
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+
+        Assert.Equal("DOC-SYS1-002", viewModel.TemplateId);
+        Assert.Equal("documents/sys.1/DOC-SYS1-002.md", viewModel.TemplatePath);
+    }
+
+    [AvaloniaFact]
+    public async Task An_identifier_that_already_exists_blocks_the_create()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.TableRows.First(row => row.Id == "STKH-001").SelectCommand.Execute(null);
+        viewModel.ShowItemTemplateCommand.Execute(null);
+        viewModel.TemplateTitle = "Duplicated by hand";
+
+        Assert.False(viewModel.IsTemplateIdDuplicate);
+        Assert.True(viewModel.CanCreateFromTemplate);
+
+        viewModel.TemplateId = "stkh-001";
+
+        Assert.True(viewModel.IsTemplateIdDuplicate);
+        Assert.False(viewModel.CanCreateFromTemplate);
+        Assert.Contains("stkh-001", viewModel.TemplateIdWarning, StringComparison.Ordinal);
+
+        await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
+
+        Assert.Contains("already exists", viewModel.TemplateStatusText, StringComparison.Ordinal);
+        Assert.Equal(5, (await new MarkdownTraceScanner().ScanAsync(temp.Root)).Declarations.Count);
+
+        viewModel.TemplateId = "STKH-009";
+
+        Assert.False(viewModel.IsTemplateIdDuplicate);
+        Assert.True(viewModel.CanCreateFromTemplate);
+    }
+
+    [AvaloniaFact]
+    public async Task A_document_identifier_is_checked_against_documents_too()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "review.md"), """
+            ```polypane-doc
+            {"id":"DOC-SYS1-001","title":"Existing record","version":"1.0","status":"Approved","links":[]}
+            ```
+            """);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+        Assert.Equal("DOC-001", viewModel.TemplateId);
+
+        viewModel.TemplateId = "DOC-SYS1-001";
+
+        Assert.True(viewModel.IsTemplateIdDuplicate);
+        Assert.False(viewModel.CanCreateFromTemplate);
     }
 
     /// <summary>Stands in for a login keychain that refuses access.</summary>

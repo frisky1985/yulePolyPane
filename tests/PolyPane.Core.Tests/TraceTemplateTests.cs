@@ -154,4 +154,29 @@ public sealed class TraceTemplateTests
         var scan = await new SupDocumentScanner().ScanAsync(temp.Root);
         Assert.Equal("DOC-REVIEW", Assert.Single(scan.Documents).Id);
     }
+
+    [Fact]
+    public void Document_defaults_into_the_module_folder_when_a_process_is_set()
+    {
+        var path = TraceMarkdownTemplates.DefaultDocumentPath(new TraceDocumentTemplateRequest
+        {
+            Id = "DOC-SYS1-001",
+            Title = "Review record",
+            Process = "SYS.1"
+        });
+
+        Assert.Equal("documents/sys.1/DOC-SYS1-001.md", path);
+    }
+
+    [Fact]
+    public void An_unknown_document_process_is_rejected()
+    {
+        Assert.Throws<ArgumentException>(() => TraceMarkdownTemplates.DefaultDocumentPath(
+            new TraceDocumentTemplateRequest
+            {
+                Id = "DOC-UNKNOWN",
+                Title = "Review record",
+                Process = "SYS.99"
+            }));
+    }
 }

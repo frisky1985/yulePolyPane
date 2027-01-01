@@ -1297,10 +1297,17 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         OnPropertyChanged(nameof(IsDocumentTemplate));
         OnPropertyChanged(nameof(AuthoringTitle));
         TemplateStatusText = string.Empty;
+        OnPropertyChanged(nameof(CanCreateFromTemplate));
         UpdateTemplatePath();
     }
 
-    partial void OnTemplateIdChanged(string value) => UpdateTemplatePath();
+    partial void OnTemplateIdChanged(string value)
+    {
+        UpdateTemplatePath();
+        OnPropertyChanged(nameof(IsTemplateIdDuplicate));
+        OnPropertyChanged(nameof(TemplateIdWarning));
+        OnPropertyChanged(nameof(CanCreateFromTemplate));
+    }
 
     partial void OnSelectedTemplateProcessChanged(string value) => UpdateTemplatePath();
 
@@ -1336,7 +1343,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                     ? TraceMarkdownTemplates.DefaultDocumentPath(new TraceDocumentTemplateRequest
                     {
                         Id = TemplateId,
-                        Title = TemplateTitle
+                        Title = TemplateTitle,
+                        Process = _authoringProcess
                     })
                     : string.Empty;
         }
@@ -1349,21 +1357,99 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [RelayCommand]
     private void ShowItemTemplate()
     {
-        AuthoringMode = AuthoringMode == "Item" ? string.Empty : "Item";
-        if (IsItemTemplate)
+        var opening = AuthoringMode != "Item";
+        AuthoringMode = opening ? "Item" : string.Empty;
+        if (!opening)
         {
-            IsDeliverExpanded = true;
+            return;
         }
+
+        IsDeliverExpanded = true;
+        _authoringProcess = CurrentAuthoringProcess();
+        ApplyItemPrefill(_authoringProcess);
     }
 
     [RelayCommand]
     private void ShowDocumentTemplate()
     {
-        AuthoringMode = AuthoringMode == "Document" ? string.Empty : "Document";
-        if (IsDocumentTemplate)
+        var opening = AuthoringMode != "Document";
+        AuthoringMode = opening ? "Document" : string.Empty;
+        if (!opening)
         {
-            IsDeliverExpanded = true;
+            return;
         }
+
+        IsDeliverExpanded = true;
+        _authoringProcess = CurrentAuthoringProcess();
+        TemplateId = TraceIdSequence.NextDocumentId(
+            _authoringProcess,
+            _documents.Select(document => document.Id));
+    }
+
+    /// <summary>
+    /// Fills the two fields a person cannot know offhand — the identifier and the file it lands
+    /// in — from the selected module. The title stays empty: a generated title is noise, and the
+    /// module already tells the reader where the item belongs.
+    /// </summary>
+    private void ApplyItemPrefill(string process)
+    {
+        if (process.Length > 0)
+        {
+            if (KindForProcess(process) is { } kind &&
+                TemplateKinds.FirstOrDefault(option => option.Kind == kind) is { } option)
+            {
+                SelectedTemplateKind = option;
+            }
+
+            if (TemplateProcesses.Contains(process))
+            {
+                SelectedTemplateProcess = process;
+            }
+        }
+
+        if (SelectedTemplateKind?.Kind is not { } selectedKind)
+        {
+            return;
+        }
+
+        var projectIds = _graph.Nodes.Select(node => node.Id).ToArray();
+        var moduleIds = process.Length == 0
+            ? projectIds
+            : _graph.Nodes
+                .Where(node => TraceProcessRules.EffectiveProcesses(node).Contains(process, StringComparer.Ordinal))
+                .Select(node => node.Id)
+                .ToArray();
+        TemplateId = TraceIdSequence.NextItemId(selectedKind, moduleIds, projectIds);
+    }
+
+    /// <summary>The module the authoring card is filing into: the selection first, then the table filter.</summary>
+    private string CurrentAuthoringProcess()
+    {
+        if (SelectedNode is { } node &&
+            TraceProcessRules.EffectiveProcesses(node.Node).FirstOrDefault() is { } fromSelection)
+        {
+            return fromSelection;
+        }
+
+        return SelectedTableProcess == AllProcesses ? string.Empty : SelectedTableProcess;
+    }
+
+    /// <summary>Learns the kind from what the module already holds, then from the process rule.</summary>
+    private TraceNodeKind? KindForProcess(string process)
+    {
+        var known = _graph.Nodes
+            .Where(node => TraceProcessRules.EffectiveProcesses(node).Contains(process, StringComparer.Ordinal))
+            .Select(node => (TraceNodeKind?)node.Kind)
+            .FirstOrDefault();
+        if (known is { } kind)
+        {
+            return kind;
+        }
+
+        return TraceProcessRules.All
+            .FirstOrDefault(rule => rule.Process == process &&
+                TraceProcessRules.DefaultProcessFor(rule.Kind) == process)
+            ?.Kind;
     }
 
     [RelayCommand]
@@ -2197,6 +2283,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         try
         {
+            if (IsTemplateIdDuplicate)
+            {
+                TemplateStatusText = $"{TemplateIdWarning} Pick another identifier.";
+                return;
+            }
+
             var writer = new TraceTemplateWriter(root);
             TraceTemplateWriteResult result;
             string createdId;
@@ -2225,6 +2317,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                     Version = TemplateVersion,
                     Owner = TemplateOwner,
                     Body = TemplateBody,
+                    Process = _authoringProcess,
                     RelativePath = TemplatePath
                 });
             }
@@ -2676,6 +2769,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private string _templateStatusText = string.Empty;
 
+    /// <summary>
+    /// Module the open authoring card files into. Captured when the card opens so changing the
+    /// selection later does not quietly move the file the user is already writing.
+    /// </summary>
+    private string _authoringProcess = string.Empty;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSendAi))]
     private bool _hasAi;
@@ -2691,6 +2790,29 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _aiConfigError = string.Empty;
+
+    /// <summary>
+    /// The prefilled identifier is only a suggestion: the project may already use it, or the user
+    /// may type one that does. Creating is blocked while it collides, so the rejection happens
+    /// before a write instead of as an error afterwards.
+    /// </summary>
+    public bool IsTemplateIdDuplicate
+    {
+        get
+        {
+            var id = TemplateId.Trim();
+            return id.Length > 0 &&
+                (_graph.Nodes.Any(node => TraceIdentity.IsSameId(node.Id, id)) ||
+                    _documents.Any(document => TraceIdentity.IsSameId(document.Id, id)));
+        }
+    }
+
+    public string TemplateIdWarning => IsTemplateIdDuplicate
+        ? $"'{TemplateId.Trim()}' already exists in this project."
+        : string.Empty;
+
+    public bool CanCreateFromTemplate =>
+        IsAuthoring && TemplateId.Trim().Length > 0 && !IsTemplateIdDuplicate;
 
     public bool CanSendAi => HasAi && !IsAiBusy;
 

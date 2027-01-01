@@ -203,6 +203,17 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
+    <Style Selector="Path.folder-icon">
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Stroke" Value="{DynamicResource FolderBrush}" />
+      <Setter Property="StrokeThickness" Value="1.2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.invalid">
+      <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*" Background="{DynamicResource WindowBackgroundBrush}">
@@ -1207,7 +1218,14 @@
                                Foreground="{DynamicResource MutedTextBrush}"
                                TextWrapping="Wrap" />
                     <TextBlock Classes="eyebrow" Text="ID" />
-                    <TextBox Text="{Binding TemplateId}" PlaceholderText="SYSR-042 or DOC-SRS" />
+                    <TextBox Text="{Binding TemplateId}"
+                             Classes.invalid="{Binding IsTemplateIdDuplicate}"
+                             PlaceholderText="SYSR-042 or DOC-SRS" />
+                    <TextBlock Text="{Binding TemplateIdWarning}"
+                               IsVisible="{Binding IsTemplateIdDuplicate}"
+                               FontSize="10"
+                               Foreground="{DynamicResource ErrorBrush}"
+                               TextWrapping="Wrap" />
                     <TextBlock Classes="eyebrow" Text="TITLE" />
                     <TextBox Text="{Binding TemplateTitle}" PlaceholderText="A clear, reviewable title" />
                     <StackPanel IsVisible="{Binding IsItemTemplate}" Spacing="6">
@@ -1231,10 +1249,15 @@
                     <TextBlock Classes="eyebrow" Text="OWNER (OPTIONAL)" />
                     <TextBox Text="{Binding TemplateOwner}" PlaceholderText="owner or role" />
                     <TextBlock Classes="eyebrow" Text="MARKDOWN FILE" />
-                    <TextBox Text="{Binding TemplatePath}"
-                             PlaceholderText="Filled automatically; existing files are appended, never replaced"
-                             FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
-                             FontSize="10" />
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                      <Path Classes="folder-icon"
+                            Data="M2 4.6 L5.9 4.6 L7.4 6.6 L14 6.6 L14 12.9 L2 12.9 Z" />
+                      <TextBox Grid.Column="1"
+                               Text="{Binding TemplatePath}"
+                               PlaceholderText="Filled automatically; existing files are appended, never replaced"
+                               FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                               FontSize="10" />
+                    </Grid>
                     <TextBlock Classes="eyebrow" Text="BODY (MARKDOWN)" />
                     <TextBox Text="{Binding TemplateBody}"
                              PlaceholderText="Leave empty to use the template guidance"
@@ -1251,6 +1274,7 @@
                               ToolTip.Tip="Fill BODY with advisory AI draft text. Nothing is written until you select Create Markdown. Asks for the AI settings first when they are missing." />
                       <Button Classes="primary"
                               Content="Create Markdown"
+                              IsEnabled="{Binding CanCreateFromTemplate}"
                               Command="{Binding CreateFromTemplateCommand}" />
                       <TextBlock Text="DISK: unchanged until Create Markdown"
                                  FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
