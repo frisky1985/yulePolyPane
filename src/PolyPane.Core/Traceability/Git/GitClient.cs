@@ -107,17 +107,26 @@ public sealed class GitClient
     public GitClient(string executable = "git") => _executable = executable;
 
     /// <summary>The repository that contains <paramref name="path"/>, or null when there is none.</summary>
-    public async Task<string?> DiscoverRootAsync(string path, CancellationToken cancellationToken = default)
+    public async Task<string?> DiscoverRootAsync(string path, CancellationToken cancellationToken = default) =>
+        (await ProbeAsync(path, cancellationToken).ConfigureAwait(false)).Root;
+
+    /// <summary>
+    /// Discovery that keeps git's own wording. A refusal is then something the window can show
+    /// ("dubious ownership", "not a git repository") instead of an empty panel with no explanation.
+    /// </summary>
+    public async Task<(string? Root, string Error)> ProbeAsync(
+        string path,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            return null;
+            return (null, "No folder was given.");
         }
 
         var start = File.Exists(path) ? Path.GetDirectoryName(path) : path;
         if (string.IsNullOrWhiteSpace(start) || !Directory.Exists(start))
         {
-            return null;
+            return (null, $"'{path}' does not exist.");
         }
 
         var result = await RunAsync(
@@ -125,8 +134,19 @@ public sealed class GitClient
             ["rev-parse", "--show-toplevel"],
             cancellationToken).ConfigureAwait(false);
         var root = result.Output.Trim();
-        return result.Ok && root.Length > 0 ? Path.GetFullPath(root) : null;
+        if (result.Ok && root.Length > 0)
+        {
+            return (Path.GetFullPath(root), string.Empty);
+        }
+
+        return (null, result.Message);
     }
+
+    /// <summary>Creates a repository in <paramref name="folder"/>. Only the explicit UI action calls this.</summary>
+    public async Task<GitExecResult> InitializeAsync(
+        string folder,
+        CancellationToken cancellationToken = default) =>
+        await RunAsync(folder, ["init"], cancellationToken).ConfigureAwait(false);
 
     public async Task<GitStatusSnapshot?> GetStatusAsync(
         string repositoryRoot,

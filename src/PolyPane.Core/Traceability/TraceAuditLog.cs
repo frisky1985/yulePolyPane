@@ -24,6 +24,7 @@ public static class TraceAuditActions
     public const string DocumentDraft = "document.draft";
     public const string DocumentSkeleton = "document.skeleton";
     public const string DocumentSign = "document.sign";
+    public const string DocumentDelete = "document.delete";
     public const string AuditAnchor = "audit.anchor";
     public const string FeishuSync = "feishu.sync";
     public const string FeishuReconcile = "feishu.reconcile";

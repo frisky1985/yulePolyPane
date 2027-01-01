@@ -59,6 +59,19 @@ public sealed partial class GitSession : ObservableObject
     [ObservableProperty]
     private bool _checkTraceBeforeCommit = true;
 
+    /// <summary>False when the <c>git</c> executable itself could not be started.</summary>
+    [ObservableProperty]
+    private bool _gitAvailable = true;
+
+    /// <summary>What git answered when discovery failed, so a refusal is not silent.</summary>
+    [ObservableProperty]
+    private string _diagnosticText = string.Empty;
+
+    private static bool IsMissingGit(string message) =>
+        message.Contains("not available", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("No such file or directory", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("cannot find the file", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Extra gate run before a commit lands, supplied by the trace explorer: returning a message
     /// blocks the commit. The Files pane has no graph, so it leaves this null.
@@ -110,13 +123,33 @@ public sealed partial class GitSession : ObservableObject
 
         // An explicit root in the config wins over discovery: monorepos and worktrees are exactly the
         // cases where "the nearest .git above this folder" is the wrong answer.
-        var root = config.ResolveRoot(_projectRoot)
-                   ?? await _client.DiscoverRootAsync(_projectRoot, cancellationToken).ConfigureAwait(false);
+        var root = config.ResolveRoot(_projectRoot);
+        if (root is null)
+        {
+            var probe = await _client.ProbeAsync(_projectRoot, cancellationToken).ConfigureAwait(false);
+            root = probe.Root;
+            DiagnosticText = probe.Error;
+        }
+        else
+        {
+            DiagnosticText = string.Empty;
+        }
+
         if (root is null)
         {
             RepositoryRoot = string.Empty;
             Status = null;
-            StatusText = "This folder is not inside a Git repository.";
+            GitAvailable = !IsMissingGit(DiagnosticText);
+            // "not a git repository" is a normal state, not something to shout in red; every other
+            // refusal (dubious ownership, permissions) is worth showing verbatim.
+            if (DiagnosticText.Contains("not a git repository", StringComparison.OrdinalIgnoreCase))
+            {
+                DiagnosticText = string.Empty;
+            }
+
+            StatusText = GitAvailable
+                ? "This folder is not inside a Git repository."
+                : "Git was not found. Install Git, or put git.exe on PATH.";
             StatusChanged?.Invoke(this, EventArgs.Empty);
             return false;
         }
@@ -124,8 +157,9 @@ public sealed partial class GitSession : ObservableObject
         RepositoryRoot = root;
         var status = await _client.GetStatusAsync(root, cancellationToken).ConfigureAwait(false);
         Status = status;
+        GitAvailable = status is not null;
         StatusText = status is null
-            ? "The repository status could not be read."
+            ? $"The repository status could not be read. {DiagnosticText}".Trim()
             : status.Summary;
         StatusChanged?.Invoke(this, EventArgs.Empty);
         return status is not null;
@@ -144,6 +178,48 @@ public sealed partial class GitSession : ObservableObject
         {
             await RefreshAsync(_projectRoot).ConfigureAwait(true);
             _report(StatusText);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>git init</c> in the open folder. Without this the Git entries stay hidden for every
+    /// project that is not a repository yet, which reads as "the feature is missing".
+    /// </summary>
+    [RelayCommand]
+    public async Task InitializeRepositoryAsync()
+    {
+        if (IsBusy || string.IsNullOrWhiteSpace(_projectRoot))
+        {
+            return;
+        }
+
+        if (!await _confirm(
+                "Initialize Git repository",
+                $"Create a Git repository in {_projectRoot}? Existing files are not touched and nothing is committed.",
+                "Initialize").ConfigureAwait(true))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = await _client.InitializeAsync(_projectRoot).ConfigureAwait(true);
+            if (!result.Ok)
+            {
+                DiagnosticText = result.Message;
+                _report($"git init failed: {result.Message}");
+                return;
+            }
+
+            await RefreshAsync(_projectRoot).ConfigureAwait(true);
+            _report(HasRepository
+                ? $"Repository initialized · {StatusText}"
+                : $"git init succeeded, but no repository was found: {DiagnosticText}");
         }
         finally
         {

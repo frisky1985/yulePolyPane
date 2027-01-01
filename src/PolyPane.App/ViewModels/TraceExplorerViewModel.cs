@@ -61,6 +61,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private IReadOnlyList<TraceLinkDecision> _decisions = [];
     private TraceLinkDecisionStore? _decisionStore;
     private TraceNodeViewModel? _selectedNode;
+    private TraceDocumentRowViewModel? _selectedDocumentRow;
     private TraceImportResult? _importResult;
     private string _importRoot = string.Empty;
     private string _importSourcePath = string.Empty;
@@ -3482,7 +3483,19 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         var session => session.RepositoryRoot
     };
 
-    private void OnGitStatusChanged(object? sender, EventArgs e) => RebuildRowMenus();
+    /// <summary>True while the open folder has no repository, so the card can offer to create one.</summary>
+    public bool GitNeedsRepository => _git is { HasRepository: false };
+
+    /// <summary>True when git itself answered with a refusal worth showing verbatim.</summary>
+    public bool GitDiagnosticVisible => _git is { DiagnosticText.Length: > 0 };
+
+    private void OnGitStatusChanged(object? sender, EventArgs e)
+    {
+        RebuildRowMenus();
+        OnPropertyChanged(nameof(GitNeedsRepository));
+        OnPropertyChanged(nameof(GitDiagnosticVisible));
+        OnPropertyChanged(nameof(GitRepositoryText));
+    }
 
     private async Task RefreshGitRepositoryAsync(string rootPath)
     {
@@ -3534,6 +3547,25 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         await _git.BindRepositoryAsync(folder).ConfigureAwait(true);
         OnPropertyChanged(nameof(GitRepositoryText));
+    }
+
+    /// <summary>
+    /// Creates a repository in the open folder. A project that is not a repository yet otherwise shows
+    /// no Git entry anywhere, which reads as a missing feature rather than an empty state.
+    /// </summary>
+    [RelayCommand]
+    private async Task InitializeGitRepositoryAsync()
+    {
+        if (_git is null)
+        {
+            return;
+        }
+
+        await _git.InitializeRepositoryAsync().ConfigureAwait(true);
+        OnPropertyChanged(nameof(GitNeedsRepository));
+        OnPropertyChanged(nameof(GitDiagnosticVisible));
+        OnPropertyChanged(nameof(GitRepositoryText));
+        RebuildRowMenus();
     }
 
     /// <summary>Drops the explicit root so discovery decides again.</summary>
@@ -7322,6 +7354,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
 
         _documentRowsById.Clear();
+        // Row objects are replaced on every rebuild, so the trash button must not keep pointing at
+        // a row that no longer exists in the tree.
+        _selectedDocumentRow = null;
+        DeleteSelectedNodeCommand.NotifyCanExecuteChanged();
         if (_documents.Count == 0)
         {
             return;
@@ -7461,7 +7497,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         id,
         path,
         _openSource,
-        delete: null,
+        DeleteDocumentAsync,
         _scannedRoot.Length == 0 ? null : () => ScanAsync(_scannedRoot),
         text => CopyText?.Invoke(text) ?? Task.CompletedTask,
         GitMenuFor(path));
@@ -7493,6 +7529,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             _selectedNode.IsSelected = false;
         }
 
+        _selectedNode = null;
+        _selectedDocumentRow = row;
+        DeleteSelectedNodeCommand.NotifyCanExecuteChanged();
         SelectDocumentById(row.Id);
         SyncDocumentRowSelection();
     }
@@ -7880,6 +7919,9 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             _selectedNode.IsSelected = false;
         }
 
+        // The trash button follows the last row the person touched, so it must not point at a
+        // document row while an item row is selected.
+        _selectedDocumentRow = null;
         _selectedNode = node;
         node.IsSelected = true;
         ClearDocumentRowSelection();
@@ -8238,7 +8280,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     /// <summary>Delete needs something to delete, so the button is only live with a selection.</summary>
-    private bool CanDeleteSelectedNode() => _selectedNode is not null;
+    private bool CanDeleteSelectedNode() => _selectedNode is not null || _selectedDocumentRow is not null;
 
     /// <summary>
     /// Deletes the selected trace item by removing its <c>polypane</c> block from the
@@ -8247,10 +8289,65 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// report a gap instead of pointing at a phantom.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanDeleteSelectedNode))]
-    public Task DeleteSelectedNodeAsync() => DeleteNodeAsync(_selectedNode);
+    public Task DeleteSelectedNodeAsync() =>
+        _selectedNode is not null
+            ? DeleteNodeAsync(_selectedNode)
+            : _selectedDocumentRow is { } row
+                ? DeleteDocumentAsync(row.Id)
+                : DeleteNodeAsync((TraceNodeViewModel?)null);
 
     private Task DeleteNodeAsync(string id) =>
         DeleteNodeAsync(_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var node) ? node : null);
+
+    /// <summary>
+    /// Deletes a managed document by removing its file. Items behave differently on purpose: their
+    /// polypane block is removed and the file stays, because one file can hold several items; a
+    /// document row has its own file, so "delete" can only mean the file.
+    /// </summary>
+    public async Task DeleteDocumentAsync(string id)
+    {
+        var document = _documents.FirstOrDefault(value => TraceIdentity.IsSameId(value.Id, id));
+        if (document is null)
+        {
+            StatusText = $"{id} is no longer part of this project. Rescan to refresh the list.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        var path = document.Source.FilePath;
+        if (!File.Exists(path) || !IsWritableMarkdown(_scannedRoot, path))
+        {
+            StatusText = $"{document.Id} has no Markdown file inside the scanned project.";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        if (!await _confirm(
+                "Delete document",
+                $"Delete {document.Id} and remove {Path.GetFileName(path)} from disk? "
+                + "The file is deleted, not just detached, and cannot be recovered.",
+                "Delete document"))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Delete failed: {exception.Message}";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        await ScanAsync(_scannedRoot);
+        StatusText = $"Deleted {document.Id} ({Path.GetFileName(path)}).";
+        _reportStatus(StatusText);
+        await TryAuditAsync(TraceAuditActions.DocumentDelete, document.Id, Path.GetFileName(path));
+        await RefreshAuditAsync();
+    }
 
     private async Task DeleteNodeAsync(TraceNodeViewModel? selected)
     {

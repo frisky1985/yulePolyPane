@@ -48,6 +48,17 @@ public partial class WorkspaceViewModel : ObservableObject
             HomePath = fileSystem.GetFullPath(".");
         }
 
+        // One session for the window: the Files pane and the Processes tree then show the same branch,
+        // the same badges and the same config, instead of two snapshots that disagree after a commit.
+        // Built before the panes, because each pane mirrors its status changes.
+        Git = new GitSession(
+            new PolyPane.Core.Traceability.GitClient(),
+            (title, message, confirmText) => _dialogs.ConfirmAsync(title, message, confirmText),
+            (title, prompt, initial) => _dialogs.ShowInputAsync(title, prompt, initial),
+            CompareFilesAsync,
+            (path, entries) => _dialogs.ShowGitHistoryAsync(path, entries),
+            message => ReportStatus(message));
+
         for (var index = 0; index < 4; index++)
         {
             Panes.Add(new FilePaneViewModel(this, fileSystem, index + 1, HomePath));
@@ -56,16 +67,6 @@ public partial class WorkspaceViewModel : ObservableObject
         _activePane = Panes[0];
         UpdateVisiblePanes();
         ActivePane.IsActive = true;
-
-        // One session for the window: the Files pane and the Processes tree then show the same branch,
-        // the same badges and the same config, instead of two snapshots that disagree after a commit.
-        Git = new GitSession(
-            new PolyPane.Core.Traceability.GitClient(),
-            (title, message, confirmText) => _dialogs.ConfirmAsync(title, message, confirmText),
-            (title, prompt, initial) => _dialogs.ShowInputAsync(title, prompt, initial),
-            CompareFilesAsync,
-            (path, entries) => _dialogs.ShowGitHistoryAsync(path, entries),
-            message => ReportStatus(message));
     }
 
     public GitSession Git { get; }

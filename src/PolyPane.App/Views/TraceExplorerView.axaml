@@ -877,11 +877,23 @@
                                          FontSize="10"
                                          TextWrapping="Wrap"
                                          Foreground="{DynamicResource MutedTextBrush}" />
+                    <SelectableTextBlock Text="{Binding GitRepository.DiagnosticText}"
+                                         IsVisible="{Binding GitDiagnosticVisible}"
+                                         FontSize="10"
+                                         TextWrapping="Wrap"
+                                         Foreground="{DynamicResource ErrorBrush}"
+                                         ToolTip.Tip="What git answered. A refusal such as dubious ownership stops every Git command until it is fixed." />
                     <CheckBox Content="Block commits while the trace gate reports errors"
                               IsChecked="{Binding GitRepository.CheckTraceBeforeCommit, Mode=TwoWay}"
                               FontSize="10"
                               ToolTip.Tip="Before a commit lands, run the same checks CI runs. Turn off only when you know the graph is meant to be red." />
                     <WrapPanel Orientation="Horizontal">
+                      <Button Content="Create repository"
+                              Command="{Binding InitializeGitRepositoryCommand}"
+                              FontSize="11"
+                              Margin="0,0,6,0"
+                              IsVisible="{Binding GitNeedsRepository}"
+                              ToolTip.Tip="Run git init in the open folder. Git entries appear once a repository exists." />
                       <Button Content="Choose repository"
                               Command="{Binding ChooseGitRepositoryCommand}"
                               FontSize="11"

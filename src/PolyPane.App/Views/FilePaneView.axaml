@@ -237,13 +237,14 @@
                    TextTrimming="CharacterEllipsis"
                    ToolTip.Tip="Drop OS files to copy; drag between panes to move (Ctrl to copy)" />
         <TextBlock Grid.Column="1"
-                   Text="{Binding GitStatusText}"
-                   IsVisible="{Binding HasGitRepository}"
+                   Text="{Binding GitFooterText}"
+                   IsVisible="{Binding HasGitFooter}"
                    Margin="12,0,10,0"
                    Foreground="{DynamicResource MutedTextBrush}"
                    FontSize="12"
                    VerticalAlignment="Center"
-                   ToolTip.Tip="Branch and change count of the repository containing this folder" />
+                   TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="Branch and change count of the repository containing this folder; 'No Git repository' means the Git entries are hidden for this folder" />
         <TextBlock Grid.Column="2" Text="Loading..." IsVisible="{Binding SelectedTab.IsBusy}" Foreground="{DynamicResource AccentBrush}" FontSize="12" VerticalAlignment="Center" />
       </Grid>
       <Border Grid.RowSpan="4" Height="2" VerticalAlignment="Top" Background="{DynamicResource AccentBrush}" IsVisible="{Binding IsActive}" />

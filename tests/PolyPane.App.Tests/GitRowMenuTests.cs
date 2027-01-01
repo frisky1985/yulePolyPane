@@ -59,6 +59,31 @@ public sealed class GitRowMenuTests
     }
 
     [AvaloniaFact]
+    public async Task A_folder_without_a_repository_says_so_and_can_become_one()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+
+        var session = CreateSession();
+        var viewModel = CreateViewModel(temp.Root, session);
+        await viewModel.ScanAsync(temp.Root);
+
+        // Silence here is what looked like "the Git feature is missing" on the maintainer's machine.
+        Assert.False(session.HasRepository);
+        Assert.Contains("not inside a Git repository", session.StatusText);
+        Assert.True(viewModel.GitNeedsRepository);
+
+        // "fatal: not a git repository" is a normal empty state, so it must not be shown as an error.
+        Assert.False(viewModel.GitDiagnosticVisible);
+
+        await session.InitializeRepositoryAsync();
+
+        Assert.True(session.HasRepository);
+        Assert.Equal(Path.GetFullPath(temp.Root), Path.GetFullPath(session.RepositoryRoot));
+        Assert.False(viewModel.GitNeedsRepository);
+    }
+
+    [AvaloniaFact]
     public async Task Committing_one_row_leaves_the_rest_of_the_working_tree_alone()
     {
         using var temp = new TempDirectory();

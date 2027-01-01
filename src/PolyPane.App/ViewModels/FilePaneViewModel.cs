@@ -26,6 +26,10 @@ public sealed partial class FilePaneViewModel : ObservableObject
         _selectedTab = CreateTab(homePath);
         Tabs.Add(_selectedTab);
         ObserveTab(_selectedTab);
+
+        // The window's session refreshes on its own schedule (scan, commit, refresh button); the pane
+        // only mirrors the result, so the footer cannot keep a stale branch name.
+        Workspace.Git.StatusChanged += OnGitStatusChanged;
     }
 
     public WorkspaceViewModel Workspace { get; }
@@ -239,9 +243,27 @@ public sealed partial class FilePaneViewModel : ObservableObject
     /// <summary>The window owns one session; the pane only decides which paths a command applies to.</summary>
     public GitSession Git => Workspace.Git;
 
-    public string GitStatusText => Git.StatusText;
+    /// <summary>
+    /// False for a pane browsing outside the project's repository: showing "main · 2 changed" next to
+    /// /root would claim that folder is dirty.
+    /// </summary>
+    public bool IsInsideRepository =>
+        Git.HasRepository &&
+        PolyPane.Core.Traceability.GitClient.RelativePath(
+            Git.RepositoryRoot,
+            SelectedTab.CurrentPath) is not null;
 
-    public bool HasGitRepository => Git.HasRepository;
+    public string GitStatusText => IsInsideRepository ? Git.StatusText : string.Empty;
+
+    public bool HasGitRepository => IsInsideRepository;
+
+    /// <summary>
+    /// Says "No Git repository" instead of staying empty, so a missing Git entry is explained rather
+    /// than looking like a button that failed to load.
+    /// </summary>
+    public string GitFooterText => IsInsideRepository ? Git.StatusText : "No Git repository";
+
+    public bool HasGitFooter => true;
 
     /// <summary>Git menu entries act on the selection, the same way Rename and Delete already do.</summary>
     private IReadOnlyList<string> GitTargets => SelectedTab.SelectedItems
@@ -253,7 +275,9 @@ public sealed partial class FilePaneViewModel : ObservableObject
     {
         await Git.RefreshAsync(SelectedTab.CurrentPath);
         OnPropertyChanged(nameof(GitStatusText));
+        OnPropertyChanged(nameof(GitFooterText));
         OnPropertyChanged(nameof(HasGitRepository));
+        OnPropertyChanged(nameof(IsInsideRepository));
     }
 
     [RelayCommand]
@@ -366,5 +390,13 @@ public sealed partial class FilePaneViewModel : ObservableObject
         {
             _ = RefreshGitStatusAsync();
         }
+    }
+
+    private void OnGitStatusChanged(object? sender, EventArgs e)
+    {
+        OnPropertyChanged(nameof(GitStatusText));
+        OnPropertyChanged(nameof(GitFooterText));
+        OnPropertyChanged(nameof(HasGitRepository));
+        OnPropertyChanged(nameof(IsInsideRepository));
     }
 }

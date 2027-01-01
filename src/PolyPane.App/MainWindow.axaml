@@ -527,6 +527,10 @@
                                   <MenuItem Header="Copy ID" Command="{Binding Menu.CopyIdCommand}" />
                                   <MenuItem Header="Copy path" Command="{Binding Menu.CopyPathCommand}" />
                                   <Separator />
+                                  <MenuItem Header="Delete document"
+                                            IsVisible="{Binding Menu.CanDelete}"
+                                            Command="{Binding Menu.DeleteCommand}"
+                                            ToolTip.Tip="Delete the document file from disk" />
                                   <MenuItem Header="Rescan project" Command="{Binding Menu.RescanCommand}" />
                                   <Separator IsVisible="{Binding Menu.HasGit}" />
                                   <MenuItem Header="Commit this file to Git"

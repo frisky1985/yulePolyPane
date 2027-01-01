@@ -30,10 +30,19 @@
               ScrollViewer.HorizontalScrollBarVisibility="Auto"
               ScrollViewer.VerticalScrollBarVisibility="Auto">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="Commit" Binding="{Binding Commit}" Width="90" />
-        <DataGridTextColumn Header="Date" Binding="{Binding Date}" Width="100" />
-        <DataGridTextColumn Header="Author" Binding="{Binding Author}" Width="150" />
-        <DataGridTextColumn Header="Subject" Binding="{Binding Subject}" Width="*" />
+        <DataGridTextColumn Header="Commit" Binding="{Binding Commit}" Width="110" />
+        <DataGridTextColumn Header="Date" Binding="{Binding Date}" Width="110" />
+        <DataGridTextColumn Header="Author" Binding="{Binding Author}" Width="160" />
+        <DataGridTemplateColumn Header="Subject" Width="*">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:GitHistoryRowViewModel">
+              <TextBlock Text="{Binding Subject}"
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding Subject}"
+                         VerticalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
       </DataGrid.Columns>
     </DataGrid>
     <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">

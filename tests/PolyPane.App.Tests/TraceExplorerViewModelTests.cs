@@ -451,12 +451,45 @@ public sealed class TraceExplorerViewModelTests
         await node.Menu.CopyPathCommand.ExecuteAsync(null);
         Assert.Equal([node.Id, node.SourcePath], copied);
 
-        // Documents have no delete action yet, so the row must not show a dead entry.
+        // A document row owns its own file, so it offers delete as well; no dead entries.
         var document = viewModel.Groups.SelectMany(group => group.Documents).First();
-        Assert.False(document.Menu!.CanDelete);
-        Assert.Null(document.Menu.DeleteCommand);
+        Assert.True(document.Menu!.CanDelete);
+        Assert.NotNull(document.Menu.DeleteCommand);
         await document.Menu.CopyIdCommand.ExecuteAsync(null);
         Assert.Equal(document.Id, copied[^1]);
+    }
+
+    [AvaloniaFact]
+    public async Task Deleting_a_document_removes_its_file_and_its_row()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var folder = Path.Combine(temp.Root, "documents", "sys.1");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "DOC-SYS1-001.md");
+        await File.WriteAllTextAsync(
+            path,
+            """
+            ```polypane-doc
+            {"id":"DOC-SYS1-001","title":"Plan","version":"v1.0","status":"Draft","owner":"qa"}
+            ```
+            """);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        var document = viewModel.Groups.SelectMany(group => group.Documents).First();
+        Assert.Equal(path, document.SourcePath);
+
+        await document.Menu!.DeleteCommand!.ExecuteAsync(null);
+
+        // Deleting a document means deleting its file; a document row has nothing else to strip.
+        Assert.False(File.Exists(path));
+        Assert.DoesNotContain(
+            viewModel.Groups.SelectMany(group => group.Documents),
+            row => row.Id == "DOC-SYS1-001");
     }
 
     [AvaloniaFact]

@@ -46,6 +46,8 @@ public sealed partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel, string? startupPath = null)
     {
         InitializeComponent();
+        // The version belongs in the title: an acceptance run has to be able to say which build it is.
+        Title = $"PolyPane {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "dev"}";
         _viewModel = viewModel;
         _startupPath = startupPath;
         DataContext = viewModel;

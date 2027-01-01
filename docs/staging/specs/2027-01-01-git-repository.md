@@ -84,13 +84,19 @@ pointed away from the developer's config, so a signing key or `autocrlf` setting
 
 ## Verification
 
-- `dotnet test PolyPane.slnx -c Release`: 813 passed, 1 platform-skipped, 0 failed (Core 695, App 118).
+- `dotnet test PolyPane.slnx -c Release`: 814 passed, 1 platform-skipped, 0 failed (Core 695, App 119).
 - `dotnet build PolyPane.slnx -c Release`: 0 warnings, 0 errors.
+- Simulated render: `tools/UiShot` runs the real application on a virtual X display (Xvfb) and photographs
+  the Git surfaces into `artifacts/screenshots/20`–`25`. This found four defects that the headless host
+  cannot see: the history window clipped `Commit`/`Date` headers, the subject column had no ellipsis,
+  every pane's footer claimed the project repository's branch even when browsing outside it, and the pane
+  constructor subscribed to a session that was created after the panes (null reference on startup).
 
 ## Open item
 
-Three of the changed files are XAML: the new row menu entries, the repository panel, the footer status text
-and the history window. Per AGENTS.md this headless environment does not render layouts, so the visual
-result is **not** verified here — the Windows portable acceptance package has to be checked on a real
-display before this ships. In particular: the `Git` submenu position in the Files context menu, the footer
-status text not squeezing the selection summary, and the history window columns.
+Six of the changed files are XAML: the row menu entries, the repository panel, the footer status text and
+the history window. The screenshots above come from a Linux X server, so font metrics and window chrome
+still differ from Windows: the visual result is **not** verified on the target platform. Per AGENTS.md the
+Windows portable acceptance package has to be checked on a real display before this ships. In particular:
+the `Git` submenu position, whether the footer status squeezes the selection summary at narrow pane
+widths, and the wrapped button row in the repository card.
