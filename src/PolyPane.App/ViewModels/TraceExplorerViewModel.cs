@@ -932,12 +932,19 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _reportStatus(message);
     }
 
-    private static async Task<(string Text, bool HasBom)> ReadTextAsync(string path)
+    /// <summary>
+    /// Returns the text, whether it carried a BOM, and the hash of the bytes it was decoded from. The
+    /// hash is what lets a later write prove nobody changed the file in between.
+    /// </summary>
+    private static async Task<(string Text, bool HasBom, string Hash)> ReadTextAsync(string path)
     {
         var bytes = await File.ReadAllBytesAsync(path);
         var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         var offset = hasBom ? 3 : 0;
-        return (new System.Text.UTF8Encoding(false).GetString(bytes, offset, bytes.Length - offset), hasBom);
+        return (
+            new System.Text.UTF8Encoding(false).GetString(bytes, offset, bytes.Length - offset),
+            hasBom,
+            TraceWriteGuard.HashBytes(bytes));
     }
 
     [RelayCommand]
@@ -1924,7 +1931,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             var updated = AiProposalText.Apply(current.Text, proposal, _pendingAiProseHash);
             var before = MarkdownTraceScanner.HashText(current.Text);
             var after = MarkdownTraceScanner.HashText(updated);
-            await WriteMarkdownAsync(path, updated, current.HasBom);
+            if (!await WriteMarkdownAsync(path, updated, current.HasBom, current.Hash))
+            {
+                AiStatusText = "The file changed on disk while the proposal was applied; nothing was written.";
+                _reportStatus(AiStatusText);
+                return;
+            }
             ClearAiProposal();
             AiStatusText =
                 $"Applied {proposal.Edits.Count} edit(s) to {Path.GetFileName(path)}. " +
@@ -6881,7 +6893,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 current.Text,
                 document.Id,
                 SupDocumentLifecycle.Fields(result.Document!));
-            await WriteMarkdownAsync(path, updated, current.HasBom);
+            if (!await WriteMarkdownAsync(path, updated, current.HasBom, current.Hash))
+            {
+                DocumentLifecycleMessage =
+                    "The file changed on disk since it was loaded; the transition was not written. Rescan and try again.";
+                _reportStatus(DocumentLifecycleMessage);
+                return;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException)
@@ -7787,10 +7805,16 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 return;
             }
 
-            await WriteMarkdownAsync(
-                path,
-                TraceMarkdownDraft.ApplyNewline(DocumentSourceText, _documentNewline),
-                _documentHasBom);
+            if (!await WriteMarkdownAsync(
+                    path,
+                    TraceMarkdownDraft.ApplyNewline(DocumentSourceText, _documentNewline),
+                    _documentHasBom,
+                    current.Hash))
+            {
+                DocumentEditStatus = "The file changed on disk while saving; nothing was written.";
+                _reportStatus(DocumentEditStatus);
+                return;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException)
@@ -7859,10 +7883,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 return null;
             }
 
-            await WriteMarkdownAsync(
-                path,
-                TraceMarkdownDraft.ApplyNewline(updated, _documentNewline),
-                _documentHasBom);
+            if (!await WriteMarkdownAsync(
+                    path,
+                    TraceMarkdownDraft.ApplyNewline(updated, _documentNewline),
+                    _documentHasBom,
+                    current.Hash))
+            {
+                return ReportBlockError("The file changed on disk while saving; nothing was written.");
+            }
         }
         catch (InvalidOperationException exception)
         {
@@ -7929,7 +7957,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         try
         {
             var current = await ReadTextAsync(path);
-            await WriteMarkdownAsync(path, TraceNodeEditor.Remove(current.Text, node.Id), current.HasBom);
+            if (!await WriteMarkdownAsync(path, TraceNodeEditor.Remove(current.Text, node.Id), current.HasBom, current.Hash))
+            {
+                StatusText = "The file changed on disk; the item was not deleted. Rescan and try again.";
+                _reportStatus(StatusText);
+                return;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException)
@@ -8172,7 +8205,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 return null;
             }
 
-            await WriteMarkdownAsync(path, updated, current.HasBom);
+            if (!await WriteMarkdownAsync(path, updated, current.HasBom, current.Hash))
+            {
+                return ReportBlockError("The file changed on disk while saving; nothing was written.");
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidOperationException or ArgumentException)
@@ -8212,15 +8248,30 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                !Path.IsPathRooted(relative);
     }
 
-    private static async Task WriteMarkdownAsync(string path, string text, bool hasBom)
+    /// <summary>
+    /// Writes through a temporary file so a half-written document never appears on disk. When
+    /// <paramref name="expectedHash"/> is given, the file must still match the bytes that were read:
+    /// an outside edit stops the write instead of being silently overwritten.
+    /// </summary>
+    private static async Task<bool> WriteMarkdownAsync(
+        string path,
+        string text,
+        bool hasBom,
+        string? expectedHash = null)
     {
         var directory = Path.GetDirectoryName(path)
                         ?? throw new InvalidOperationException("The document has no parent directory.");
+        if (!TraceWriteGuard.StillMatches(path, expectedHash ?? string.Empty))
+        {
+            return false;
+        }
+
         var temporary = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         try
         {
             await File.WriteAllTextAsync(temporary, text, new System.Text.UTF8Encoding(hasBom));
             File.Move(temporary, path, overwrite: true);
+            return true;
         }
         finally
         {

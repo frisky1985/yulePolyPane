@@ -63,7 +63,7 @@
 
 ## 4. 写入路径的并发保护
 
-**状态：未实现，留作下一步。** 规格如下，避免把它当成已有能力。
+**已实现。** `TraceWriteGuard` 是判据，App 的写入口是执行点。
 
 所有 Markdown 写入（模板创建、块编辑、导入落盘、AI 提案应用）统一走一个写入口：
 
@@ -73,6 +73,8 @@
 4. 冲突时界面提示「文件已被外部修改，已停止写入」，并给出重载后再试的路径。
 
 这不是锁：无法阻止他人绕过工具改文件。它保证的是 **工具自己不会静默覆盖别人的改动**。
+
+落地细节：`ReadTextAsync` 除文本与 BOM 外还返回原始字节的 SHA-256，六处读-改-写（文档状态转换、整篇保存、块编辑、删除条目、模块行改名、AI 提案应用）都把这个哈希传给 `WriteMarkdownAsync`；不匹配时写入被拒绝并给出「文件已在磁盘上被修改」的提示，调用方不重扫、不改状态，原文件字节不动。没有期望哈希的写入（新建模板、草稿）不受影响。
 
 ## 5. 验收
 
@@ -122,4 +124,4 @@
 - `TraceGate.RunAsync(root)` 只读地跑四类检查：audit 链完整、锚点前缀一致（`Broken`/`Invalid` 阻断，`Missing`/`Unsigned`/`Unverified` 仅告警）、已批准文档的签名（`Stale`/`Invalid` 阻断，`Missing`/`Unverified` 告警）、trace 缺口（有缺口即阻断）。
 - `src/PolyPane.Verify` 是它的命令行外壳：`PolyPane.Verify [project-root] [--json]`，退出码 `0` 通过、`1` 有阻断项、`2` 无法运行。
 - `.github/workflows/verify.yml` 为手动触发（`workflow_dispatch`）：本仓库是工具本身，不是一个带追踪数据的项目，所以不挂 push，避免每次提交都因缺少项目数据而红。
-- 仍未实现：第 4 节的写入路径冲突检测（`Conflict` 语义）。
+- 第 4 节的写入路径冲突检测已实现（`TraceWriteGuard` + 六处读-改-写传哈希）。

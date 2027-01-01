@@ -131,6 +131,32 @@ public sealed class TraceAnchorAndGateTests
     }
 
     [Fact]
+    public void The_write_guard_refuses_a_file_that_changed_after_it_was_read()
+    {
+        using var temp = new TempDirectory();
+        temp.WriteFile("docs/sup.md", "first version\n");
+        var path = Path.Combine(temp.Root, "docs", "sup.md");
+        var expected = TraceWriteGuard.HashFile(path);
+
+        Assert.True(TraceWriteGuard.StillMatches(path, expected));
+
+        File.WriteAllText(path, "someone else edited this\n");
+
+        Assert.False(TraceWriteGuard.StillMatches(path, expected));
+        Assert.True(TraceWriteGuard.StillMatches(path, TraceWriteGuard.HashFile(path)));
+    }
+
+    [Fact]
+    public void An_absent_expectation_leaves_the_write_unprotected_on_purpose()
+    {
+        using var temp = new TempDirectory();
+        temp.WriteFile("docs/new.md", "created by the template\n");
+
+        Assert.True(TraceWriteGuard.StillMatches(Path.Combine(temp.Root, "docs", "new.md"), string.Empty));
+        Assert.False(TraceWriteGuard.StillMatches(Path.Combine(temp.Root, "docs", "missing.md"), "abc"));
+    }
+
+    [Fact]
     public async Task The_gate_blocks_a_tampered_audit_log()
     {
         using var temp = new TempDirectory();
