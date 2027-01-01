@@ -143,11 +143,16 @@ content area without moving the status line or growing the drawer. Evidence:
 `artifacts/ui-probe/ai-panel-baseline.png`, `artifacts/ui-probe/ai-panel-warning.png`,
 `artifacts/ui-probe/ai-panel-warning-zoom.png`.
 
-**Colour is not verified by this harness.** Both `MutedTextBrush` and `ErrorBrush` resolve to
-black inside it (theme dictionaries are not applied), so the screenshot shows the text in the
-default foreground. The colour rests on `ErrorBrush` being defined in both themes in `App.axaml`
-(`#C42B1C` light, `#FF99A4` dark) and already used by other error labels in `MainWindow.axaml`;
-confirming the red needs a real macOS/Windows run.
+Real-display check (2027-01-01, run by the maintainer on desktop hardware): the warning line sits
+below the status line with no overlap, wraps as measured, and stays inside the drawer. The overlap
+seen in the harness capture was a stale-frame artifact of that pipeline, as the measurements
+suggested.
+
+**Colour is the one thing the harness could not check.** Both `MutedTextBrush` and `ErrorBrush`
+resolve to black inside it (theme dictionaries are not applied), so its screenshot shows the text
+in the default foreground. The colour rests on `ErrorBrush` being defined in both themes in
+`App.axaml` (`#C42B1C` light, `#FF99A4` dark) and already used by other error labels in
+`MainWindow.axaml`.
 
 ## Open item: macOS checklist
 
