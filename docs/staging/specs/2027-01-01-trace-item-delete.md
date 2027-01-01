@@ -96,12 +96,32 @@ Both buttons and the Delete key end in the same method, so there is one behaviou
 ## Verification
 
 - `dotnet build PolyPane.slnx -c Release`: 0 warnings, 0 errors.
-- `dotnet test PolyPane.slnx -c Release`: 770 passed, 1 platform-skipped, 0 failed
-  (Core 663, App 107) — 11 new tests, no existing test changed.
+- `dotnet test PolyPane.slnx -c Release`: 771 passed, 1 platform-skipped, 0 failed
+  (Core 663, App 108) — 12 new tests, no existing test changed.
 - The routing tests build the real `MainWindowViewModel` with the production file services and a
   stub dialog service, switch the window to the Trace view, and run `DeleteCommand` exactly as the
   button does; the wiring test opens the real `MainWindow` headlessly and compares both buttons'
   `Command` with the view model's.
+
+## The other "Delete" in the ITEMS card
+
+The ITEMS card carries a second button labelled just `Delete`, in the saved-view row next to
+`Save view`. It was never the item delete: it deletes the **selected saved filter view**. With no
+view selected it returned silently, so a click in that state was another "nothing happens" — and the
+bare label made it read as "delete the selected row".
+
+Kept the button on saved views (that is what it is for) and made the state visible instead:
+
+- `DeleteSavedViewCommand` is `CanExecute = CanDeleteSavedView` (`SelectedSavedView is not null &&
+  _scannedRoot.Length > 0`), refreshed from `OnSelectedSavedViewChanged`, so with no saved view the
+  button is grey;
+- the label reads `Delete view` and the tooltip says trace items are not touched;
+- no item delete was added to the table: the panel trash icon, the toolbar button and the Delete key
+  already cover that, and a second item-delete next to the filters would be redundant.
+
+| Check | Covers |
+| --- | --- |
+| `The_saved_view_delete_is_live_only_while_a_view_is_selected` | disabled with no views, live after saving one, empty afterwards, status reports the deletion |
 
 ## Open item
 
@@ -111,4 +131,6 @@ Real-display acceptance on `PolyPane-2.36.0-win-x64-portable.zip`:
   then the item leaves the panel, the status bar reads `Deleted <ID> from <file>.md.`, and the block
   is gone from the `.md` file;
 - the same toolbar button in the Trace view does the same, and its tooltip says so;
-- Files view: the toolbar button still moves files to the Recycle Bin.
+- Files view: the toolbar button still moves files to the Recycle Bin;
+- the saved-view row: `Delete view` is grey while no view is selected, and removes the selected view
+  after one is saved.

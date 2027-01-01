@@ -649,10 +649,10 @@
                                     FontSize="11"
                                     ToolTip.Tip="Save the current filters as a named view" />
                             <Button Grid.Column="3"
-                                    Content="Delete"
+                                    Content="Delete view"
                                     Command="{Binding DeleteSavedViewCommand}"
                                     FontSize="11"
-                                    ToolTip.Tip="Delete the selected saved view" />
+                                    ToolTip.Tip="Delete the selected saved view; trace items are not touched" />
                           </Grid>
                           <TextBlock Text="{Binding SavedViewStatusText}"
                                      FontSize="10"

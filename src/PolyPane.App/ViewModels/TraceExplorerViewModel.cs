@@ -4785,6 +4785,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     partial void OnSelectedSavedViewChanged(TraceSavedView? value)
     {
+        DeleteSavedViewCommand.NotifyCanExecuteChanged();
         if (value is null)
         {
             return;
@@ -4840,7 +4841,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    /// <summary>This button deletes a saved filter view, so it needs one selected.</summary>
+    private bool CanDeleteSavedView() => SelectedSavedView is not null && _scannedRoot.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(CanDeleteSavedView))]
     private async Task DeleteSavedViewAsync()
     {
         if (SelectedSavedView is not { } view || _scannedRoot.Length == 0)

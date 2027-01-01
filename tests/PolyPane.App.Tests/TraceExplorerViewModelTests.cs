@@ -1321,6 +1321,34 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task The_saved_view_delete_is_live_only_while_a_view_is_selected()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        // With no saved view there is nothing this button could delete, so it is disabled
+        // instead of accepting a click and doing nothing.
+        Assert.False(viewModel.DeleteSavedViewCommand.CanExecute(null));
+
+        viewModel.NewViewName = "Only SYS.2";
+        await viewModel.SaveCurrentViewCommand.ExecuteAsync(null);
+
+        Assert.Single(viewModel.SavedViews);
+        Assert.True(viewModel.DeleteSavedViewCommand.CanExecute(null));
+
+        await viewModel.DeleteSavedViewCommand.ExecuteAsync(null);
+
+        Assert.Empty(viewModel.SavedViews);
+        Assert.False(viewModel.DeleteSavedViewCommand.CanExecute(null));
+        Assert.Contains("deleted", viewModel.SavedViewStatusText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [AvaloniaFact]
     public async Task New_documents_prefill_the_module_folder_and_its_own_sequence()
     {
         using var temp = new TempDirectory();
