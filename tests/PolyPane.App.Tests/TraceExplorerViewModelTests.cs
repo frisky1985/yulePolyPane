@@ -269,6 +269,42 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task A_document_created_from_the_template_shows_up_in_the_processes_tree()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+        Assert.DoesNotContain(viewModel.Groups, group => group.Name == "Documents");
+
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+        viewModel.TemplateTitle = "Review record";
+        await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
+
+        var created = Assert.IsType<string>(viewModel.SelectedDocument?.Id);
+        var group = Assert.Single(viewModel.Groups, item => item.Name == "Documents");
+        var row = Assert.Single(group.Documents);
+        Assert.Equal(created, row.Id);
+        Assert.Equal("Documents  (1)", group.Header);
+
+        // The row the maintainer could not find is also the row that just got created.
+        Assert.True(row.IsSelected);
+
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+        viewModel.TemplateTitle = "Second record";
+        await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, Assert.Single(viewModel.Groups, item => item.Name == "Documents").Documents.Count);
+        row.SelectCommand.Execute(null);
+
+        Assert.Equal(created, viewModel.SelectedDocument?.Id);
+        Assert.True(row.IsSelected);
+    }
+
+    [AvaloniaFact]
     public async Task V_model_controls_are_wired_in_the_views()
     {
         using var temp = new TempDirectory();

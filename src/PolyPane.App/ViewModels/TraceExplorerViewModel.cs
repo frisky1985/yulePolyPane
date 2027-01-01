@@ -44,6 +44,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private string _pendingAiDocumentId = string.Empty;
     private string _aiContextRoot = string.Empty;
     private readonly Dictionary<string, TraceNodeViewModel> _nodesById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TraceDocumentRowViewModel> _documentRowsById = new(StringComparer.Ordinal);
     private TraceGraph _graph = TraceGraph.Empty;
     private IReadOnlyList<TraceTableRow> _tableSource = [];
     private TraceAssuranceReport _assurance = TraceAssurance.Assess(TraceGraph.Empty);
@@ -67,6 +68,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     private const string AllEvidenceAreas = "All areas";
     private const string AllEvidenceStates = "All states";
+    private const string DocumentsGroupName = "Documents";
 
     [ObservableProperty]
     private string _projectPath = "No folder selected";
@@ -391,6 +393,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             {
                 HasSelectedDocument = value is not null;
                 RefreshSelectedDocument();
+                SyncDocumentRowSelection();
             }
         }
     }
@@ -2333,6 +2336,12 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             if (IsItemTemplate)
             {
                 SelectNodeById(createdId);
+            }
+            else
+            {
+                // Opens the new document and highlights its row in the Processes tree, so the
+                // person who just pressed Create can see where the file landed.
+                SelectDocumentById(createdId);
             }
 
             StatusText = $"Created {createdId} in {Path.GetRelativePath(root, result.Path)} and rescanned the project.";
@@ -6553,6 +6562,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         UpdateConfigurationSummary();
         RefreshProcessEvidence();
         RebuildKnowledge();
+        RebuildDocumentGroup();
     }
 
     private void UpdateConfigurationSummary()
@@ -6922,6 +6932,71 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Managed polypane-doc documents are not trace items, so the scanner never turns them into
+    /// graph nodes. The Processes tree still has to show them: <c>+ Doc</c> writes a file, and a
+    /// file the navigator does not list reads as a failed creation.
+    /// </summary>
+    private void RebuildDocumentGroup()
+    {
+        for (var index = Groups.Count - 1; index >= 0; index--)
+        {
+            if (string.Equals(Groups[index].Name, DocumentsGroupName, StringComparison.Ordinal))
+            {
+                Groups.RemoveAt(index);
+            }
+        }
+
+        if (_documents.Count == 0)
+        {
+            return;
+        }
+
+        var rows = _documents
+            .OrderBy(document => TraceIdentity.CreateKey(document.Id), StringComparer.Ordinal)
+            .Select(document => new TraceDocumentRowViewModel(document, SelectDocumentRow))
+            .ToList();
+        var group = new ProcessGroupViewModel(DocumentsGroupName, [], isExpanded: true, rows);
+        _documentRowsById.Clear();
+        foreach (var row in rows)
+        {
+            _documentRowsById[TraceIdentity.CreateKey(row.Id)] = row;
+        }
+
+        SyncDocumentRowSelection();
+        Groups.Add(group);
+    }
+
+    private void SelectDocumentRow(TraceDocumentRowViewModel row)
+    {
+        if (_selectedNode is not null)
+        {
+            _selectedNode.IsSelected = false;
+        }
+
+        SelectDocumentById(row.Id);
+        SyncDocumentRowSelection();
+    }
+
+    /// <summary>Highlights the row of <see cref="SelectedDocument"/> and nothing else.</summary>
+    private void SyncDocumentRowSelection()
+    {
+        var selected = SelectedDocument?.Id;
+        foreach (var pair in _documentRowsById)
+        {
+            pair.Value.IsSelected =
+                selected is not null && TraceIdentity.IsSameId(pair.Value.Id, selected);
+        }
+    }
+
+    private void ClearDocumentRowSelection()
+    {
+        foreach (var row in _documentRowsById.Values)
+        {
+            row.IsSelected = false;
+        }
+    }
+
     private void ApplyGraph(TraceGraph graph)
     {
         var previousSelectionId = _selectedNode?.Id;
@@ -6982,6 +7057,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             unassigned[^1].IsLastInGroup = true;
             AddGroup(new ProcessGroupViewModel("Unassigned", unassigned, expanded.Contains("Unassigned")));
         }
+
+        RebuildDocumentGroup();
 
         var gapTotal = graph.Diagnostics.Count(diagnostic => IsGap(diagnostic.Code));
         var suspectTotal = graph.Diagnostics.Count(diagnostic => diagnostic.Code == TraceDiagnosticCode.SuspectRelation);
@@ -7286,6 +7363,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
         _selectedNode = node;
         node.IsSelected = true;
+        ClearDocumentRowSelection();
         // A collapsed group would hide the item the user just selected from the table or the graph.
         foreach (var group in Groups)
         {
@@ -8124,10 +8202,15 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
 public sealed partial class ProcessGroupViewModel : ObservableObject
 {
-    public ProcessGroupViewModel(string name, IReadOnlyList<TraceNodeViewModel> nodes, bool isExpanded)
+    public ProcessGroupViewModel(
+        string name,
+        IReadOnlyList<TraceNodeViewModel> nodes,
+        bool isExpanded,
+        IReadOnlyList<TraceDocumentRowViewModel>? documents = null)
     {
         Name = name;
         Nodes = [.. nodes];
+        Documents = documents is null ? [] : [.. documents];
         GapCount = nodes.Sum(node => node.GapCount);
         _isExpanded = isExpanded;
         ToggleCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
@@ -8135,9 +8218,13 @@ public sealed partial class ProcessGroupViewModel : ObservableObject
 
     public string Name { get; }
     public IReadOnlyList<TraceNodeViewModel> Nodes { get; }
+    public IReadOnlyList<TraceDocumentRowViewModel> Documents { get; }
     public int GapCount { get; }
     public bool HasGaps => GapCount > 0;
-    public string Header => HasGaps ? $"{Name}  ({Nodes.Count}) · {GapCount} gap(s)" : $"{Name}  ({Nodes.Count})";
+
+    private int Count => Nodes.Count + Documents.Count;
+
+    public string Header => HasGaps ? $"{Name}  ({Count}) · {GapCount} gap(s)" : $"{Name}  ({Count})";
 
     /// <summary>Groups start collapsed so ten modules fit on one screen; the selection opens its own.</summary>
     [ObservableProperty]
@@ -8210,6 +8297,37 @@ public sealed partial class TraceNodeViewModel : ObservableObject
         }
 
         return builder.ToString();
+    }
+}
+
+/// <summary>One managed polypane-doc document in the Processes tree.</summary>
+public sealed partial class TraceDocumentRowViewModel : ObservableObject
+{
+    private readonly Action<TraceDocumentRowViewModel> _select;
+    private bool _isSelected;
+
+    public TraceDocumentRowViewModel(SupDocument document, Action<TraceDocumentRowViewModel> select)
+    {
+        Id = document.Id;
+        Title = document.Title;
+        Subtitle = document.VersionText.Length == 0
+            ? "Document"
+            : $"Document · {document.VersionText}";
+        SourcePath = document.Source.FilePath;
+        _select = select;
+        SelectCommand = new RelayCommand(() => _select(this));
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public string Subtitle { get; }
+    public string SourcePath { get; }
+    public IRelayCommand SelectCommand { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
     }
 }
 
