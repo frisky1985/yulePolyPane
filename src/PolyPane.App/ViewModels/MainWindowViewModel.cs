@@ -47,7 +47,12 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
                 ".gif",
                 ".webp",
                 ".bmp"),
-            confirm: (title, message, confirmText) => dialogs.ConfirmAsync(title, message, confirmText));
+            confirm: (title, message, confirmText) => dialogs.ConfirmAsync(title, message, confirmText),
+            git: Git);
+
+        // A commit is only allowed to land when the graph still agrees with itself; the gate lives in
+        // the trace explorer because that is where the graph is.
+        Git.BeforeCommit = TraceExplorer.CheckTraceGateAsync;
     }
 
     /// <summary>

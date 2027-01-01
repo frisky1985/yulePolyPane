@@ -56,7 +56,19 @@ public partial class WorkspaceViewModel : ObservableObject
         _activePane = Panes[0];
         UpdateVisiblePanes();
         ActivePane.IsActive = true;
+
+        // One session for the window: the Files pane and the Processes tree then show the same branch,
+        // the same badges and the same config, instead of two snapshots that disagree after a commit.
+        Git = new GitSession(
+            new PolyPane.Core.Traceability.GitClient(),
+            (title, message, confirmText) => _dialogs.ConfirmAsync(title, message, confirmText),
+            (title, prompt, initial) => _dialogs.ShowInputAsync(title, prompt, initial),
+            CompareFilesAsync,
+            (path, entries) => _dialogs.ShowGitHistoryAsync(path, entries),
+            message => ReportStatus(message));
     }
+
+    public GitSession Git { get; }
 
     public string HomePath { get; }
     public List<FilePaneViewModel> Panes { get; } = [];
@@ -387,6 +399,20 @@ public partial class WorkspaceViewModel : ObservableObject
             $"Renaming '{item.Name}'",
             (_, _, token) => _operations.RenameAsync(item.FullPath, name, token),
             [pane.SelectedTab.CurrentPath]);
+    }
+
+    /// <summary>Comparison used by the Git row menus: a committed snapshot against the working file.</summary>
+    private async Task CompareFilesAsync(string leftPath, string rightPath)
+    {
+        try
+        {
+            var result = await _comparisons.CompareAsync(leftPath, rightPath);
+            await _dialogs.ShowComparisonAsync(result);
+        }
+        catch (Exception ex)
+        {
+            ReportError($"Files could not be compared: {ex.Message}");
+        }
     }
 
     public async Task CompareForPaneAsync(FilePaneViewModel source)

@@ -23,6 +23,23 @@
 
 统一用 `bash .release-tools/release.sh <ver> <notes-path>` 打包并创建 Release；加 `--no-publish` 只做打包演练、不创建 Release。macOS 包由 Linux 交叉编译，未签名、未公证，发布说明必须写明 Gatekeeper 放行方式、Apple Silicon 的临时签名命令，并且在 macOS 实机启动验证前不得声称已验证。
 
+## 侧边栏层级与文件归位（强制）
+
+维护者已确认这两条规则，凡改动 Processes 树或文件创建路径都必须遵守，不要再单独发明一套：
+
+1. **同一缩进、同一条导轨**：侧边栏里每一行（追溯项、托管文档、以及将来任何新行类型）都是所属模块的**子行**，必须使用同一套 `18px` 导轨列 + 竖线 + 横向刻线的模板；只有分组内**最后一行**截断竖线（`IsLastInGroup`）。不允许出现与模块文件夹左对齐、看起来像同级的行。
+2. **文档属于模块，不属于自己的桶**：归属按声明明确程度依次解析——文档的 `processes` → 所在目录 `documents/<module>/` → 标识符中的流程记号（`DOC-SYS1-001` → SYS.1、`DOCX-SYS2-001` → SYS.2）。只有三条线索全无时才落到末尾的 `Documents` 分组；不要为正常文档另建汇总分组。
+3. **创建时目录由模块决定**：`+ Doc` / `+ Item` 生成的文件落在模块目录（`documents/<module>/`、`requirements/<module>/`），用户在文件名框里输入的**只取文件名**，其中的目录层级忽略；扩展名统一归一为 `.md`（非 Markdown 不会被扫描，写出去等于看不见）。
+4. 分组标题计数把条目与文档合并（`SYS.1  (3)`），不要为文档单独加计数。
+
+## Git 操作（强制）
+
+1. **一律走 `git` 可执行文件**：仓储操作统一用 `PolyPane.Core.Traceability.GitClient`，不要再引 LibGit2Sharp 或在别处另写一套 git 语义；hooks、identity、credential helper、SSH agent 都归 git 自己。
+2. **不存凭据**：`.polypane/trace/git.json` 只记仓库根与提交前检查开关，不写 remote URL、不写 token；项目目录里不得出现密钥。
+3. **提交只提交选中的路径**：`git add -- <paths>` 后 `git commit -m … -- <paths>`，不许用「顺手 add -A」把工作区其他改动一起带走；整仓提交是单独的入口。
+4. **破坏性操作必须二次确认**：撤销未提交更改（`git restore`）与从 Git 移除（`git rm --cached`）都要有确认框，文案写清后果。
+5. **提交前跑追溯闸门**：默认开启 `CheckTraceBeforeCommit`，闸门报错时拒绝提交并给出第一条错误与关闭开关的位置。
+
 ## 项目约定
 
 - 路线图见 `docs/ROADMAP.md`，技术规格见 `docs/staging/specs/`。

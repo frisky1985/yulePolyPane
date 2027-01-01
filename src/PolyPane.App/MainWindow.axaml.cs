@@ -15,6 +15,17 @@ public sealed partial class MainWindow : Window
     private const double MinPaneWidth = 200;
     private const double MinPaneHeight = 140;
 
+    /// <summary>The clipboard belongs to the window, so the view model gets it as a callback.</summary>
+    private async Task CopyTextAsync(string text)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+        {
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.CreateText(text));
+            await clipboard.SetDataAsync(data);
+        }
+    }
+
     private readonly MainWindowViewModel _viewModel;
     private bool _allowClose;
     private bool _saving;
@@ -38,6 +49,7 @@ public sealed partial class MainWindow : Window
         _viewModel = viewModel;
         _startupPath = startupPath;
         DataContext = viewModel;
+        viewModel.TraceExplorer.CopyText = CopyTextAsync;
         _appliedLayout = viewModel.Layout;
         ConfigurePaneLayout();
         _viewModel.FocusAddressRequested += OnFocusAddressRequested;

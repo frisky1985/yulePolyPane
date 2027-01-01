@@ -855,6 +855,64 @@
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="6"
+                        Padding="12"
+                        IsVisible="{Binding HasGitSession}">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <TextBlock Classes="eyebrow" Text="REPOSITORY" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding GitRepository.StatusText}"
+                                 Margin="10,0,8,0"
+                                 FontSize="10"
+                                 VerticalAlignment="Center"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                      <Button Grid.Column="2"
+                              Content="Refresh"
+                              Command="{Binding RefreshGitRepositoryCommand}"
+                              FontSize="11"
+                              ToolTip.Tip="Run git status again and update the branch and change count" />
+                    </Grid>
+                    <SelectableTextBlock Text="{Binding GitRepositoryText}"
+                                         FontSize="10"
+                                         TextWrapping="Wrap"
+                                         Foreground="{DynamicResource MutedTextBrush}" />
+                    <CheckBox Content="Block commits while the trace gate reports errors"
+                              IsChecked="{Binding GitRepository.CheckTraceBeforeCommit, Mode=TwoWay}"
+                              FontSize="10"
+                              ToolTip.Tip="Before a commit lands, run the same checks CI runs. Turn off only when you know the graph is meant to be red." />
+                    <WrapPanel Orientation="Horizontal">
+                      <Button Content="Choose repository"
+                              Command="{Binding ChooseGitRepositoryCommand}"
+                              FontSize="11"
+                              Margin="0,0,6,0"
+                              ToolTip.Tip="Bind an explicit repository root for a worktree or a monorepo" />
+                      <Button Content="Use detected"
+                              Command="{Binding ClearGitRepositoryCommand}"
+                              FontSize="11"
+                              Margin="0,0,6,0"
+                              ToolTip.Tip="Forget the explicit root and go back to finding the nearest .git" />
+                      <Button Content="Save check"
+                              Command="{Binding SaveGitCheckCommand}"
+                              FontSize="11"
+                              Margin="0,0,6,0"
+                              ToolTip.Tip="Write .polypane/trace/git.json" />
+                      <Button Content="Commit all"
+                              Command="{Binding CommitAllToGitCommand}"
+                              FontSize="11"
+                              Margin="0,0,6,0"
+                              ToolTip.Tip="Commit every change in the working tree, after the trace gate" />
+                      <Button Content="Open settings"
+                              Command="{Binding OpenGitConfigCommand}"
+                              FontSize="11"
+                              ToolTip.Tip="Show .polypane/trace/git.json in the Files view" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
                         Padding="12">
                   <StackPanel Spacing="6">
                     <Grid ColumnDefinitions="Auto,*,Auto">

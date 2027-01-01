@@ -156,6 +156,19 @@ public sealed class TraceTemplateTests
     }
 
     [Fact]
+    public void A_typed_name_keeps_the_module_folder_and_only_replaces_the_file_name()
+    {
+        var generated = "documents/sys.1/DOC-SYS1-001.md";
+
+        // A typed .txt is normalized: everything PolyPane manages is Markdown, and a .txt would be
+        // written and then never scanned.
+        Assert.Equal("documents/sys.1/my-notes.md", TraceMarkdownTemplates.KeepFolder(generated, "my-notes.txt"));
+        Assert.Equal("documents/sys.1/my-notes.md", TraceMarkdownTemplates.KeepFolder(generated, "my-notes"));
+        Assert.Equal("documents/sys.1/other.md", TraceMarkdownTemplates.KeepFolder(generated, "elsewhere/deeper/other.md"));
+        Assert.Equal(generated, TraceMarkdownTemplates.KeepFolder(generated, "  "));
+    }
+
+    [Fact]
     public void Document_defaults_into_the_module_folder_when_a_process_is_set()
     {
         var path = TraceMarkdownTemplates.DefaultDocumentPath(new TraceDocumentTemplateRequest

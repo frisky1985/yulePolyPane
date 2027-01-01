@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PolyPane.App.Models;
@@ -12,6 +13,7 @@ public sealed partial class FilePaneViewModel : ObservableObject
     private readonly IFileSystemService _fileSystem;
     private readonly string _homePath;
     private TabViewModel _selectedTab;
+    private TabViewModel? _observedTab;
     private bool _isActive;
 
     public FilePaneViewModel(WorkspaceViewModel workspace, IFileSystemService fileSystem, int id, string homePath)
@@ -23,6 +25,7 @@ public sealed partial class FilePaneViewModel : ObservableObject
         Title = $"Pane {id}";
         _selectedTab = CreateTab(homePath);
         Tabs.Add(_selectedTab);
+        ObserveTab(_selectedTab);
     }
 
     public WorkspaceViewModel Workspace { get; }
@@ -43,9 +46,11 @@ public sealed partial class FilePaneViewModel : ObservableObject
 
             if (SetProperty(ref _selectedTab, value))
             {
+                ObserveTab(value);
                 Activate();
                 NotifyNavigationStateChanged();
                 Workspace.NotifySelectionChanged();
+                _ = RefreshGitStatusAsync();
             }
         }
     }
@@ -79,6 +84,7 @@ public sealed partial class FilePaneViewModel : ObservableObject
 
         var selectedIndex = Math.Clamp(settings?.SelectedTabIndex ?? 0, 0, Tabs.Count - 1);
         _selectedTab = Tabs[selectedIndex];
+        ObserveTab(_selectedTab);
         OnPropertyChanged(nameof(SelectedTab));
         OnPropertyChanged(nameof(CanCloseSelectedTab));
     }
@@ -230,6 +236,79 @@ public sealed partial class FilePaneViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
+    /// <summary>The window owns one session; the pane only decides which paths a command applies to.</summary>
+    public GitSession Git => Workspace.Git;
+
+    public string GitStatusText => Git.StatusText;
+
+    public bool HasGitRepository => Git.HasRepository;
+
+    /// <summary>Git menu entries act on the selection, the same way Rename and Delete already do.</summary>
+    private IReadOnlyList<string> GitTargets => SelectedTab.SelectedItems
+        .Where(item => !item.IsDirectory)
+        .Select(item => item.FullPath)
+        .ToArray();
+
+    public async Task RefreshGitStatusAsync()
+    {
+        await Git.RefreshAsync(SelectedTab.CurrentPath);
+        OnPropertyChanged(nameof(GitStatusText));
+        OnPropertyChanged(nameof(HasGitRepository));
+    }
+
+    [RelayCommand]
+    private async Task RefreshGitAsync() => await RefreshGitStatusAsync();
+
+    [RelayCommand]
+    private async Task CommitSelectionToGitAsync()
+    {
+        await Git.CommitAsync(GitTargets);
+        await RefreshGitStatusAsync();
+    }
+
+    [RelayCommand]
+    private async Task DiscardSelectionChangesAsync()
+    {
+        await Git.DiscardAsync(GitTargets.Where(Git.IsChanged).ToArray());
+        await RefreshGitStatusAsync();
+    }
+
+    [RelayCommand]
+    private async Task RemoveSelectionFromGitAsync()
+    {
+        // One path at a time keeps the confirmation honest about which file is being untracked.
+        foreach (var path in GitTargets)
+        {
+            await Git.RemoveFromIndexAsync(path);
+        }
+
+        await RefreshGitStatusAsync();
+    }
+
+    [RelayCommand]
+    private async Task CompareSelectionWithHeadAsync()
+    {
+        if (GitTargets.Count == 1)
+        {
+            await Git.CompareWithHeadAsync(GitTargets[0]);
+            return;
+        }
+
+        Workspace.ReportStatus("Select exactly one file to compare with its committed version.");
+    }
+
+    [RelayCommand]
+    private async Task ShowSelectionGitHistoryAsync()
+    {
+        if (GitTargets.Count == 1)
+        {
+            await Git.ShowHistoryAsync(GitTargets[0]);
+            return;
+        }
+
+        Workspace.ReportStatus("Select exactly one file to see its Git history.");
+    }
+
     public Task ImportFilesAsync(IReadOnlyList<string> paths) => Workspace.ImportFilesAsync(this, paths);
 
     internal Task AcceptPaneDropAsync(PaneDragPayload payload, bool copy) =>
@@ -265,4 +344,27 @@ public sealed partial class FilePaneViewModel : ObservableObject
 
     private TabViewModel CreateTab(string path, string? sortBy = null, bool? descending = null) =>
         new(this, _fileSystem, path, sortBy ?? SelectedTab?.SortBy ?? "Name", descending ?? SelectedTab?.SortDescending ?? false, CloseTab);
+
+    /// <summary>
+    /// Follows the tab's folder so the Git line in the footer describes where the pane is, without a
+    /// timer and without running git on every keystroke.
+    /// </summary>
+    private void ObserveTab(TabViewModel tab)
+    {
+        if (_observedTab is not null)
+        {
+            _observedTab.PropertyChanged -= OnObservedTabPropertyChanged;
+        }
+
+        _observedTab = tab;
+        tab.PropertyChanged += OnObservedTabPropertyChanged;
+    }
+
+    private void OnObservedTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TabViewModel.CurrentPath))
+        {
+            _ = RefreshGitStatusAsync();
+        }
+    }
 }

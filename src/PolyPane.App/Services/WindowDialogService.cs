@@ -88,5 +88,14 @@ public sealed class WindowDialogService : IWorkspaceDialogService
         await dialog.ShowDialog(RequireOwner());
     }
 
+    public async Task ShowGitHistoryAsync(string path, IReadOnlyList<PolyPane.Core.Traceability.GitHistoryEntry> entries)
+    {
+        var dialog = new GitHistoryDialog
+        {
+            DataContext = new GitHistoryDialogViewModel(path, entries)
+        };
+        await dialog.ShowDialog(RequireOwner());
+    }
+
     private Window RequireOwner() => Owner ?? throw new InvalidOperationException("The main window is not available for dialogs.");
 }

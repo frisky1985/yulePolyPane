@@ -150,8 +150,35 @@ public static class TraceMarkdownTemplates
             : $"documents/{folder}/{FileSegment(request.Id)}.md";
     }
 
-    private static string ProcessFolder(string? requested)
+    /// <summary>
+    /// Keeps the module folder the generator picked and takes only the file name from what the person
+    /// typed. Placement follows the module, never the name: a note called <c>my-notes.txt</c> created
+    /// while SYS.1 is selected belongs in <c>documents/sys.1/</c>, not in the project root.
+    /// </summary>
+    public static string KeepFolder(string generatedPath, string requestedName)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(generatedPath);
+        var name = Path.GetFileName((requestedName ?? string.Empty).Trim().Replace('\\', '/'));
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return generatedPath;
+        }
+
+        // Everything PolyPane manages is Markdown: a typed .txt would be written and then never
+        // scanned, so the extension is normalized instead of honoured.
+        name = Path.GetFileNameWithoutExtension(name);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return generatedPath;
+        }
+
+        name += ".md";
+        var normalized = generatedPath.Replace('\\', '/');
+        var folder = Path.GetDirectoryName(normalized);
+        return string.IsNullOrEmpty(folder) ? name : $"{folder.Replace('\\', '/')}/{name}";
+    }
+
+    private static string ProcessFolder(string? requested)    {
         if (string.IsNullOrWhiteSpace(requested))
         {
             return string.Empty;

@@ -31,6 +31,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task<string?>> _pickImage;
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Func<string, string, string, Task<bool>> _confirm;
+    private readonly GitSession? _git;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
     private readonly Func<AiSettingsDraft, Task<AiSettingsDraft?>> _configureAi;
     private readonly Func<string, IAiKeyStore> _aiKeyStoreFactory;
@@ -560,11 +561,17 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<AiSettingsDraft, Task<AiSettingsDraft?>>? configureAi = null,
         Func<string, IAiKeyStore>? aiKeyStoreFactory = null,
         Func<string, Task<string?>>? pickImage = null,
-        Func<string, string, string, Task<bool>>? confirm = null)
+        Func<string, string, string, Task<bool>>? confirm = null,
+        GitSession? git = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
         _reportStatus = reportStatus;
+        _git = git;
+        if (_git is not null)
+        {
+            _git.StatusChanged += OnGitStatusChanged;
+        }
         _pickFolder = pickFolder ?? (() => Task.FromResult<string?>(null));
         _pickImportFile = pickImportFile ?? (_ => Task.FromResult<string?>(null));
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
@@ -2321,7 +2328,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             if (IsItemTemplate && SelectedTemplateKind?.Kind is { } kind)
             {
                 createdId = TraceIdentity.Normalize(TemplateId);
-                result = await writer.CreateItemAsync(new TraceItemTemplateRequest
+                var itemRequest = new TraceItemTemplateRequest
                 {
                     Id = TemplateId,
                     Kind = kind,
@@ -2329,23 +2336,35 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                     Process = SelectedTemplateProcess,
                     Owner = TemplateOwner,
                     Verification = SelectedTemplateVerification == "(not set)" ? string.Empty : SelectedTemplateVerification,
-                    Body = TemplateBody,
-                    RelativePath = TemplatePath
-                });
+                    Body = TemplateBody
+                };
+                itemRequest = itemRequest with
+                {
+                    RelativePath = TraceMarkdownTemplates.KeepFolder(
+                        TraceMarkdownTemplates.DefaultItemPath(itemRequest),
+                        TemplatePath)
+                };
+                result = await writer.CreateItemAsync(itemRequest);
             }
             else if (IsDocumentTemplate)
             {
                 createdId = TraceIdentity.Normalize(TemplateId);
-                result = await writer.CreateDocumentAsync(new TraceDocumentTemplateRequest
+                var documentRequest = new TraceDocumentTemplateRequest
                 {
                     Id = TemplateId,
                     Title = TemplateTitle,
                     Version = TemplateVersion,
                     Owner = TemplateOwner,
                     Body = TemplateBody,
-                    Process = _authoringProcess,
-                    RelativePath = TemplatePath
-                });
+                    Process = _authoringProcess
+                };
+                documentRequest = documentRequest with
+                {
+                    RelativePath = TraceMarkdownTemplates.KeepFolder(
+                        TraceMarkdownTemplates.DefaultDocumentPath(documentRequest),
+                        TemplatePath)
+                };
+                result = await writer.CreateDocumentAsync(documentRequest);
             }
             else
             {
@@ -3129,6 +3148,10 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
             _scannedRoot = scan.RootPath;
             OnPropertyChanged(nameof(ProjectName));
+
+            // Before the rows are built: a row menu decides whether it has a Git block while it is
+            // created, so the repository has to be known by then.
+            await RefreshGitRepositoryAsync(scan.RootPath);
             await RefreshAiAsync(scan.RootPath, cancellation.Token);
             await LoadRuleConfigurationAsync(scan.RootPath, cancellation.Token);
             _ruleSourceGraph = graph;
@@ -3447,6 +3470,152 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// and the secret exist, when the snapshot was last touched, and the last saved
     /// reconciliation.
     /// </summary>
+    /// <summary>Repository state for the Connect panel; null when this window was built without Git.</summary>
+    public GitSession? GitRepository => _git;
+
+    public bool HasGitSession => _git is not null;
+
+    public string GitRepositoryText => _git switch
+    {
+        null => "Git is not available in this window.",
+        { HasRepository: false } => "No repository found above this folder.",
+        var session => session.RepositoryRoot
+    };
+
+    private void OnGitStatusChanged(object? sender, EventArgs e) => RebuildRowMenus();
+
+    private async Task RefreshGitRepositoryAsync(string rootPath)
+    {
+        if (_git is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _git.RefreshAsync(rootPath).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _reportStatus($"The Git repository could not be read: {exception.Message}");
+        }
+
+        OnPropertyChanged(nameof(GitRepositoryText));
+    }
+
+    [RelayCommand]
+    private async Task RefreshGitRepositoryAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            _reportStatus("Open a folder before refreshing the Git status.");
+            return;
+        }
+
+        await RefreshGitRepositoryAsync(root);
+        _reportStatus(_git?.StatusText ?? "Git is not available in this window.");
+    }
+
+    /// <summary>Binds an explicit repository root, which is what worktrees and monorepos need.</summary>
+    [RelayCommand]
+    private async Task ChooseGitRepositoryAsync()
+    {
+        if (_git is null)
+        {
+            return;
+        }
+
+        var folder = await _pickFolder().ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return;
+        }
+
+        await _git.BindRepositoryAsync(folder).ConfigureAwait(true);
+        OnPropertyChanged(nameof(GitRepositoryText));
+    }
+
+    /// <summary>Drops the explicit root so discovery decides again.</summary>
+    [RelayCommand]
+    private async Task ClearGitRepositoryAsync()
+    {
+        if (_git is null)
+        {
+            return;
+        }
+
+        await _git.BindRepositoryAsync(null).ConfigureAwait(true);
+        OnPropertyChanged(nameof(GitRepositoryText));
+    }
+
+    /// <summary>Stores the pre-commit switch without touching the configured root.</summary>
+    [RelayCommand]
+    private async Task SaveGitCheckAsync()
+    {
+        if (_git is null)
+        {
+            return;
+        }
+
+        await _git.SaveCheckSettingAsync().ConfigureAwait(true);
+    }
+
+    [RelayCommand]
+    private async Task OpenGitConfigAsync()
+    {
+        var path = _git?.ConfigPath;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            _reportStatus("Open a project folder before opening the Git settings.");
+            return;
+        }
+
+        await _openSource(path).ConfigureAwait(true);
+    }
+
+    /// <summary>Repository-wide commit, for the panel rather than for one row.</summary>
+    [RelayCommand]
+    private async Task CommitAllToGitAsync()
+    {
+        if (_git is null)
+        {
+            return;
+        }
+
+        await _git.CommitAsync([]).ConfigureAwait(true);
+        OnPropertyChanged(nameof(GitRepositoryText));
+    }
+
+    /// <summary>
+    /// The pre-commit gate: a commit must not land while the trace graph contradicts itself. Returns
+    /// the reason to block, or null to let the commit proceed.
+    /// </summary>
+    public async Task<string?> CheckTraceGateAsync(CancellationToken cancellationToken)
+    {
+        if (_scannedRoot.Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var report = await TraceGate.RunAsync(_scannedRoot, cancellationToken).ConfigureAwait(true);
+            if (report.Pass)
+            {
+                return null;
+            }
+
+            var first = report.Findings.FirstOrDefault(finding => finding.IsError);
+            return $"Commit blocked by the trace gate ({report.ErrorCount} error(s)): {first?.Message} " +
+                   "Fix the graph, or turn the check off in the repository section to commit anyway.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"The trace gate could not run: {exception.Message}";
+        }
+    }
+
     private async Task RefreshFeishuCardAsync()
     {
         FeishuRows.Clear();
@@ -7139,6 +7308,11 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// </summary>
     private void RebuildDocumentGroup()
     {
+        foreach (var group in Groups)
+        {
+            group.Documents = [];
+        }
+
         for (var index = Groups.Count - 1; index >= 0; index--)
         {
             if (string.Equals(Groups[index].Name, DocumentsGroupName, StringComparison.Ordinal))
@@ -7147,24 +7321,169 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             }
         }
 
+        _documentRowsById.Clear();
         if (_documents.Count == 0)
         {
             return;
         }
 
-        var rows = _documents
-            .OrderBy(document => TraceIdentity.CreateKey(document.Id), StringComparer.Ordinal)
-            .Select(document => new TraceDocumentRowViewModel(document, SelectDocumentRow))
-            .ToList();
-        var group = new ProcessGroupViewModel(DocumentsGroupName, [], isExpanded: true, rows);
-        _documentRowsById.Clear();
-        foreach (var row in rows)
+        var unattached = new List<TraceDocumentRowViewModel>();
+        foreach (var document in _documents.OrderBy(
+                     document => TraceIdentity.CreateKey(document.Id),
+                     StringComparer.Ordinal))
         {
+            var row = new TraceDocumentRowViewModel(document, SelectDocumentRow, DocumentMenuFor(document));
             _documentRowsById[TraceIdentity.CreateKey(row.Id)] = row;
+            if (ResolveDocumentProcess(document) is { } process && EnsureGroup(process) is { } group)
+            {
+                if (group.Nodes.Count > 0 && group.Nodes[^1].IsLastInGroup)
+                {
+                    // Items now have documents below them, so the rail continues instead of ending.
+                    group.Nodes[^1].IsLastInGroup = false;
+                }
+
+                group.Documents = [.. group.Documents, row];
+            }
+            else
+            {
+                unattached.Add(row);
+            }
+        }
+
+        foreach (var group in Groups)
+        {
+            if (group.Documents.Count > 0)
+            {
+                group.Documents[^1].IsLastInGroup = true;
+            }
+        }
+
+        if (unattached.Count > 0)
+        {
+            // Only documents that name no module end up here. Inventing a bucket for the rest would
+            // split the same module across two places in the tree.
+            Groups.Add(new ProcessGroupViewModel(DocumentsGroupName, [], isExpanded: true, unattached));
         }
 
         SyncDocumentRowSelection();
-        Groups.Add(group);
+    }
+
+    /// <summary>
+    /// Which module a document belongs to, in order of how explicit the declaration is: the
+    /// processes it claims to supply evidence for, the folder it was filed in, then the process its
+    /// identifier spells out.
+    /// </summary>
+    private string? ResolveDocumentProcess(SupDocument document)
+    {
+        foreach (var declared in document.Processes)
+        {
+            if (CanonicalProcess(declared) is { } canonical)
+            {
+                return canonical;
+            }
+        }
+
+        if (_scannedRoot.Length > 0)
+        {
+            var relative = Path.GetRelativePath(_scannedRoot, document.Source.FilePath).Replace('\\', '/');
+            var segments = relative.Split('/');
+            if (segments.Length >= 3 && CanonicalProcess(segments[1]) is { } fromFolder)
+            {
+                return fromFolder;
+            }
+        }
+
+        foreach (var token in document.Id.Split('-', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (CanonicalProcess(token) is { } fromId)
+            {
+                return fromId;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? CanonicalProcess(string value) => value.Length == 0
+        ? null
+        : TraceProcessValues.All.FirstOrDefault(process => string.Equals(
+            StripSeparators(process),
+            StripSeparators(value),
+            StringComparison.OrdinalIgnoreCase));
+
+    private static string StripSeparators(string value) =>
+        new([.. value.Where(char.IsLetterOrDigit)]);
+
+    /// <summary>Finds the module group, creating it in canonical order when only documents use it.</summary>
+    private ProcessGroupViewModel? EnsureGroup(string process)
+    {
+        if (Groups.FirstOrDefault(group => string.Equals(group.Name, process, StringComparison.Ordinal)) is { } existing)
+        {
+            return existing;
+        }
+
+        var position = Groups.Count;
+        var target = TraceProcessValues.All.ToList().IndexOf(process);
+        for (var index = 0; index < Groups.Count; index++)
+        {
+            var current = TraceProcessValues.All.ToList().IndexOf(Groups[index].Name);
+            if (current >= 0 && target >= 0 && current > target)
+            {
+                position = index;
+                break;
+            }
+        }
+
+        var group = new ProcessGroupViewModel(process, [], _expandedGroups.Contains(process));
+        Groups.Insert(position, group);
+        return group;
+    }
+
+    /// <summary>
+    /// Set by the window: a view model that reaches for the clipboard itself cannot be tested, and
+    /// ordinary tests run without a window at all.
+    /// </summary>
+    public Func<string, Task>? CopyText { get; set; }
+
+    private TraceRowMenu RowMenuFor(TraceNode node) => new(
+        node.Id,
+        node.Source.FilePath,
+        _openSource,
+        DeleteNodeAsync,
+        _scannedRoot.Length == 0 ? null : () => ScanAsync(_scannedRoot),
+        text => CopyText?.Invoke(text) ?? Task.CompletedTask,
+        GitMenuFor(node.Source.FilePath));
+
+    private TraceRowMenu DocumentMenuFor(SupDocument document) =>
+        DocumentMenuFor(document.Id, document.Source.FilePath);
+
+    private TraceRowMenu DocumentMenuFor(string id, string path) => new(
+        id,
+        path,
+        _openSource,
+        delete: null,
+        _scannedRoot.Length == 0 ? null : () => ScanAsync(_scannedRoot),
+        text => CopyText?.Invoke(text) ?? Task.CompletedTask,
+        GitMenuFor(path));
+
+    private GitRowMenu? GitMenuFor(string path) =>
+        _git is { HasRepository: true } session ? new GitRowMenu(path, session) : null;
+
+    /// <summary>
+    /// Row menus capture the file state when they are built, so a fresh status has to rebuild them:
+    /// otherwise "Discard" stays enabled on a file that was just committed.
+    /// </summary>
+    private void RebuildRowMenus()
+    {
+        foreach (var node in _nodesById.Values)
+        {
+            node.Menu = RowMenuFor(node.Node);
+        }
+
+        foreach (var row in _documentRowsById.Values)
+        {
+            row.Menu = DocumentMenuFor(row.Id, row.SourcePath);
+        }
     }
 
     private void SelectDocumentRow(TraceDocumentRowViewModel row)
@@ -7216,7 +7535,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             {
                 var key = TraceIdentity.CreateKey(node.Id);
                 var gaps = gapCounts.TryGetValue(key, out var count) ? count : 0;
-                var viewModel = new TraceNodeViewModel(node, SelectNode, gaps);
+                var viewModel = new TraceNodeViewModel(node, SelectNode, gaps, RowMenuFor(node));
                 _nodesById[key] = viewModel;
                 return viewModel;
             })
@@ -7928,16 +8247,21 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     /// report a gap instead of pointing at a phantom.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanDeleteSelectedNode))]
-    public async Task DeleteSelectedNodeAsync()
+    public Task DeleteSelectedNodeAsync() => DeleteNodeAsync(_selectedNode);
+
+    private Task DeleteNodeAsync(string id) =>
+        DeleteNodeAsync(_nodesById.TryGetValue(TraceIdentity.CreateKey(id), out var node) ? node : null);
+
+    private async Task DeleteNodeAsync(TraceNodeViewModel? selected)
     {
-        if (_selectedNode is null)
+        if (selected is null)
         {
             StatusText = "Select a trace item to delete.";
             _reportStatus(StatusText);
             return;
         }
 
-        var node = _selectedNode;
+        var node = selected;
         var path = node.SourcePath;
         if (!IsWritableMarkdown(_scannedRoot, path))
         {
@@ -8451,7 +8775,12 @@ public sealed partial class ProcessGroupViewModel : ObservableObject
 
     public string Name { get; }
     public IReadOnlyList<TraceNodeViewModel> Nodes { get; }
-    public IReadOnlyList<TraceDocumentRowViewModel> Documents { get; }
+
+    /// <summary>Documents filed under this module; set after the group exists, so it is replaceable.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Header))]
+    private IReadOnlyList<TraceDocumentRowViewModel> _documents = [];
+
     public int GapCount { get; }
     public bool HasGaps => GapCount > 0;
 
@@ -8474,13 +8803,18 @@ public sealed partial class TraceNodeViewModel : ObservableObject
     private readonly Action<TraceNodeViewModel> _select;
     private bool _isSelected;
 
-    public TraceNodeViewModel(TraceNode node, Action<TraceNodeViewModel> select, int gapCount)
+    public TraceNodeViewModel(TraceNode node, Action<TraceNodeViewModel> select, int gapCount, TraceRowMenu? menu = null)
     {
         Node = node;
         _select = select;
         GapCount = gapCount;
+        Menu = menu;
         SelectCommand = new RelayCommand(() => _select(this));
     }
+
+    /// <summary>Replaced when the Git status changes, because the enable states depend on it.</summary>
+    [ObservableProperty]
+    private TraceRowMenu? _menu;
 
     public TraceNode Node { get; }
     public string Id => Node.Id;
@@ -8497,7 +8831,8 @@ public sealed partial class TraceNodeViewModel : ObservableObject
     /// Last item of its process group. The Processes tree draws a rail down the group and stops it
     /// at this row's midpoint, the way a file tree ends its last branch.
     /// </summary>
-    public bool IsLastInGroup { get; set; }
+    [ObservableProperty]
+    private bool _isLastInGroup;
     public string SourcePath => Node.Source.FilePath;
     public IRelayCommand SelectCommand { get; }
 
@@ -8539,7 +8874,7 @@ public sealed partial class TraceDocumentRowViewModel : ObservableObject
     private readonly Action<TraceDocumentRowViewModel> _select;
     private bool _isSelected;
 
-    public TraceDocumentRowViewModel(SupDocument document, Action<TraceDocumentRowViewModel> select)
+    public TraceDocumentRowViewModel(SupDocument document, Action<TraceDocumentRowViewModel> select, TraceRowMenu? menu = null)
     {
         Id = document.Id;
         Title = document.Title;
@@ -8547,9 +8882,14 @@ public sealed partial class TraceDocumentRowViewModel : ObservableObject
             ? "Document"
             : $"Document · {document.VersionText}";
         SourcePath = document.Source.FilePath;
+        Menu = menu;
         _select = select;
         SelectCommand = new RelayCommand(() => _select(this));
     }
+
+    /// <summary>Replaced when the Git status changes, because the enable states depend on it.</summary>
+    [ObservableProperty]
+    private TraceRowMenu? _menu;
 
     public string Id { get; }
     public string Title { get; }
@@ -8557,11 +8897,86 @@ public sealed partial class TraceDocumentRowViewModel : ObservableObject
     public string SourcePath { get; }
     public IRelayCommand SelectCommand { get; }
 
+    /// <summary>Same rail rule as items: the group's vertical line stops at the last row of the group.</summary>
+    [ObservableProperty]
+    private bool _isLastInGroup;
+
     public bool IsSelected
     {
         get => _isSelected;
         set => SetProperty(ref _isSelected, value);
     }
+}
+
+/// <summary>
+/// What a right click on a row offers. Row-level actions only: the toolbar and the panels already own
+/// project-wide commands, and duplicating those here would mean two entry points to maintain.
+/// </summary>
+public sealed class TraceRowMenu
+{
+    public TraceRowMenu(
+        string id,
+        string path,
+        Func<string, Task> open,
+        Func<string, Task>? delete,
+        Func<Task>? rescan,
+        Func<string, Task>? copy,
+        GitRowMenu? git = null)
+    {
+        OpenCommand = new AsyncRelayCommand(() => open(path));
+        DeleteCommand = delete is null ? null : new AsyncRelayCommand(() => delete(id));
+        RescanCommand = rescan is null ? null : new AsyncRelayCommand(rescan);
+        CopyIdCommand = new AsyncRelayCommand(() => copy?.Invoke(id) ?? Task.CompletedTask);
+        CopyPathCommand = new AsyncRelayCommand(() => copy?.Invoke(path) ?? Task.CompletedTask);
+        Git = git;
+    }
+
+    public IAsyncRelayCommand OpenCommand { get; }
+    public IAsyncRelayCommand? DeleteCommand { get; }
+    public IAsyncRelayCommand? RescanCommand { get; }
+    public IAsyncRelayCommand CopyIdCommand { get; }
+    public IAsyncRelayCommand CopyPathCommand { get; }
+
+    /// <summary>Null when no repository is open, which hides the Git block instead of disabling it.</summary>
+    public GitRowMenu? Git { get; }
+
+    public bool HasGit => Git is not null;
+
+    /// <summary>Bound to IsVisible so a row without a delete action does not show a dead entry.</summary>
+    public bool CanDelete => DeleteCommand is not null;
+}
+
+/// <summary>
+/// The Git entries of one row. Same actions as the Files pane, so a person who learned one menu knows
+/// the other; the only difference is that a row always means exactly one path.
+/// </summary>
+public sealed class GitRowMenu
+{
+    public GitRowMenu(string path, GitSession session)
+    {
+        var state = session.Status?.Find(path);
+        CommitCommand = new AsyncRelayCommand(() => session.CommitAsync([path]));
+        CompareCommand = new AsyncRelayCommand(() => session.CompareWithHeadAsync(path));
+        DiscardCommand = new AsyncRelayCommand(() => session.DiscardAsync([path]));
+        RemoveCommand = new AsyncRelayCommand(() => session.RemoveFromIndexAsync(path));
+        HistoryCommand = new AsyncRelayCommand(() => session.ShowHistoryAsync(path));
+
+        // Discard only makes sense for a tracked file with uncommitted work; everything else is left
+        // enabled and explains itself, because a disabled entry with no reason is worse than a message.
+        CanDiscard = state is { IsTracked: true };
+        StateText = state?.Describe ?? "Committed";
+    }
+
+    public IAsyncRelayCommand CommitCommand { get; }
+    public IAsyncRelayCommand CompareCommand { get; }
+    public IAsyncRelayCommand DiscardCommand { get; }
+    public IAsyncRelayCommand RemoveCommand { get; }
+    public IAsyncRelayCommand HistoryCommand { get; }
+
+    public bool CanDiscard { get; }
+
+    /// <summary>Shown as the header of the Git block: Modified, Added, Untracked, Committed.</summary>
+    public string StateText { get; }
 }
 
 /// <summary>One row of the module-style item table, projected from a <see cref="TraceTableRow"/>.</summary>

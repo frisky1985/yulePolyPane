@@ -447,6 +447,35 @@
                                     Classes.selected="{Binding IsSelected}"
                                     Command="{Binding SelectCommand}"
                                     ToolTip.Tip="{Binding SourcePath}">
+                              <Button.ContextFlyout>
+                                <MenuFlyout>
+                                  <MenuItem Header="Open source file" Command="{Binding Menu.OpenCommand}" />
+                                  <MenuItem Header="Copy ID" Command="{Binding Menu.CopyIdCommand}" />
+                                  <MenuItem Header="Copy path" Command="{Binding Menu.CopyPathCommand}" />
+                                  <Separator />
+                                  <MenuItem Header="Delete item"
+                                            IsVisible="{Binding Menu.CanDelete}"
+                                            Command="{Binding Menu.DeleteCommand}" />
+                                  <MenuItem Header="Rescan project" Command="{Binding Menu.RescanCommand}" />
+                                  <Separator IsVisible="{Binding Menu.HasGit}" />
+                                  <MenuItem Header="Commit this file to Git"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.CommitCommand}" />
+                                  <MenuItem Header="Compare with committed version"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.CompareCommand}" />
+                                  <MenuItem Header="Discard uncommitted changes"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            IsEnabled="{Binding Menu.Git.CanDiscard}"
+                                            Command="{Binding Menu.Git.DiscardCommand}" />
+                                  <MenuItem Header="Remove from Git (keep the file)"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.RemoveCommand}" />
+                                  <MenuItem Header="File history"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.HistoryCommand}" />
+                                </MenuFlyout>
+                              </Button.ContextFlyout>
                               <Grid ColumnDefinitions="18,*,Auto">
                                 <Panel Grid.Column="0">
                                   <Grid RowDefinitions="*,*">
@@ -492,15 +521,61 @@
                                     Classes.selected="{Binding IsSelected}"
                                     Command="{Binding SelectCommand}"
                                     ToolTip.Tip="{Binding SourcePath}">
-                              <StackPanel Spacing="0">
-                                <TextBlock Text="{Binding Id}"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding Subtitle}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           TextTrimming="CharacterEllipsis" />
-                              </StackPanel>
+                              <Button.ContextFlyout>
+                                <MenuFlyout>
+                                  <MenuItem Header="Open source file" Command="{Binding Menu.OpenCommand}" />
+                                  <MenuItem Header="Copy ID" Command="{Binding Menu.CopyIdCommand}" />
+                                  <MenuItem Header="Copy path" Command="{Binding Menu.CopyPathCommand}" />
+                                  <Separator />
+                                  <MenuItem Header="Rescan project" Command="{Binding Menu.RescanCommand}" />
+                                  <Separator IsVisible="{Binding Menu.HasGit}" />
+                                  <MenuItem Header="Commit this file to Git"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.CommitCommand}" />
+                                  <MenuItem Header="Compare with committed version"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.CompareCommand}" />
+                                  <MenuItem Header="Discard uncommitted changes"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            IsEnabled="{Binding Menu.Git.CanDiscard}"
+                                            Command="{Binding Menu.Git.DiscardCommand}" />
+                                  <MenuItem Header="Remove from Git (keep the file)"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.RemoveCommand}" />
+                                  <MenuItem Header="File history"
+                                            IsVisible="{Binding Menu.HasGit}"
+                                            Command="{Binding Menu.Git.HistoryCommand}" />
+                                </MenuFlyout>
+                              </Button.ContextFlyout>
+                              <Grid ColumnDefinitions="18,*,Auto">
+                                <Panel Grid.Column="0">
+                                  <Grid RowDefinitions="*,*">
+                                    <Border Grid.Row="0"
+                                            Width="1"
+                                            HorizontalAlignment="Center"
+                                            Background="{DynamicResource BorderBrush}" />
+                                    <Border Grid.Row="1"
+                                            Width="1"
+                                            HorizontalAlignment="Center"
+                                            Background="{DynamicResource BorderBrush}"
+                                            IsVisible="{Binding !IsLastInGroup}" />
+                                  </Grid>
+                                  <Border Width="9"
+                                          Height="1"
+                                          HorizontalAlignment="Right"
+                                          VerticalAlignment="Center"
+                                          Background="{DynamicResource BorderBrush}" />
+                                </Panel>
+                                <StackPanel Grid.Column="1" Spacing="0">
+                                  <TextBlock Text="{Binding Id}"
+                                             FontWeight="SemiBold"
+                                             TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding Subtitle}"
+                                             FontSize="11"
+                                             Foreground="{DynamicResource MutedTextBrush}"
+                                             TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                              </Grid>
                             </Button>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>

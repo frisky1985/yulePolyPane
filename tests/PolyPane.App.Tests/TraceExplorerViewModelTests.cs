@@ -285,10 +285,12 @@ public sealed class TraceExplorerViewModelTests
         await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
 
         var created = Assert.IsType<string>(viewModel.SelectedDocument?.Id);
-        var group = Assert.Single(viewModel.Groups, item => item.Name == "Documents");
-        var row = Assert.Single(group.Documents);
-        Assert.Equal(created, row.Id);
-        Assert.Equal("Documents  (1)", group.Header);
+        var row = Assert.Single(viewModel.Groups.SelectMany(group => group.Documents), item => item.Id == created);
+
+        // The doc takes the module of the selection it was created in, not a bucket of its own.
+        var owner = viewModel.Groups.First(group => group.Documents.Contains(row));
+        Assert.NotEqual("Documents", owner.Name);
+        Assert.Equal("SYS.1  (2)", owner.Header);
 
         // The row the maintainer could not find is also the row that just got created.
         Assert.True(row.IsSelected);
@@ -297,7 +299,7 @@ public sealed class TraceExplorerViewModelTests
         viewModel.TemplateTitle = "Second record";
         await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
 
-        Assert.Equal(2, Assert.Single(viewModel.Groups, item => item.Name == "Documents").Documents.Count);
+        Assert.Equal(2, viewModel.Groups.SelectMany(group => group.Documents).Count());
         row.SelectCommand.Execute(null);
 
         Assert.Equal(created, viewModel.SelectedDocument?.Id);
@@ -333,6 +335,128 @@ public sealed class TraceExplorerViewModelTests
         await viewModel.ScanAsync(temp.Root);
 
         Assert.Equal("Signed content changed after approval", viewModel.SignatureStatusText);
+    }
+
+    [AvaloniaFact]
+    public async Task A_document_filed_under_a_module_is_listed_inside_that_module()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "documents", "sys.1"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "documents", "sys.1", "DOC-SYS1-001.md"),
+            """
+            ```polypane-doc
+            {"id":"DOC-SYS1-001","title":"Plan","version":"v1.0","status":"Draft","owner":"qa"}
+            ```
+            """);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        var module = Assert.Single(viewModel.Groups, group => group.Name == "SYS.1");
+        var row = Assert.Single(module.Documents);
+        Assert.Equal("DOC-SYS1-001", row.Id);
+
+        // Nothing is left for a separate bucket: the module already is the bucket.
+        Assert.DoesNotContain(viewModel.Groups, group => group.Name == "Documents");
+    }
+
+    [AvaloniaFact]
+    public async Task Documents_and_items_share_one_rail_inside_a_module()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "documents", "sys.1"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "documents", "sys.1", "DOC-SYS1-001.md"),
+            """
+            ```polypane-doc
+            {"id":"DOC-SYS1-001","title":"Plan","version":"v1.0","status":"Draft","owner":"qa"}
+            ```
+            """);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        var module = Assert.Single(viewModel.Groups, group => group.Name == "SYS.1");
+        var item = Assert.Single(module.Nodes);
+
+        // The item's rail has to keep going, because a document hangs below it.
+        Assert.False(item.IsLastInGroup);
+        Assert.True(Assert.Single(module.Documents).IsLastInGroup);
+
+        // A module without documents still ends its rail at its own last item.
+        var neighbour = Assert.Single(viewModel.Groups, group => group.Name == "SYS.2");
+        Assert.Empty(neighbour.Documents);
+        Assert.True(Assert.Single(neighbour.Nodes).IsLastInGroup);
+    }
+
+    [AvaloniaFact]
+    public async Task A_typed_file_name_still_lands_in_the_module_folder()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+        viewModel.TemplateTitle = "Notes";
+        viewModel.TemplatePath = "my-notes.txt";
+        await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
+
+        // The module decides the folder; the typed name only decides the file name, and the
+        // extension is normalized to Markdown because anything else would never be scanned.
+        Assert.True(
+            File.Exists(Path.Combine(temp.Root, "documents", "sys.1", "my-notes.md")),
+            string.Join(" · ", Directory.EnumerateFiles(temp.Root, "*.md", SearchOption.AllDirectories)));
+    }
+
+    [AvaloniaFact]
+    public async Task A_row_menu_offers_the_actions_that_belong_to_that_row()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        Directory.CreateDirectory(Path.Combine(temp.Root, "documents", "sys.1"));
+        await File.WriteAllTextAsync(
+            Path.Combine(temp.Root, "documents", "sys.1", "DOC-SYS1-001.md"),
+            """
+            ```polypane-doc
+            {"id":"DOC-SYS1-001","title":"Plan","version":"v1.0","status":"Draft","owner":"qa"}
+            ```
+            """);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        var copied = new List<string>();
+        viewModel.CopyText = text =>
+        {
+            copied.Add(text);
+            return Task.CompletedTask;
+        };
+        await viewModel.ScanAsync(temp.Root);
+
+        var node = viewModel.Groups.SelectMany(group => group.Nodes).First();
+        Assert.NotNull(node.Menu);
+        Assert.True(node.Menu!.CanDelete);
+        await node.Menu.CopyIdCommand.ExecuteAsync(null);
+        await node.Menu.CopyPathCommand.ExecuteAsync(null);
+        Assert.Equal([node.Id, node.SourcePath], copied);
+
+        // Documents have no delete action yet, so the row must not show a dead entry.
+        var document = viewModel.Groups.SelectMany(group => group.Documents).First();
+        Assert.False(document.Menu!.CanDelete);
+        Assert.Null(document.Menu.DeleteCommand);
+        await document.Menu.CopyIdCommand.ExecuteAsync(null);
+        Assert.Equal(document.Id, copied[^1]);
     }
 
     [AvaloniaFact]

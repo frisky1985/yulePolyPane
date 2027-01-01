@@ -165,5 +165,8 @@ public sealed class TraceDeleteRoutingTests
             Task.FromResult<PaneTarget?>(null);
 
         public Task ShowComparisonAsync(FileComparisonResult result) => Task.CompletedTask;
+
+        public Task ShowGitHistoryAsync(string path, IReadOnlyList<PolyPane.Core.Traceability.GitHistoryEntry> entries) =>
+            Task.CompletedTask;
     }
 }

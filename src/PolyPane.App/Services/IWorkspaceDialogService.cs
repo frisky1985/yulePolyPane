@@ -14,4 +14,5 @@ public interface IWorkspaceDialogService
     Task<ConflictDecision> ShowConflictAsync(FileConflict conflict);
     Task<PaneTarget?> SelectTargetAsync(IReadOnlyList<PaneTarget> targets);
     Task ShowComparisonAsync(FileComparisonResult result);
+    Task ShowGitHistoryAsync(string path, IReadOnlyList<PolyPane.Core.Traceability.GitHistoryEntry> entries);
 }
