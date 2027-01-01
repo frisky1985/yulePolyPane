@@ -123,6 +123,18 @@ internal static class TracePublicationModel
                 [3, 2, 6],
                 "Requirements")));
         sections.Add(Section(
+            "Requirement confirmation records",
+            $"{ReqGenExport.Summary(package.Confirmations)}. Records are read from .polypane/trace/reqgen " +
+            "at export time; the frozen baseline stays the source of the requirement text. A requirement " +
+            "without a record is listed as such and is never treated as confirmed.",
+            true,
+            new TracePublicationParagraph(ReqGenExport.Summary(package.Confirmations)),
+            Table(
+                ReqGenExport.Headers,
+                ReqGenExport.Cells(package.Confirmations),
+                [3, 1, 2, 3, 2, 3, 3, 3, 1, 4],
+                "Requirements and their confirmation")));
+        sections.Add(Section(
             "Managed documents",
             string.Empty,
             true,

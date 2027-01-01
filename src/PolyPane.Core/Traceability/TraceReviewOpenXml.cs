@@ -92,6 +92,7 @@ internal static class TraceReviewOpenXml
         AddSheet(workbookPart, sheets, "Evidence", TraceReviewEvidence.EvidenceHeaders(), TraceReviewEvidence.EvidenceRows(package));
         AddSheet(workbookPart, sheets, "Coverage", CoverageHeaders, TraceReviewContent.CoverageRows(package));
         AddSheet(workbookPart, sheets, "Documents", DocumentHeaders, TraceReviewContent.DocumentRows(package));
+        AddSheet(workbookPart, sheets, "Confirmations", ReqGenExport.Headers, ReqGenExport.Cells(package.Confirmations));
         AddSheet(workbookPart, sheets, "Items", ItemHeaders, TraceReviewContent.ItemRows(package));
         AddSheet(workbookPart, sheets, "Links", LinkHeaders, TraceReviewContent.LinkRows(package));
         AddSheet(workbookPart, sheets, "Chains", ChainHeaders, TraceReviewContent.ChainRows(package));

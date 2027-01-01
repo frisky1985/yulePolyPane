@@ -28,6 +28,9 @@ public sealed record TraceReqifManifest
     public required int SkippedRelationCount { get; init; }
     public required bool SelfVerified { get; init; }
     public required IReadOnlyList<TraceReqifFile> Files { get; init; }
+
+    /// <summary>Confirmation summary read at export time; the XML itself is unchanged.</summary>
+    public TraceExportConfirmations? Confirmations { get; init; }
 }
 
 public sealed record TraceReqifExportResult(
@@ -59,9 +62,7 @@ public sealed class TraceReqifExporter
     };
 
     private static readonly UTF8Encoding Utf8 = new(false);
-    private readonly string _projectRoot;
-
-    public TraceReqifExporter(string projectRoot)
+    private readonly string _projectRoot;    public TraceReqifExporter(string projectRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
         _projectRoot = Path.GetFullPath(projectRoot);
@@ -127,8 +128,19 @@ public sealed class TraceReqifExporter
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            var files = new List<TraceReqifFile>(2);
-            foreach (var name in new[] { "trace.reqif", "reqif-mapping.csv" })
+            var confirmations = ReqGenExport.Rows(
+                baseline,
+                await new ReqGenStore(_projectRoot).ReadAllAsync(cancellationToken).ConfigureAwait(false));
+            var confirmationPath = Path.Combine(temporary, "confirmations.csv");
+            await File.WriteAllTextAsync(
+                    confirmationPath,
+                    ReqGenExport.RenderCsv(confirmations),
+                    Utf8,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            var files = new List<TraceReqifFile>(3);
+            foreach (var name in new[] { "trace.reqif", "reqif-mapping.csv", "confirmations.csv" })
             {
                 var bytes = await File.ReadAllBytesAsync(Path.Combine(temporary, name), cancellationToken)
                     .ConfigureAwait(false);
@@ -151,7 +163,8 @@ public sealed class TraceReqifExporter
                 RelationCount = projection.Relations.Count,
                 SkippedRelationCount = projection.SkippedRelationCount,
                 SelfVerified = verification.IsValid,
-                Files = files
+                Files = files,
+                Confirmations = ReqGenExport.Summarize(confirmations)
             };
             var manifestPath = Path.Combine(temporary, "manifest.json");
             await File.WriteAllTextAsync(

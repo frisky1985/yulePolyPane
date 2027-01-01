@@ -1,0 +1,107 @@
+# 需求确认记录复核指南
+
+- 适用对象：由 PolyPane 生成/确认的需求类条目（`StakeholderRequirement`、`SystemRequirement`、`SoftwareRequirement`、`HardwareRequirement`）
+- 目标读者：外部审核员、ASPICE 接口人、项目质量负责人
+- 关联规格：`docs/staging/specs/2027-01-01-ai-requirements-authoring.md`
+
+本指南只描述**已经落盘**的证据形态与复核方法。工具不替审核员下结论：它只保证「谁在什么时候确认了哪一版文字」这件事可以被独立验证。
+
+## 1. 证据在哪里
+
+| 证据 | 位置 | 是否随仓库提交 |
+| --- | --- | --- |
+| 需求正文（含 `polypane` 条目块与 `polypane-doc` 文档块） | `requirements/<process>/<ID>.md` | 是 |
+| 确认记录（有序数组，最后一条为当前有效） | `.polypane/trace/reqgen/<ID>.json` | 是 |
+| 审计链（`requirement.confirm` / `requirement.reject`） | `.polypane/trace/audit.jsonl` | 是 |
+| 闸门配置（可选，用于把 `reqgen.*` 提级为阻断项） | `.polypane/trace/gate.json` | 是 |
+| 需求获取会话（工作过程，不是证据） | `.polypane/trace/reqgen/sessions/<sessionId>.json` | 默认否 |
+
+会话文件缺失不影响复核：审核依赖的是记录与审计链，对话原文只留在本地。
+
+## 2. 记录字段
+
+| 字段 | 含义 |
+| --- | --- |
+| `schema` | 固定为 `polypane.reqgen/1`；不认识的版本按错误处理，绝不猜测 |
+| `requirementId` / `process` | 需求标识与所属过程 |
+| `sessionId` | 该需求来自哪次获取会话（手工录入时可能为空） |
+| `model` | 模型标识；`manual` 表示人工填写槽位、没有模型参与 |
+| `templateVersion` | 提示模板版本，例如 `requirement-elicitation/1` |
+| `turns` | 会话中该候选出现的轮次 |
+| `generatedBy` | `ai` 或 `manual`，与 `model` 互证 |
+| `decisions[]` | 有序决定：`turn`、`decision`（`accepted`/`edited`/`rejected`）、`contentHash`、`by`、`at`、`reason` |
+| `confirmedBy` / `confirmedAt` | 作出接受决定的人与时间；被驳回的版本为空 |
+| `contentHash` | 确认人看到的**需求槽位内容**哈希 |
+| `documentHash` | 确认人看到的**需求正文 + `polypane` 条目块**哈希（不含 `polypane-doc` 生命周期块），用于发现落盘后的正文改动 |
+| `documentFileHash` | 落盘时整文哈希（含 `polypane-doc`），只用于写入前拒绝覆盖他人改动 |
+| `links` | 父级条目；AI 只能建议，链接必须指向已存在的条目 |
+
+## 3. 三个哈希的差别
+
+- `contentHash`：把槽位（`id`、`kind`、`title`、`description`、`acceptance`、`verification`、`process`、`owner`、`links`、`rationale`）按固定顺序拼接后的 SHA-256。改动需求文字，它一定变；文件重排格式，它不变。
+- `documentHash`：需求正文与 `polypane` 条目块的 SHA-256，**排除 `polypane-doc` 块**。可行性与否只看它：把文档从 `Draft` 提升为 `Approved`、或改 `polypane-doc` 的版本号，只动生命周期块，不会让确认失效——审批与确认是两件事。
+- `documentFileHash`：文件字节的 SHA-256，包含 `polypane-doc`。它不用于判定确认有效性，只用于「写入前拒绝覆盖」：有人在你确认后又改了文件（哪怕只是审批状态），下次确认会中止并提示重扫。
+
+判定：`documentHash` 与当前文件的 `documentHash`（同样排除 `polypane-doc`）相等 → 正文就是被确认的版本；不等 → 记录标记为 `reqgen.stale`。
+
+## 4. 复核一条需求的步骤
+
+1. 打开 `requirements/<process>/<ID>.md`，核对 `id`、`processes`、`owner`、`verification` 与标题。
+2. 计算文件的 `documentHash`（正文 + `polypane` 条目块，排除 `polypane-doc`），与 `.polypane/trace/reqgen/<ID>.json` 中**最后一条**记录的 `documentHash` 比较。
+3. 逐条看 `decisions`：出现 `rejected` 时必须带 `reason`；出现 `edited` 说明确认人改过正文或验收准则（`id`/`process`/`owner` 的改动按新建条目处理，不会改写旧记录）。
+4. 确认 `confirmedBy` 是具名人员，且时间与审计链中对应的 `requirement.confirm` 条目一致。
+5. 读 `model` 与 `templateVersion`：`manual` 说明没有模型参与；否则记录的是模型标识与模板版本，可用于判断历史可比性。
+6. 看 `links`：为空表示尚未建立父级追溯；链接不会由模型自动创建。
+7. 对照判定表：
+
+| 现象 | 判定 |
+| --- | --- |
+| 有记录，最后一条 `accepted`/`edited`，`documentHash` 与文件一致 | 已确认，正文未变（`polypane-doc` 的审批状态变化不影响此项） |
+| 有记录，但 `documentHash` 与文件不符 | 正文被改过（`reqgen.stale`），需要重新确认 |
+| 最后一条 `rejected` | 当前磁盘文字不是被确认的版本（`reqgen.rejected`） |
+| 没有任何记录 | 未经确认（`reqgen.missing`），不能作为过程证据 |
+| 记录缺失且会话文件也没有 | 允许：会话默认不提交；但该需求仍视为未确认 |
+
+## 5. 验证证据链
+
+只读闸门（审计链、锚定、审批签名、追溯缺口，以及三条 `reqgen.*` 规则）：
+
+```bash
+dotnet run --project src/PolyPane.Verify -- <project-root>
+# 机器可读
+dotnet run --project src/PolyPane.Verify -- <project-root> --json
+```
+
+退出码：`0` 无阻断项，`1` 有阻断项，`2` 检查无法执行。
+
+默认三条 `reqgen.*` 规则是 **warning**。要把「需求无确认记录」升级为发布阻断项，在 `.polypane/trace/gate.json` 中显式声明：
+
+```json
+{
+  "severity": {
+    "reqgen.missing": "error",
+    "reqgen.stale": "error",
+    "reqgen.rejected": "error"
+  }
+}
+```
+
+审计链自检：`audit.jsonl` 每行都包含 `sequence`、`previousHash`、`hash`，任何改写、删除或插入都会让后续行校验失败，闸门报告 `audit.chain`。确认动作在链条断裂时会直接拒绝执行，不会污染链条。
+
+## 6. 导出包里的位置
+
+| 导出 | 位置 |
+| --- | --- |
+| HTML / DOCX / PDF | 「Requirement confirmation records」小节：统计句 + 逐条表格（需求、决定、确认人、时间、模型、模板、内容哈希、文件哈希、决定数、说明） |
+| XLSX | `Confirmations` 工作表 |
+| ReqIF | XML 不变；旁挂 `confirmations.csv`（同样的列），manifest 里有统计与哈希 |
+| 所有包的 `manifest.json` | `confirmations` 字段：`requirements`、`confirmed`、`rejected`、`missing`、`sha256`（表格内容的哈希，说明导出时包含的是哪一版记录） |
+
+没有记录的需求会在表里显式列成 `no record`，不会被省略——审核员应当看到「缺失」，而不是从更短的表里推断缺失。
+
+## 7. 明确的局限
+
+1. 确认记录是本地防篡改证据，不是身份签名。要证明「是谁的密钥确认的」，需走 SUP.7 审批签名（`document.sign`，ECDSA + 信任列表）。
+2. 记录不含提示词原文与完整对话，只留模板版本、模型、轮次与哈希；对话正文留在本地会话文件里。
+3. 导出在**导出时**读取记录，而基线冻结的是需求文本；两者的关系由 `manifest.json` 中的 `confirmations.sha256` 说明。
+4. 记录本身不被基线哈希覆盖；把记录纳入基线是后续里程碑的事，当前以闸门规则 + 审计链兜底。

@@ -52,6 +52,7 @@ public sealed record TraceReviewExportManifest
     public string ProcessEvidenceSha256 { get; init; } = string.Empty;
     public TraceProcessEvidenceSummary? ProcessEvidence { get; init; }
     public TraceReviewExportVerification? Verification { get; init; }
+    public TraceExportConfirmations? Confirmations { get; init; }
 }
 
 public sealed record TraceReviewExportResult(
@@ -80,6 +81,12 @@ public sealed record TraceReviewPackage
 
     /// <summary>Project folder used to validate imported verification attachments.</summary>
     public string ProjectRoot { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Confirmation records read at export time. The baseline stays the frozen content; the rows are
+    /// labelled with their own digest in the manifest so a reader can see what was included.
+    /// </summary>
+    public IReadOnlyList<TraceReviewConfirmation> Confirmations { get; init; } = [];
 
     public IReadOnlyList<TraceVerificationRun> VerificationRuns => Baseline.VerificationRuns;
 }
@@ -136,7 +143,13 @@ public sealed class TraceReviewExporter
             .Where(session => !session.IsOpen &&
                               string.Equals(session.BaselineContentHash, baseline.ContentHash, StringComparison.Ordinal))
             .ToList();
-        var package = TraceReviewContent.Load(_projectRoot, baseline, exportedAt) with { Reviews = reviews };
+        var package = TraceReviewContent.Load(_projectRoot, baseline, exportedAt) with
+        {
+            Reviews = reviews,
+            Confirmations = ReqGenExport.Rows(
+                baseline,
+                await new ReqGenStore(_projectRoot).ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        };
         Directory.CreateDirectory(ExportsRoot);
         var packageName = CreatePackageName(baseline.BaselineId, exportedAt);
         var destination = Path.Combine(ExportsRoot, packageName);
@@ -215,7 +228,8 @@ public sealed class TraceReviewExporter
                 ExecutionContextHash = TraceReviewContent.ExecutionContextDigest(package),
                 ProcessEvidenceSha256 = TraceReviewContent.ProcessEvidenceDigest(package),
                 ProcessEvidence = TraceReviewContent.ProcessEvidenceSummary(package),
-                Verification = CreateVerificationSummary(package)
+                Verification = CreateVerificationSummary(package),
+                Confirmations = ReqGenExport.Summarize(package.Confirmations)
             };
             var manifestPath = Path.Combine(temporary, "manifest.json");
             await File.WriteAllTextAsync(

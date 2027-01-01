@@ -24,7 +24,7 @@ public sealed class TraceReqifExportTests
         Assert.Equal(2, result.RelationCount);
         Assert.Equal(1, result.SkippedRelationCount);
         Assert.Equal(
-            ["reqif-mapping.csv", "trace.reqif"],
+            ["confirmations.csv", "reqif-mapping.csv", "trace.reqif"],
             result.Files.Select(file => file.Name).OrderBy(name => name, StringComparer.Ordinal));
         Assert.StartsWith("reqif-", Path.GetFileName(result.DirectoryPath), StringComparison.Ordinal);
 

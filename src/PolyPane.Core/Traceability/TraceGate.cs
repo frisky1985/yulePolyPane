@@ -112,13 +112,16 @@ public static class TraceGate
             }
         }
 
-        var graph = TraceGraphBuilder.Build(await new MarkdownTraceScanner().ScanAsync(root, cancellationToken)
-            .ConfigureAwait(false));
+        var scan = await new MarkdownTraceScanner().ScanAsync(root, cancellationToken).ConfigureAwait(false);
+        var graph = TraceGraphBuilder.Build(scan);
         var gaps = graph.Diagnostics.Count(diagnostic => TraceGapCodes.IsGap(diagnostic.Code));
         if (gaps > 0)
         {
             findings.Add(TraceGateFinding.Error("trace.gaps", $"{gaps} trace gap(s) remain."));
         }
+
+        findings.AddRange(
+            await ReqGenGate.EvaluateAsync(root, scan, cancellationToken).ConfigureAwait(false));
 
         return new TraceGateReport { Root = root, Findings = findings };
     }

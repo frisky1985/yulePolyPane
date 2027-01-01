@@ -10,7 +10,7 @@ var root = args.FirstOrDefault(argument => !argument.StartsWith("--", StringComp
 if (args.Any(argument => argument is "--help" or "-h"))
 {
     Console.WriteLine("Usage: PolyPane.Verify [project-root] [--json]");
-    Console.WriteLine("Checks the audit chain, its anchor, approval signatures and trace gaps.");
+    Console.WriteLine("Checks the audit chain, its anchor, approval signatures, trace gaps and requirement confirmation records.");
     return 0;
 }
 
