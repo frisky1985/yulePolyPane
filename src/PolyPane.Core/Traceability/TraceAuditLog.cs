@@ -23,6 +23,7 @@ public static class TraceAuditActions
     public const string DocumentTransition = "document.transition";
     public const string DocumentDraft = "document.draft";
     public const string DocumentSkeleton = "document.skeleton";
+    public const string DocumentSign = "document.sign";
     public const string FeishuSync = "feishu.sync";
     public const string FeishuReconcile = "feishu.reconcile";
     public const string FeishuDocs = "feishu.docs";

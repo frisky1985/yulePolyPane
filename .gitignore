@@ -20,3 +20,6 @@ demos/
 .release-build/
 .release-tools/
 .uitest/
+
+# Locally generated signing keys must never leave the machine.
+.polypane/trace/keys/

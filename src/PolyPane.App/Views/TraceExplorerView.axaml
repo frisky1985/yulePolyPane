@@ -2506,6 +2506,19 @@
                                    Text="{Binding DocumentLifecycleNotice}"
                                    TextWrapping="Wrap" />
                         <WrapPanel>
+                          <TextBlock Margin="0,0,8,0"
+                                     VerticalAlignment="Center"
+                                     MaxWidth="360"
+                                     FontSize="10"
+                                     Foreground="{DynamicResource MutedTextBrush}"
+                                     IsVisible="{Binding HasSignatureStatus}"
+                                     Text="{Binding SignatureStatusText}"
+                                     TextWrapping="Wrap" />
+                          <Button Content="Sign approval"
+                                  Command="{Binding SignApprovalCommand}"
+                                  ToolTip.Tip="Sign the current content and lifecycle state with this project's local key. Creates the key on first use; the public key is committed, the private one stays local." />
+                        </WrapPanel>
+                        <WrapPanel>
                           <Button x:Name="AiAskButton"
                                   Content="Ask AI"
                                   Command="{Binding ShowAiPanelCommand}"

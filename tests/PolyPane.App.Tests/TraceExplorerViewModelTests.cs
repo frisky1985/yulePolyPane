@@ -305,6 +305,37 @@ public sealed class TraceExplorerViewModelTests
     }
 
     [AvaloniaFact]
+    public async Task Signing_an_approval_turns_a_declared_approval_into_a_verifiable_one()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.ShowDocumentTemplateCommand.Execute(null);
+        viewModel.TemplateTitle = "Review record";
+        await viewModel.CreateFromTemplateCommand.ExecuteAsync(null);
+
+        Assert.Equal("Not signed", viewModel.SignatureStatusText);
+
+        viewModel.LifecycleActor = "张工";
+        await viewModel.SignApprovalCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Signed by 张工", viewModel.SignatureStatusText);
+        Assert.True(File.Exists(Path.Combine(temp.Root, ".polypane", "trace", "keys", "local.pem")));
+
+        // Editing the signed content must surface, not silently keep the old "signed" claim.
+        var path = viewModel.SelectedDocument!.Document.Source.FilePath;
+        await File.AppendAllTextAsync(path, "\nOne more line.\n");
+        await viewModel.ScanAsync(temp.Root);
+
+        Assert.Equal("Signed content changed after approval", viewModel.SignatureStatusText);
+    }
+
+    [AvaloniaFact]
     public async Task V_model_controls_are_wired_in_the_views()
     {
         using var temp = new TempDirectory();

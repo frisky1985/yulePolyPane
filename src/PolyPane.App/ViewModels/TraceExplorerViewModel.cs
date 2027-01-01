@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DocumentFormat.OpenXml.Packaging;
@@ -400,6 +401,13 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _configurationText = string.Empty;
+
+    /// <summary>Result of checking the newest approval signature against the bytes on disk.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSignatureStatus))]
+    private string _signatureStatusText = string.Empty;
+
+    public bool HasSignatureStatus => !string.IsNullOrWhiteSpace(SignatureStatusText);
 
     [ObservableProperty]
     private string _evidenceTitle = "No evidence package built";
@@ -6640,6 +6648,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             LifecycleApprovalId = string.Empty;
             LifecycleApprovedAt = string.Empty;
             EvidenceDraftId = string.Empty;
+            SignatureStatusText = string.Empty;
             return;
         }
 
@@ -6657,10 +6666,134 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         DocumentLifecycleMessage = document.Supersedes.Length > 0
             ? $"Supersedes {document.Supersedes}."
             : string.Empty;
+        RefreshSignatureStatus();
     }
 
     partial void OnDocumentLifecycleMessageChanged(string value) =>
         HasDocumentLifecycleMessage = !string.IsNullOrWhiteSpace(value);
+
+    /// <summary>
+    /// A signature only means something if it still covers the bytes on disk, so this is recomputed
+    /// on every selection change rather than cached.
+    /// </summary>
+    private void RefreshSignatureStatus()
+    {
+        SignatureStatusText = DescribeSignature(SelectedDocument?.Document);
+    }
+
+    private string DescribeSignature(SupDocument? document)
+    {
+        if (document is null || _scannedRoot.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        string content;
+        try
+        {
+            content = File.ReadAllText(document.Source.FilePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"Signature unknown: {exception.Message}";
+        }
+
+        var store = new TraceApprovalStore(_scannedRoot);
+        var check = TraceApprovalVerifier.Check(
+            store.ReadLatest(document.Id),
+            content,
+            store.LoadTrustedKeys());
+        return check.Status switch
+        {
+            TraceSignatureStatus.Verified => DescribeVerified(store, document.Id),
+            TraceSignatureStatus.Stale => "Signed content changed after approval",
+            TraceSignatureStatus.Unverified => "Signed by an unregistered key",
+            TraceSignatureStatus.Invalid => $"Signature does not verify: {check.Problem}",
+            _ => document.IsApproved ? "Approval declared, not signed" : "Not signed"
+        };
+    }
+
+    private static string DescribeVerified(TraceApprovalStore store, string documentId)
+    {
+        var record = store.ReadLatest(documentId);
+        var claim = record is null ? null : TraceApprovalClaims.TryParse(record.Payload);
+        if (claim is null)
+        {
+            return "Signed";
+        }
+
+        var name = store.TrustedKeyName(claim.KeyId) ?? claim.Actor;
+        var shortKey = claim.KeyId[..Math.Min(8, claim.KeyId.Length)];
+        return $"Signed by {name} ({shortKey}) · {claim.At}";
+    }
+
+    /// <summary>
+    /// Signs the current content and lifecycle state. Creates the project key on first use so the
+    /// button does not dead-end on a fresh checkout.
+    /// </summary>
+    [RelayCommand]
+    private async Task SignApprovalAsync()
+    {
+        if (SelectedDocument is not { } selected || _scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        var document = _documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, selected.Id));
+        if (document is null)
+        {
+            SignatureStatusText = "The selected document is no longer present in the scan.";
+            return;
+        }
+
+        try
+        {
+            SignatureStatusText = await SignDocumentAsync(document).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or CryptographicException or ArgumentException)
+        {
+            SignatureStatusText = $"The approval could not be signed: {exception.Message}";
+            _reportStatus(SignatureStatusText);
+            return;
+        }
+
+        _reportStatus($"{document.Id}: {SignatureStatusText}");
+        await TryAuditAsync(TraceAuditActions.DocumentSign, document.Id, "signed approval");
+        await RefreshAuditAsync();
+    }
+
+    private async Task<string> SignDocumentAsync(SupDocument document)
+    {
+        var store = new TraceApprovalStore(_scannedRoot);
+        var created = !store.HasLocalKey;
+        using var key = created ? store.CreateLocalKey(SignerName(document)) : store.TryLoadLocalKey();
+        if (key is null)
+        {
+            return "The local signing key could not be read.";
+        }
+
+        var text = await ReadTextAsync(document.Source.FilePath).ConfigureAwait(true);
+        var claim = new TraceApprovalClaim
+        {
+            DocumentId = document.Id,
+            Version = document.Version,
+            ContentHash = TraceApprovalClaims.ContentHash(text.Text),
+            Decision = document.Status.ToString(),
+            Actor = string.IsNullOrWhiteSpace(LifecycleActor) ? key.KeyId : LifecycleActor.Trim(),
+            At = DateTimeOffset.UtcNow.ToString("O"),
+            KeyId = key.KeyId
+        };
+        var payload = TraceApprovalClaims.Canonicalize(claim);
+        await store.AppendAsync(new TraceApprovalRecord(payload, key.Sign(payload))).ConfigureAwait(true);
+        RefreshSignatureStatus();
+        return created ? $"{SignatureStatusText} · new key created" : SignatureStatusText;
+    }
+
+    private string SignerName(SupDocument document) =>
+        !string.IsNullOrWhiteSpace(LifecycleActor) ? LifecycleActor.Trim() : document.Owner.Length > 0
+            ? document.Owner
+            : Environment.UserName;
 
     [RelayCommand]
     private async Task ApplyDocumentTransitionAsync(string? transition)
@@ -6738,6 +6871,25 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         DocumentLifecycleMessage =
             $"{id}: {result.From} → {result.To}. Declared actor: {LifecycleActor.Trim()}.";
         _reportStatus(DocumentLifecycleMessage);
+
+        // A project that has a signing key should not need a second click to make the approval
+        // verifiable; one without a key keeps recording a declared approval, as it always did.
+        if (result.To is SupDocumentStatus.Approved or SupDocumentStatus.Released &&
+            _documents.FirstOrDefault(item => TraceIdentity.IsSameId(item.Id, id)) is { } approved &&
+            new TraceApprovalStore(_scannedRoot).HasLocalKey)
+        {
+            try
+            {
+                await SignDocumentAsync(approved).ConfigureAwait(true);
+                _reportStatus($"{DocumentLifecycleMessage} {SignatureStatusText}");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                                 or CryptographicException or ArgumentException)
+            {
+                SignatureStatusText = $"The approval could not be signed: {exception.Message}";
+                _reportStatus(SignatureStatusText);
+            }
+        }
         await TryAuditAsync(
             TraceAuditActions.DocumentTransition,
             id,
