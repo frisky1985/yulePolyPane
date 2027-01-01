@@ -1,0 +1,74 @@
+# Process tree icons, and what "the folder scheme" means across the app
+
+Status: implemented, awaiting real-display verification
+Scope: `MainWindow.axaml` (Processes panel), `ProcessGroupViewModel`, `TraceNodeViewModel`,
+and the conformance list at the end that ties today's four decisions back to code.
+
+## Problem
+
+The authoring work put a folder glyph on the one field that picks a file, but the Processes panel —
+the only place in the app that already lists **modules with their items** — stayed text-only. After
+choosing the folder variant in the demo, the expected result was a tree where `SYS.1` reads as a
+folder and `STKH-001` reads as a file. Only the card icon landed, so the visible half of the
+decision was missing.
+
+## Design
+
+### What each row is
+
+`TraceExplorerViewModel.Groups` is a plain two-level list: a `ProcessGroupViewModel` per process
+(`Header` = `SYS.1 (1)`, coming from `TraceProcessRule.Process` and the member count) and its
+`TraceNodeViewModel` items.
+
+That maps one-to-one onto the filesystem for items: `DefaultItemPath` files every item under
+`requirements/<process>/`, so a module really is the folder that contains its item files. Since the
+document scheme moved to `documents/<process>/`, the module is now two folders — but the group still
+is "the place this module's files live", which is what a folder glyph claims.
+
+### The glyphs
+
+| Row | Glyph | Brush |
+| --- | --- | --- |
+| Module group header | 13 px folder outline | `FolderBrush` (`#D8A128` dark, `#C58A1A` light) |
+| Item | 11 px document page outline | `MutedTextBrush` |
+
+Both are `Path` outlines over the existing geometry, at the panel's own type scale (header 11 px,
+item ID semi-bold). No new resource: `FolderBrush` has existed in both themes since the sidebar
+folder button, and that button uses the same outline family, so the glyph reads as the same idea.
+
+The glyphs are inline on the elements rather than a shared style because `MainWindow.axaml` already
+carries its sizes inline for this panel; adding two `Path` entries is smaller than a style block plus
+two class names.
+
+### Deliberately not a TreeView
+
+The panel keeps its `ItemsControl` shape. Turning it into a `TreeView` would change keyboard
+navigation, selection semantics and the gap badge layout, none of which were asked for. The icons
+are the accepted change; the control stays.
+
+## Conformance: today's decisions against the code
+
+| # | Decision (owner) | Where it lives | Check |
+| --- | --- | --- | --- |
+| 1 | AI panel: unpinned panel auto-hides on blur, 350 ms grace | `TraceExplorerView.axaml.cs` `AiHideGrace` + `DispatcherTimer`; guard in `HideAiPanelOnBlur` | `An_unpinned_panel_hides_once_focus_moves_away`, `A_pinned_panel_ignores_focus_loss`, `A_panel_waiting_for_an_answer_ignores_focus_loss` |
+| 2 | Both closing paths keep the right-edge `AI` tab | `IsAiEdgeTabVisible` (`!IsAiPanelOpen && HasAi`), `AiEdgeTab` button | `The_edge_tab_needs_a_closed_panel_and_a_configured_model`, `The_pin_button_and_edge_tab_are_wired_to_the_panel` |
+| 3 | Pin is a toggle and is remembered | `IsAiPinned` ↔ `AppSettings.AiPanelPinned` through `ApplyAdditionalSettings` / `CaptureAdditionalSettings` | `The_pin_button_and_edge_tab_are_wired_to_the_panel` (round trip asserted through the view) |
+| 4 | New item/doc prefills identifier, kind, process and file from the selected module | `ApplyItemPrefill`, `CurrentAuthoringProcess`, `KindForProcess`, `TraceIdSequence` | `New_items_prefill_the_identifier_and_the_file_of_the_selected_module`, `Switching_the_selection_moves_the_prefill_to_the_other_module` |
+| 5 | Prefix is learned from the module, numbers never reused, whole-project max + 1 | `TraceIdSequence.NextItemId` | 6 Core tests in `TraceIdSequenceTests` |
+| 6 | Documents are filed per module: `documents/<process>/DOC-<PROCESS>-NNN.md` (scheme A) | `TraceDocumentTemplateRequest.Process`, `DefaultDocumentPath` → `ProcessFolder` | `New_documents_prefill_the_module_folder_and_its_own_sequence`, `Document_defaults_into_the_module_folder_when_a_process_is_set` |
+| 7 | A colliding identifier is a visible state, not an error after Create | `IsTemplateIdDuplicate`, `TemplateIdWarning`, `CanCreateFromTemplate`, `TextBox.invalid` | `An_identifier_that_already_exists_blocks_the_create`, `A_document_identifier_is_checked_against_documents_too` |
+| 8 | Folder + file glyphs on the module tree | `MainWindow.axaml` Processes panel (this change) | compiled bindings; real display pending |
+| 9 | UI work is verified by the maintainer from a Windows portable package before any Release | `AGENTS.md` → 验收包 | this session: package rebuilt after each change |
+
+## Verification
+
+- `dotnet build PolyPane.slnx -c Release`: 0 warnings, 0 errors.
+- `dotnet test PolyPane.slnx -c Release`: 757 passed, 1 platform-skipped, 0 failed.
+- The Processes panel lives in `MainWindow.axaml`, which needs a scanned project and the full window
+  view model to render, so this change is covered by the compiled bindings plus the maintainer's
+  real-display pass on the portable package rather than by a new headless test.
+
+## Open item
+
+Real-display check of the two glyphs in the Processes panel: 13 px amber folder and 11 px muted page
+at the sidebar's font size, in both themes. Nothing else in this change is unverified.
