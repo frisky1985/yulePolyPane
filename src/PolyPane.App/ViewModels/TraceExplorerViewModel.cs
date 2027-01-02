@@ -412,6 +412,20 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     public bool HasSignatureStatus => !string.IsNullOrWhiteSpace(SignatureStatusText);
 
+    /// <summary>
+    /// Requirement confirmation is the one fact a reviewer cannot infer from the item itself: a
+    /// requirement can be complete, linked and still be unconfirmed, or confirmed in a way nobody can
+    /// prove. Shown only for requirement kinds, recomputed on every selection.
+    /// </summary>
+    [ObservableProperty]
+    private bool _hasRequirementConfirmation;
+
+    [ObservableProperty]
+    private string _requirementConfirmationStatus = string.Empty;
+
+    [ObservableProperty]
+    private string _requirementConfirmationDetail = string.Empty;
+
     [ObservableProperty]
     private string _evidenceTitle = "No evidence package built";
 
@@ -6959,6 +6973,76 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         HasDocumentLifecycleMessage = !string.IsNullOrWhiteSpace(value);
 
     /// <summary>
+    /// Reads the newest confirmation record for the selected requirement and re-verifies it. The check
+    /// runs on selection rather than on demand because the answer depends on bytes on disk that can
+    /// change outside the app.
+    /// </summary>
+    private void RefreshRequirementConfirmation(TraceNodeViewModel? node)
+    {
+        if (node is null || _scannedRoot.Length == 0 || !ReqGenGate.IsRequirementKind(node.Node.Kind))
+        {
+            HasRequirementConfirmation = false;
+            RequirementConfirmationStatus = string.Empty;
+            RequirementConfirmationDetail = string.Empty;
+            return;
+        }
+
+        HasRequirementConfirmation = true;
+        RequirementConfirmationStatus = "Confirmation: checking…";
+        RequirementConfirmationDetail = string.Empty;
+        _ = LoadRequirementConfirmationAsync(node);
+    }
+
+    private async Task LoadRequirementConfirmationAsync(TraceNodeViewModel node)
+    {
+        string status;
+        string detail;
+        try
+        {
+            var check = await ReqGenRecordCheck.VerifyAsync(_scannedRoot, node.Id).ConfigureAwait(true);
+            if (!TraceIdentity.IsSameId(SelectedNode?.Id, node.Id))
+            {
+                return;
+            }
+
+            status = $"Confirmation: {check.Detail}";
+            detail = check.HasRecord
+                ? $"{ReqGenSignatureVerifier.Label(check.Status)} · {ReqGenStore.FolderName}/" +
+                  $"{TraceIdentity.Normalize(node.Id)}.json" +
+                  (check.KeyId.Length > 0 ? $" · key {check.KeyId[..Math.Min(8, check.KeyId.Length)]}" : string.Empty) +
+                  (check.At.Length > 0 ? $" · {check.At}" : string.Empty)
+                : "No record under .polypane/trace/reqgen; confirming it would create one.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidDataException)
+        {
+            if (!TraceIdentity.IsSameId(SelectedNode?.Id, node.Id))
+            {
+                return;
+            }
+
+            status = $"Confirmation: the record cannot be read ({exception.Message})";
+            detail = string.Empty;
+        }
+
+        RequirementConfirmationStatus = status;
+        RequirementConfirmationDetail = detail;
+    }
+
+    /// <summary>The same check the auditor's CLI runs, so "re-check" never means something different.</summary>
+    [RelayCommand]
+    private Task VerifyRequirementConfirmationAsync()
+    {
+        if (SelectedNode is not { } node)
+        {
+            return Task.CompletedTask;
+        }
+
+        RequirementConfirmationStatus = "Confirmation: checking…";
+        return LoadRequirementConfirmationAsync(node);
+    }
+
+    /// <summary>
     /// A signature only means something if it still covers the bytes on disk, so this is recomputed
     /// on every selection change rather than cached.
     /// </summary>
@@ -7954,6 +8038,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OnPropertyChanged(nameof(SelectedNode));
             OpenSourceCommand.NotifyCanExecuteChanged();
             DeleteSelectedNodeCommand.NotifyCanExecuteChanged();
+            RefreshRequirementConfirmation(null);
             return;
         }
 
@@ -8026,6 +8111,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         UpdateChain(node);
         UpdateReferences(node);
         UpdateLinkTargets(node);
+        RefreshRequirementConfirmation(node);
         SyncSelectedTableRow(TraceIdentity.CreateKey(node.Id));
         _ = LoadDocumentAsync(node);
         OnPropertyChanged(nameof(SelectedNode));

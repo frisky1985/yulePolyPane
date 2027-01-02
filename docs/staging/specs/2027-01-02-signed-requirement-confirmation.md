@@ -101,6 +101,22 @@ Task<ReqGenRecordCheckResult> ReqGenRecordCheck.VerifyAsync(string projectRoot, 
 
 ## 8. 未验证项（不做「已验证」声明）
 
-- 真机 UI：签名状态行在 Windows/macOS 上的排版与截断未实机验收。
+- 真机 UI：SELECTED ITEM 区新增的 `REQUIREMENT CONFIRMATION` 块（状态行 + `Re-check` 按钮）在
+  Windows/macOS 上的排版、截断与按钮位置未实机验收；headless 测试只证明属性与命令接线正确。
 - 与 Git 签名的联动（`git commit -S`）不在本规格内，未做。
 - 密钥轮换与多签名人共签（`threshold`）未做：当前一条记录一个签名，换密钥后旧记录靠旧公钥继续可验。
+
+## 9. 落地清单
+
+| 文件 | 变化 |
+| --- | --- |
+| `src/PolyPane.Core/Traceability/Ai/ReqGenConfirmationSignature.cs` | 新增：负载、签名器、五态校验、`ReqGenRecordCheck` |
+| `src/PolyPane.Core/Traceability/Ai/ReqGenModel.cs` | `ReqGenRecord.Signature`（可空，null 不写出） |
+| `src/PolyPane.Core/Traceability/Ai/ReqGenConfirmService.cs` | 有 `local.pem` 自动签名；结果带 `SignatureStatus`/`SignatureText` |
+| `src/PolyPane.Core/Traceability/Ai/ReqGenGate.cs` | `reqgen.unsigned`/`reqgen.untrusted`；`ReqGenSignatureSummary` 统计 |
+| `src/PolyPane.Core/Traceability/TraceGate.cs` | 报告携带 `RequirementSignatures` |
+| `src/PolyPane.Core/Traceability/Ai/ReqGenExport.cs` | `Signature` 列、CSV 头、`signed` 统计 |
+| `src/PolyPane.App/ViewModels/TraceExplorerViewModel.cs` | 选中条目时检查确认记录；`VerifyRequirementConfirmationCommand` |
+| `src/PolyPane.App/Views/TraceExplorerView.axaml` | SELECTED ITEM 内的确认块（待真机验收） |
+| `src/PolyPane.Verify/Program.cs` | 文本与 JSON 输出确认签名统计 |
+| `tests/PolyPane.Core.Tests/ReqGenSignatureTests.cs` | 9 个用例覆盖第 7 节验收表 |

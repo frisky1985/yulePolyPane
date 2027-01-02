@@ -1426,6 +1426,26 @@
                             Padding="8,6"
                             Background="{DynamicResource SurfaceAltBrush}"
                             CornerRadius="4"
+                            IsVisible="{Binding HasRequirementConfirmation}">
+                      <StackPanel Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Classes="eyebrow" Text="REQUIREMENT CONFIRMATION" VerticalAlignment="Center" />
+                          <Button Grid.Column="1"
+                                  Content="Re-check"
+                                  Command="{Binding VerifyRequirementConfirmationCommand}"
+                                  ToolTip.Tip="Re-read the record and the file, then verify the signature against .polypane/trace/trust/keys. This is the same check the command-line gate runs." />
+                        </Grid>
+                        <TextBlock Text="{Binding RequirementConfirmationStatus}" FontSize="11" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding RequirementConfirmationDetail}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                    <Border Margin="0,6,0,0"
+                            Padding="8,6"
+                            Background="{DynamicResource SurfaceAltBrush}"
+                            CornerRadius="4"
                             IsVisible="{Binding HasSelection}">
                       <StackPanel Spacing="4">
                         <Grid ColumnDefinitions="Auto,*,Auto">

@@ -337,6 +337,58 @@ public sealed class TraceExplorerViewModelTests
         Assert.Equal("Signed content changed after approval", viewModel.SignatureStatusText);
     }
 
+    /// <summary>
+    /// A requirement can be complete and linked and still be unconfirmed, so the selected-item panel
+    /// says which of the five states holds instead of leaving the reader to infer it.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task A_selected_requirement_states_whether_its_confirmation_can_be_verified()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+
+        var store = new TraceApprovalStore(temp.Root);
+        using var key = store.CreateLocalKey("张工");
+        var confirmed = await new ReqGenConfirmService(temp.Root, "张工").ConfirmAsync(new ReqGenConfirmRequest
+        {
+            Slots = new ReqGenSlots
+            {
+                Id = "SYSR-900",
+                Kind = TraceNodeKind.SystemRequirement,
+                Title = "车门在车辆行驶时闭锁",
+                Description = "车身控制器在车速高于 5 km/h 时闭锁全车门。",
+                Acceptance = ["四个车门在触发后 200 ms 内报告闭锁。"],
+                Verification = "test",
+                Process = "SYS.2",
+                Owner = "zhang"
+            },
+            Model = "manual",
+            Turn = 1
+        });
+        Assert.Equal(TraceSignatureStatus.Verified, confirmed.SignatureStatus);
+
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { });
+        await viewModel.ScanAsync(temp.Root);
+
+        viewModel.TableRows.First(item => item.Id == "SYSR-900").SelectCommand.Execute(null);
+        Assert.True(viewModel.HasRequirementConfirmation);
+        await viewModel.VerifyRequirementConfirmationCommand.ExecuteAsync(null);
+        Assert.Contains("Signed by 张工", viewModel.RequirementConfirmationStatus, StringComparison.Ordinal);
+        Assert.Contains("verified", viewModel.RequirementConfirmationDetail, StringComparison.Ordinal);
+
+        // Architecture is not a requirement; the block must not claim otherwise.
+        viewModel.TableRows.First(item => item.Id == "SYS3-001").SelectCommand.Execute(null);
+        Assert.False(viewModel.HasRequirementConfirmation);
+
+        // A requirement with no record reports the absence rather than an empty status line.
+        viewModel.TableRows.First(item => item.Id == "SYS2-001").SelectCommand.Execute(null);
+        await viewModel.VerifyRequirementConfirmationCommand.ExecuteAsync(null);
+        Assert.Contains("No confirmation record", viewModel.RequirementConfirmationStatus, StringComparison.Ordinal);
+    }
+
     [AvaloniaFact]
     public async Task A_document_filed_under_a_module_is_listed_inside_that_module()
     {

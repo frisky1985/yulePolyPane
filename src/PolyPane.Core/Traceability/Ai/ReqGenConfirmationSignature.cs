@@ -256,7 +256,13 @@ public static class ReqGenRecordCheck
         var latest = await store.ReadLatestAsync(id, cancellationToken).ConfigureAwait(false);
         if (latest is null)
         {
-            return Result(id, TraceSignatureStatus.Missing, "No confirmation record exists.", string.Empty);
+            return new ReqGenRecordCheckResult
+            {
+                RequirementId = id,
+                Status = TraceSignatureStatus.Missing,
+                Problem = "No confirmation record exists.",
+                Detail = "No confirmation record was found for this requirement"
+            };
         }
 
         var path = PathOf(root, latest);
