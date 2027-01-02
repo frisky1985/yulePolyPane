@@ -83,6 +83,16 @@
 dotnet run --project src/PolyPane.Verify -- <project-root>
 # 机器可读
 dotnet run --project src/PolyPane.Verify -- <project-root> --json
+# 只查指定需求（退出码 0 表示每一条都验证通过）
+dotnet run --project src/PolyPane.Verify -- <project-root> --requirement SYSR-001 --requirement SYSR-002
+```
+
+`--requirement` 的输出可以直接贴进审计记录：
+
+```
+PolyPane requirement check · /path/to/project
+  SYSR-001  verified    Signed by 张工 (7f3a2c1d) · 2027-01-02T08:30:00Z
+      record: .polypane/trace/reqgen/SYSR-001.json
 ```
 
 退出码：`0` 无阻断项，`1` 有阻断项，`2` 检查无法执行。

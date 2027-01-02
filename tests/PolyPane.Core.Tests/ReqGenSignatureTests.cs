@@ -203,6 +203,25 @@ public sealed class ReqGenSignatureTests
     }
 
     [Fact]
+    public async Task Checking_several_requirements_keeps_the_order_and_reports_each_verdict()
+    {
+        using var temp = new TempDirectory();
+        CreateKey(temp.Root);
+        await ConfirmAsync(temp.Root, "SYSR-001");
+        var second = await ConfirmAsync(temp.Root, "SYSR-002");
+        await File.AppendAllTextAsync(second.AbsolutePath, "\nThe doors may also lock at 3 km/h.\n");
+
+        var results = await ReqGenRecordCheck.VerifyManyAsync(temp.Root, ["SYSR-002", "SYSR-001", "SYSR-404"]);
+
+        Assert.Equal(["SYSR-002", "SYSR-001", "SYSR-404"], results.Select(result => result.RequirementId));
+        Assert.Equal(TraceSignatureStatus.Stale, results[0].Status);
+        Assert.Equal(TraceSignatureStatus.Verified, results[1].Status);
+        Assert.EndsWith("reqgen/SYSR-001.json", results[1].RecordPath, StringComparison.Ordinal);
+        Assert.Equal(TraceSignatureStatus.Missing, results[2].Status);
+        Assert.False(results[2].HasRecord);
+    }
+
+    [Fact]
     public async Task The_export_states_the_signature_it_could_verify()
     {
         using var temp = new TempDirectory();

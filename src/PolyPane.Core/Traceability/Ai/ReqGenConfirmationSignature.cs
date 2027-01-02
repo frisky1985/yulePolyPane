@@ -235,6 +235,12 @@ public sealed record ReqGenRecordCheckResult
     public string At { get; init; } = string.Empty;
     public string KeyId { get; init; } = string.Empty;
     public bool HasRecord { get; init; }
+
+    /// <summary>
+    /// The record this verdict came from, relative to the project root. An auditor needs to know which
+    /// file was read before the verdict means anything.
+    /// </summary>
+    public string RecordPath { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -243,6 +249,28 @@ public sealed record ReqGenRecordCheckResult
 /// </summary>
 public static class ReqGenRecordCheck
 {
+    /// <summary>Checks several requirements in one pass; the order of the input is kept.</summary>
+    public static async Task<IReadOnlyList<ReqGenRecordCheckResult>> VerifyManyAsync(
+        string projectRoot,
+        IEnumerable<string> requirementIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(requirementIds);
+        var results = new List<ReqGenRecordCheckResult>();
+        foreach (var id in requirementIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                continue;
+            }
+
+            results.Add(await VerifyAsync(projectRoot, id, cancellationToken).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
     public static async Task<ReqGenRecordCheckResult> VerifyAsync(
         string projectRoot,
         string requirementId,
@@ -286,7 +314,8 @@ public static class ReqGenRecordCheck
             Actor = claim?.Actor ?? latest.ConfirmedBy,
             At = claim?.At ?? latest.ConfirmedAt,
             KeyId = claim?.KeyId ?? string.Empty,
-            HasRecord = true
+            HasRecord = true,
+            RecordPath = store.RelativePathOf(id)
         };
     }
 
