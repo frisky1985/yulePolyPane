@@ -114,6 +114,7 @@ public sealed class ReqGenConfirmService
         CancellationToken cancellationToken)
     {
         var slots = request.Slots;
+        TraceGitAttributes.EnsureMergeGuard(_projectRoot);
         var audit = new TraceAuditLog(_projectRoot);
         var chain = await audit.VerifyAsync(cancellationToken).ConfigureAwait(false);
         if (!chain.IsValid)

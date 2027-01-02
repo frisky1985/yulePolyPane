@@ -209,7 +209,7 @@ public static class TraceProjectLock
         var path = PathOf(root);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        var deadline = DateTimeOffset.UtcNow + (wait ?? TimeSpan.FromMilliseconds(1500));
+        var deadline = DateTimeOffset.UtcNow + (wait ?? TraceProjectLockSettings.Read(root));
         var brokeStaleLock = false;
 
         while (true)

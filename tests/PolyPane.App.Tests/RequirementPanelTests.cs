@@ -352,4 +352,38 @@ public sealed class RequirementPanelTests
             node => node.Id == confirmedId && node.IsSelected);
         Assert.Contains("Confirmed", viewModel.StatusText, StringComparison.Ordinal);
     }
+
+    [AvaloniaFact]
+    public async Task A_lock_conflict_keeps_the_panel_and_offers_a_retry()
+    {
+        using var temp = new TempDirectory();
+        var (session, candidate) = await ReadyCandidateAsync(temp.Root);
+
+        // Another process holding the lock: a live process on this machine, and no wait budget so the
+        // conflict surfaces immediately instead of after the default 1.5 seconds.
+        var traceFolder = Path.Combine(temp.Root, ".polypane", "trace");
+        Directory.CreateDirectory(traceFolder);
+        await File.WriteAllTextAsync(Path.Combine(traceFolder, "lock.json"), """{"waitMilliseconds":0}""");
+        await File.WriteAllTextAsync(
+            Path.Combine(traceFolder, ".lock"),
+            $$"""
+              {"actor":"li","purpose":"confirm {{candidate.Slots.Id}}","processId":{{Environment.ProcessId}},"machine":"{{Environment.MachineName}}","at":"{{DateTimeOffset.UtcNow:O}}"}
+              """);
+
+        var viewModel = new RequirementReviewViewModel(temp.Root, "zhang", session, candidate);
+        await viewModel.AcceptCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.HasError);
+        Assert.True(viewModel.HasLockConflict);
+        Assert.True(viewModel.CanRetry);
+        Assert.Contains("li", viewModel.ErrorText, StringComparison.Ordinal);
+        Assert.Null(viewModel.Result);
+
+        File.Delete(Path.Combine(temp.Root, ".polypane", "trace", ".lock"));
+        await viewModel.RetryCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.HasLockConflict);
+        Assert.True(viewModel.Result?.FileWritten);
+        Assert.Single(await new ReqGenStore(temp.Root).ReadAsync(candidate.Slots.Id));
+    }
 }

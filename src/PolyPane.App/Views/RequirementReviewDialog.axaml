@@ -204,6 +204,11 @@
                      Foreground="{DynamicResource MutedTextBrush}" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Content="Retry"
+                  Command="{Binding RetryCommand}"
+                  IsEnabled="{Binding CanRetry}"
+                  IsVisible="{Binding HasLockConflict}"
+                  ToolTip.Tip="Another session was writing to this project; repeat the decision now that it finished" />
           <Button Content="Close" Click="OnCloseClick" ToolTip.Tip="Close without deciding (Esc)" />
           <Button Content="Edit text"
                   Command="{Binding BeginEditCommand}"

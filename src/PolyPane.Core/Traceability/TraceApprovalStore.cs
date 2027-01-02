@@ -122,6 +122,7 @@ public sealed class TraceApprovalStore
 
         // Two windows approving the same document would otherwise interleave lines in one JSONL file,
         // and the audit entry that follows would collide on the chain head. Same lock, same reason.
+        TraceGitAttributes.EnsureMergeGuard(ProjectRoot);
         await TraceProjectLock.RunAsync(
             ProjectRoot,
             claim.Actor,

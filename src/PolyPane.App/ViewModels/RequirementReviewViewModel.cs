@@ -158,6 +158,7 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanAccept))]
     [NotifyPropertyChangedFor(nameof(CanReject))]
     [NotifyPropertyChangedFor(nameof(CanEdit))]
+    [NotifyPropertyChangedFor(nameof(CanRetry))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -189,7 +190,16 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanReject))]
     private string _rejectReason = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRetry))]
+    private bool _hasLockConflict;
+
+    private ReqGenDecisionKind _lastDecision = ReqGenDecisionKind.Accept;
+
     public bool HasError => ErrorText.Length > 0;
+
+    /// <summary>True while a lock conflict is the only thing standing between the reviewer and a retry.</summary>
+    public bool CanRetry => HasLockConflict && !IsBusy;
 
     public bool CanAccept => !IsBusy && !HasBlockingProblems;
 
@@ -200,6 +210,10 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
     /// <summary>Accept as shown, or accept the edited text when the edit form is open.</summary>
     [RelayCommand]
     private Task AcceptAsync() => ConfirmAsync(IsEditing ? ReqGenDecisionKind.Edit : ReqGenDecisionKind.Accept);
+
+    /// <summary>Repeats the decision that hit the lock, once the other writer is done.</summary>
+    [RelayCommand]
+    private Task RetryAsync() => ConfirmAsync(_lastDecision);
 
     [RelayCommand]
     private void BeginEdit()
@@ -232,6 +246,8 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
         }
 
         IsBusy = true;
+        _lastDecision = decision;
+        HasLockConflict = false;
         ErrorText = string.Empty;
         try
         {
@@ -267,6 +283,7 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
             // Another window or another person holds the project lock: nothing was written, and the
             // panel keeps everything the reviewer typed so they can retry once the writer is done.
             ErrorText = exception.Message;
+            HasLockConflict = true;
         }
         catch (ReqGenWriteConflictException exception)
         {
