@@ -389,6 +389,64 @@ public sealed class TraceExplorerViewModelTests
         Assert.Contains("No confirmation record", viewModel.RequirementConfirmationStatus, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Re-confirmation reads the text that is on disk and hands it to the review panel with the hash of
+    /// those exact bytes, so the panel can refuse a file that changes before the reviewer accepts.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Re_confirming_reads_the_file_and_passes_the_bytes_it_reviewed()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Root, "requirements.md"), Requirements);
+        var store = new TraceApprovalStore(temp.Root);
+        using var key = store.CreateLocalKey("张工");
+        await new ReqGenConfirmService(temp.Root, "张工").ConfirmAsync(new ReqGenConfirmRequest
+        {
+            Slots = new ReqGenSlots
+            {
+                Id = "SYSR-901",
+                Kind = TraceNodeKind.SystemRequirement,
+                Title = "车门在车辆行驶时闭锁",
+                Description = "车身控制器在车速高于 5 km/h 时闭锁全车门。",
+                Acceptance = ["四个车门在触发后 200 ms 内报告闭锁。"],
+                Verification = "test",
+                Process = "SYS.2",
+                Owner = "zhang"
+            },
+            Turn = 1
+        });
+
+        ReqGenSlots? reviewed = null;
+        var reviewedHash = string.Empty;
+        var viewModel = new TraceExplorerViewModel(
+            () => temp.Root,
+            _ => Task.CompletedTask,
+            _ => { },
+            requirementReconfirm: (_, _, slots, documentHash) =>
+            {
+                reviewed = slots;
+                reviewedHash = documentHash;
+                return Task.FromResult<ReqGenConfirmResult?>(null);
+            });
+        await viewModel.ScanAsync(temp.Root);
+
+        var path = Path.Combine(temp.Root, "requirements", "sys.2", "SYSR-901.md");
+        await File.AppendAllTextAsync(path, "\nThe doors may also lock at 3 km/h.\n");
+
+        viewModel.TableRows.First(item => item.Id == "SYSR-901").SelectCommand.Execute(null);
+        Assert.True(viewModel.ReconfirmRequirementCommand.CanExecute(null));
+        await viewModel.ReconfirmRequirementCommand.ExecuteAsync(null);
+
+        Assert.NotNull(reviewed);
+        Assert.Equal("SYSR-901", reviewed!.Id);
+        Assert.Equal("zhang", reviewed.Owner);
+        Assert.Equal(ReqGenWriter.DocumentHashOfFile(path), reviewedHash);
+
+        // Architecture is not a requirement, so there is nothing to re-confirm.
+        viewModel.TableRows.First(item => item.Id == "SYS3-001").SelectCommand.Execute(null);
+        Assert.False(viewModel.ReconfirmRequirementCommand.CanExecute(null));
+    }
+
     [AvaloniaFact]
     public async Task A_document_filed_under_a_module_is_listed_inside_that_module()
     {

@@ -71,6 +71,7 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
 {
     private readonly string _actor;
     private readonly ReqGenCandidate _candidate;
+    private readonly string _documentHashOnScreen;
     private readonly string _projectRoot;
     private readonly ReqGenSession _session;
 
@@ -78,7 +79,8 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
         string projectRoot,
         string actor,
         ReqGenSession session,
-        ReqGenCandidate candidate)
+        ReqGenCandidate candidate,
+        string documentHashOnScreen = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
@@ -89,6 +91,7 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
         _actor = actor.Trim();
         _session = session;
         _candidate = candidate;
+        _documentHashOnScreen = documentHashOnScreen ?? string.Empty;
 
         var slots = candidate.Slots;
         RequirementId = slots.Id;
@@ -116,6 +119,11 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
         EditDescription = slots.Description;
         EditAcceptance = string.Join(Environment.NewLine, slots.AcceptanceLines);
         RefreshProblems();
+
+        // Re-confirming an edited requirement keeps the file exactly as the reviewer just read it.
+        StatusText = _documentHashOnScreen.Length > 0
+            ? "Accepting binds the text that is on disk now; the file is not rewritten."
+            : "Nothing is written until you accept.";
     }
 
     public string RequirementId { get; }
@@ -239,7 +247,9 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
                     SessionId = _session.SessionId,
                     Model = _session.Model,
                     TemplateVersion = _session.TemplateVersion,
-                    Turn = _candidate.Turn
+                    Turn = _candidate.Turn,
+                    DocumentReviewedInPlace = _documentHashOnScreen.Length > 0,
+                    ExpectedDocumentHash = _documentHashOnScreen
                 })
                 .ConfigureAwait(true);
 

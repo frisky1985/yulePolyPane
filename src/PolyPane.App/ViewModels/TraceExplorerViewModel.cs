@@ -32,6 +32,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Func<string, string, string, Task<bool>> _confirm;
     private readonly Func<string, string, Task<RequirementSessionOutcome?>> _requirementSession;
+    private readonly Func<string, string, ReqGenSlots, string, Task<ReqGenConfirmResult?>> _requirementReconfirm;
     private readonly GitSession? _git;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
     private readonly Func<AiSettingsDraft, Task<AiSettingsDraft?>> _configureAi;
@@ -579,7 +580,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<string, Task<string?>>? pickImage = null,
         Func<string, string, string, Task<bool>>? confirm = null,
         GitSession? git = null,
-        Func<string, string, Task<RequirementSessionOutcome?>>? requirementSession = null)
+        Func<string, string, Task<RequirementSessionOutcome?>>? requirementSession = null,
+        Func<string, string, ReqGenSlots, string, Task<ReqGenConfirmResult?>>? requirementReconfirm = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
@@ -595,6 +597,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickImage = pickImage ?? (_ => Task.FromResult<string?>(null));
         _confirm = confirm ?? ((_, _, _) => Task.FromResult(true));
         _requirementSession = requirementSession ?? ((_, _) => Task.FromResult<RequirementSessionOutcome?>(null));
+        _requirementReconfirm = requirementReconfirm ??
+                                ((_, _, _, _) => Task.FromResult<ReqGenConfirmResult?>(null));
         _configureAi = configureAi ?? (_ => Task.FromResult<AiSettingsDraft?>(null));
         _aiKeyStoreFactory = aiKeyStoreFactory ?? AiKeyStores.CreateForProject;
         _aiAssistantFactory = aiAssistantFactory ??
@@ -7043,6 +7047,59 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Re-confirming reads the text that is on disk now, shows it in the same review panel a candidate
+    /// goes through, and appends a new record without rewriting the file. The reviewer still accepts;
+    /// nothing is confirmed on their behalf.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanReconfirmRequirement))]
+    private async Task ReconfirmRequirementAsync()
+    {
+        if (SelectedNode is not { } node || _scannedRoot.Length == 0)
+        {
+            return;
+        }
+
+        var read = ReqGenSlotsReader.ReadFile(node.SourcePath, node.Id);
+        if (!read.IsSuccess || read.Slots is null)
+        {
+            RequirementConfirmationStatus = $"Confirmation: cannot re-confirm ({read.Problem})";
+            _reportStatus(RequirementConfirmationStatus);
+            return;
+        }
+
+        var documentHash = ReqGenWriter.DocumentHashOfFile(node.SourcePath);
+        ReqGenConfirmResult? result;
+        try
+        {
+            result = await _requirementReconfirm(
+                _scannedRoot,
+                CurrentTeamActor(),
+                read.Slots,
+                documentHash);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or InvalidOperationException)
+        {
+            RequirementConfirmationStatus = $"Confirmation: re-confirmation failed ({exception.Message})";
+            _reportStatus(RequirementConfirmationStatus);
+            return;
+        }
+
+        if (result is null)
+        {
+            _reportStatus($"{node.Id}: re-confirmation was cancelled.");
+            return;
+        }
+
+        await ScanAsync(_scannedRoot);
+        SelectNodeById(node.Id);
+        _reportStatus($"{node.Id}: {result.SignatureText}");
+    }
+
+    private bool CanReconfirmRequirement() =>
+        SelectedNode is { } node && _scannedRoot.Length > 0 && ReqGenGate.IsRequirementKind(node.Node.Kind);
+
+    /// <summary>
     /// A signature only means something if it still covers the bytes on disk, so this is recomputed
     /// on every selection change rather than cached.
     /// </summary>
@@ -8039,6 +8096,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             OpenSourceCommand.NotifyCanExecuteChanged();
             DeleteSelectedNodeCommand.NotifyCanExecuteChanged();
             RefreshRequirementConfirmation(null);
+            ReconfirmRequirementCommand.NotifyCanExecuteChanged();
             return;
         }
 
@@ -8112,6 +8170,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         UpdateReferences(node);
         UpdateLinkTargets(node);
         RefreshRequirementConfirmation(node);
+        ReconfirmRequirementCommand.NotifyCanExecuteChanged();
         SyncSelectedTableRow(TraceIdentity.CreateKey(node.Id));
         _ = LoadDocumentAsync(node);
         OnPropertyChanged(nameof(SelectedNode));

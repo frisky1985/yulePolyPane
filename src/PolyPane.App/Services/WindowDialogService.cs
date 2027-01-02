@@ -126,5 +126,39 @@ public sealed class WindowDialogService : IWorkspaceDialogService
         }
     }
 
-    private Window RequireOwner() => Owner ?? throw new InvalidOperationException("The main window is not available for dialogs.");
-}
+    public async Task<ReqGenConfirmResult?> ShowRequirementReconfirmAsync(
+        string projectRoot,
+        string actor,
+        ReqGenSlots slots,
+        string documentHash)
+    {
+        // A session is only the frame the review panel reads its provenance from. Re-confirming has no
+        // dialogue, so the frame says so instead of pretending a turn produced this text.
+        var session = new ReqGenSession
+        {
+            SessionId = "reconfirm-" + Guid.NewGuid().ToString("N")[..8],
+            CreatedAt = DateTimeOffset.UtcNow.ToString("O"),
+            CreatedBy = actor,
+            Process = slots.Process,
+            ItemKind = slots.Kind,
+            Parents = slots.Links,
+            Model = ReqGenSessionEngine.ManualModel,
+            TemplateVersion = string.Empty,
+            Candidates =
+            [
+                new ReqGenCandidate
+                {
+                    Slots = slots,
+                    State = ReqGenCandidateStates.Ready,
+                    Turn = 0,
+                    ContentHash = ReqGenWriter.ContentHash(slots)
+                }
+            ]
+        };
+
+        var review = new RequirementReviewDialog(
+            new RequirementReviewViewModel(projectRoot, actor, session, session.Candidate!, documentHash));
+        return await review.ShowDialog<ReqGenConfirmResult?>(RequireOwner());
+    }
+
+    private Window RequireOwner() => Owner ?? throw new InvalidOperationException("The main window is not available for dialogs.");}

@@ -29,6 +29,13 @@ public sealed record ReqGenConfirmRequest
     /// changed after the reviewer looked at it.
     /// </summary>
     public string ExpectedDocumentHash { get; init; } = string.Empty;
+
+    /// <summary>
+    /// True when the reviewer read the text that is already on disk and accepted it as it is: nothing
+    /// is rewritten, and <see cref="ExpectedDocumentHash"/> guards against the file changing between
+    /// reading and confirming. Used when re-confirming a requirement that went stale after an edit.
+    /// </summary>
+    public bool DocumentReviewedInPlace { get; init; }
 }
 
 public sealed record ReqGenConfirmResult
@@ -111,7 +118,10 @@ public sealed class ReqGenConfirmService
 
         var contentHash = ReqGenWriter.ContentHash(slots);
         var previous = await store.ReadLatestAsync(id, cancellationToken).ConfigureAwait(false);
-        if (previous is not null && IsSameDecision(previous, contentHash, request))
+        var currentDocumentHash = request.DocumentReviewedInPlace && exists
+            ? ReqGenWriter.DocumentHashOfFile(path)
+            : string.Empty;
+        if (previous is not null && IsSameDecision(previous, contentHash, request, currentDocumentHash))
         {
             var repeated = CheckSignature(previous, exists ? path : string.Empty);
             return new ReqGenConfirmResult
@@ -131,17 +141,41 @@ public sealed class ReqGenConfirmService
         string fileHash = string.Empty;
         if (request.Decision != ReqGenDecisionKind.Reject)
         {
-            var written = await writer
-                .WriteAsync(
-                    slots,
-                    string.IsNullOrEmpty(request.ExpectedDocumentHash)
-                        ? previous?.DocumentHash ?? string.Empty
-                        : request.ExpectedDocumentHash,
-                    previous?.DocumentFileHash ?? string.Empty,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            documentHash = written.DocumentHash;
-            fileHash = written.FileHash;
+            if (request.DocumentReviewedInPlace)
+            {
+                if (!exists)
+                {
+                    throw new ReqGenWriteConflictException(
+                        writer.RelativePathOf(slots),
+                        $"'{writer.RelativePathOf(slots)}' is no longer on disk; rescan the project before confirming.");
+                }
+
+                var currentDocument = ReqGenWriter.DocumentHashOfFile(path);
+                if (!string.IsNullOrEmpty(request.ExpectedDocumentHash) &&
+                    !string.Equals(currentDocument, request.ExpectedDocumentHash, StringComparison.Ordinal))
+                {
+                    throw new ReqGenWriteConflictException(
+                        writer.RelativePathOf(slots),
+                        $"'{writer.RelativePathOf(slots)}' changed since it was read; rescan and review it again.");
+                }
+
+                documentHash = currentDocument;
+                fileHash = TraceWriteGuard.HashFile(path);
+            }
+            else
+            {
+                var written = await writer
+                    .WriteAsync(
+                        slots,
+                        string.IsNullOrEmpty(request.ExpectedDocumentHash)
+                            ? previous?.DocumentHash ?? string.Empty
+                            : request.ExpectedDocumentHash,
+                        previous?.DocumentFileHash ?? string.Empty,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                documentHash = written.DocumentHash;
+                fileHash = written.FileHash;
+            }
         }
 
         var at = _clock();
@@ -293,10 +327,19 @@ public sealed class ReqGenConfirmService
     private static bool IsSameDecision(
         ReqGenRecord previous,
         string contentHash,
-        ReqGenConfirmRequest request)
+        ReqGenConfirmRequest request,
+        string currentDocumentHash)
     {
         if (!string.Equals(previous.ContentHash, contentHash, StringComparison.Ordinal) ||
             !string.Equals(previous.LatestDecision, request.Decision.ToDecisionName(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // The same decision over different bytes is not a duplicate: re-confirming an edited file has
+        // to append a record, otherwise the stale one quietly stays the newest.
+        if (currentDocumentHash.Length > 0 &&
+            !string.Equals(previous.DocumentHash, currentDocumentHash, StringComparison.Ordinal))
         {
             return false;
         }

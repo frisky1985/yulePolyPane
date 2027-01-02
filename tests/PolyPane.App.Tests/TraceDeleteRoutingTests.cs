@@ -6,6 +6,7 @@ using PolyPane.App.ViewModels;
 using PolyPane.App.Views;
 using PolyPane.Core.Models;
 using PolyPane.Core.Services;
+using PolyPane.Core.Traceability;
 using Xunit;
 
 namespace PolyPane.App.Tests;
@@ -171,5 +172,12 @@ public sealed class TraceDeleteRoutingTests
 
         public Task<RequirementSessionOutcome?> ShowRequirementSessionAsync(string projectRoot, string actor) =>
             Task.FromResult<RequirementSessionOutcome?>(null);
+
+        public Task<ReqGenConfirmResult?> ShowRequirementReconfirmAsync(
+            string projectRoot,
+            string actor,
+            ReqGenSlots slots,
+            string documentHash) =>
+            Task.FromResult<ReqGenConfirmResult?>(null);
     }
 }

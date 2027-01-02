@@ -1428,9 +1428,14 @@
                             CornerRadius="4"
                             IsVisible="{Binding HasRequirementConfirmation}">
                       <StackPanel Spacing="4">
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
                           <TextBlock Classes="eyebrow" Text="REQUIREMENT CONFIRMATION" VerticalAlignment="Center" />
                           <Button Grid.Column="1"
+                                  Margin="0,0,6,0"
+                                  Content="Re-confirm"
+                                  Command="{Binding ReconfirmRequirementCommand}"
+                                  ToolTip.Tip="Read the text that is on disk now, review it, and append a new confirmation without rewriting the file. Use this on a requirement that was edited after confirmation." />
+                          <Button Grid.Column="2"
                                   Content="Re-check"
                                   Command="{Binding VerifyRequirementConfirmationCommand}"
                                   ToolTip.Tip="Re-read the record and the file, then verify the signature against .polypane/trace/trust/keys. This is the same check the command-line gate runs." />

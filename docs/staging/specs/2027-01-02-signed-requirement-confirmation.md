@@ -118,5 +118,15 @@ Task<ReqGenRecordCheckResult> ReqGenRecordCheck.VerifyAsync(string projectRoot, 
 | `src/PolyPane.Core/Traceability/Ai/ReqGenExport.cs` | `Signature` 列、CSV 头、`signed` 统计 |
 | `src/PolyPane.App/ViewModels/TraceExplorerViewModel.cs` | 选中条目时检查确认记录；`VerifyRequirementConfirmationCommand` |
 | `src/PolyPane.App/Views/TraceExplorerView.axaml` | SELECTED ITEM 内的确认块（待真机验收） |
-| `src/PolyPane.Verify/Program.cs` | 文本与 JSON 输出确认签名统计 |
+| `src/PolyPane.Verify/Program.cs` | 文本与 JSON 输出确认签名统计；`--requirement` 单条/多条复核 |
 | `tests/PolyPane.Core.Tests/ReqGenSignatureTests.cs` | 9 个用例覆盖第 7 节验收表 |
+
+## 10. 后续迭代：重新确认入口
+
+`stale` 之后缺的是「怎么修」。新增一条不伪造证据的路径：
+
+- `ReqGenSlotsReader`（`src/PolyPane.Core/Traceability/Ai/ReqGenSlotsReader.cs`）把需求 Markdown 读回槽位：`polypane` 块给 `kind`/`processes`/`owner`/`verification`/`links`，正文给标题、描述、验收准则、理由；没有 `polypane` 块或 id 不符则**拒绝**，不猜。
+- `ReqGenConfirmRequest.DocumentReviewedInPlace`：记录只追加、文件不重写，`documentHash` 绑定当前字节；`ExpectedDocumentHash` 不匹配则抛 `ReqGenWriteConflictException`。
+- 「同一决定」的重复判定加入正文哈希：正文改了就不是重复，必须追加新记录，否则旧的 `stale` 记录会一直是最新一条。
+- 界面：确认块加 `Re-confirm` 按钮，走同一个 `RequirementReviewDialog`，复核人仍然要按接受。
+- 验收：`tests/PolyPane.Core.Tests/ReqGenSlotsReaderTests.cs`（读回一致、拒绝无块/错 id、原地确认后 `Verified` 且字节不变、读取后改动被拒）；`TraceExplorerViewModelTests`（命令把磁盘槽位与哈希交给面板、非需求条目不可用）。面板按钮布局待真机验收。
