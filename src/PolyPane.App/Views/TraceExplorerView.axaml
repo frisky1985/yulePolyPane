@@ -1445,6 +1445,15 @@
                                    FontSize="10"
                                    Foreground="{DynamicResource MutedTextBrush}"
                                    TextWrapping="Wrap" />
+                        <ScrollViewer MaxHeight="140"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto"
+                                      IsVisible="{Binding HasRequirementConfirmationDiff}">
+                          <SelectableTextBlock FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                               FontSize="10"
+                                               Text="{Binding RequirementConfirmationDiff}"
+                                               TextWrapping="NoWrap" />
+                        </ScrollViewer>
                       </StackPanel>
                     </Border>
                     <Border Margin="0,6,0,0"

@@ -178,6 +178,13 @@ public sealed class ReqGenConfirmService
             }
         }
 
+        // The snapshot is what makes "what changed after the confirmation" answerable later. Its name
+        // derives from the hash the record already carries, so the record format stays untouched.
+        if (documentHash.Length > 0)
+        {
+            ReqGenSnapshots.Save(_projectRoot, id, documentHash, File.ReadAllText(path));
+        }
+
         var at = _clock();
         var decisions = (previous?.Decisions ?? []).ToList();
         decisions.Add(new ReqGenDecision

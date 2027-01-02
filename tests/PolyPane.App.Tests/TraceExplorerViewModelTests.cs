@@ -437,6 +437,12 @@ public sealed class TraceExplorerViewModelTests
         Assert.True(viewModel.ReconfirmRequirementCommand.CanExecute(null));
         await viewModel.ReconfirmRequirementCommand.ExecuteAsync(null);
 
+        // Selecting the item also shows what changed since the confirmed version.
+        viewModel.TableRows.First(item => item.Id == "SYSR-901").SelectCommand.Execute(null);
+        await viewModel.VerifyRequirementConfirmationCommand.ExecuteAsync(null);
+        Assert.True(viewModel.HasRequirementConfirmationDiff);
+        Assert.Contains("3 km/h", viewModel.RequirementConfirmationDiff, StringComparison.Ordinal);
+
         Assert.NotNull(reviewed);
         Assert.Equal("SYSR-901", reviewed!.Id);
         Assert.Equal("zhang", reviewed.Owner);

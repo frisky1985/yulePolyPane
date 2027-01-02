@@ -427,6 +427,16 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     [ObservableProperty]
     private string _requirementConfirmationDetail = string.Empty;
 
+    /// <summary>
+    /// Lines added or removed since the confirmed version, rendered from the stored snapshot. Empty
+    /// when the text still matches or when the record predates snapshots.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRequirementConfirmationDiff))]
+    private string _requirementConfirmationDiff = string.Empty;
+
+    public bool HasRequirementConfirmationDiff => RequirementConfirmationDiff.Length > 0;
+
     [ObservableProperty]
     private string _evidenceTitle = "No evidence package built";
 
@@ -6988,12 +6998,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
             HasRequirementConfirmation = false;
             RequirementConfirmationStatus = string.Empty;
             RequirementConfirmationDetail = string.Empty;
+            RequirementConfirmationDiff = string.Empty;
             return;
         }
 
         HasRequirementConfirmation = true;
         RequirementConfirmationStatus = "Confirmation: checking…";
         RequirementConfirmationDetail = string.Empty;
+        RequirementConfirmationDiff = string.Empty;
         _ = LoadRequirementConfirmationAsync(node);
     }
 
@@ -7001,6 +7013,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     {
         string status;
         string detail;
+        string diff;
         try
         {
             var check = await ReqGenRecordCheck.VerifyAsync(_scannedRoot, node.Id).ConfigureAwait(true);
@@ -7014,8 +7027,19 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
                 ? $"{ReqGenSignatureVerifier.Label(check.Status)} · {ReqGenStore.FolderName}/" +
                   $"{TraceIdentity.Normalize(node.Id)}.json" +
                   (check.KeyId.Length > 0 ? $" · key {check.KeyId[..Math.Min(8, check.KeyId.Length)]}" : string.Empty) +
-                  (check.At.Length > 0 ? $" · {check.At}" : string.Empty)
+                  (check.At.Length > 0 ? $" · {check.At}" : string.Empty) +
+                  (check.SnapshotPath.Length == 0 ? " · no snapshot of this version" : string.Empty)
                 : "No record under .polypane/trace/reqgen; confirming it would create one.";
+
+            var changes = check.SnapshotPath.Length == 0
+                ? null
+                : await ReqGenRecordCheck.DiffAsync(_scannedRoot, node.Id).ConfigureAwait(true);
+            if (!TraceIdentity.IsSameId(SelectedNode?.Id, node.Id))
+            {
+                return;
+            }
+
+            diff = changes is { HasChanges: true } ? RenderDiff(changes) : string.Empty;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                              or InvalidDataException)
@@ -7027,10 +7051,26 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
             status = $"Confirmation: the record cannot be read ({exception.Message})";
             detail = string.Empty;
+            diff = string.Empty;
         }
 
         RequirementConfirmationStatus = status;
         RequirementConfirmationDetail = detail;
+        RequirementConfirmationDiff = diff;
+    }
+
+    /// <summary>
+    /// The diff is the reason a stale requirement is actionable: the reviewer sees the exact lines that
+    /// changed instead of only a hash mismatch.
+    /// </summary>
+    private static string RenderDiff(TraceDocumentDiffResult result)
+    {
+        const int limit = 40;
+        var lines = result.Lines
+            .Take(limit)
+            .Select(line => (line.Kind == TraceDocumentDiffKind.Added ? "+ " : "- ") + line.Text);
+        var body = $"{result.Summary}\n{string.Join('\n', lines)}";
+        return result.Lines.Count <= limit ? body : $"{body}\n… {result.Lines.Count - limit} more line(s)";
     }
 
     /// <summary>The same check the auditor's CLI runs, so "re-check" never means something different.</summary>

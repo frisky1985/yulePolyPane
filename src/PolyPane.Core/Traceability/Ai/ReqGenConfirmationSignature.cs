@@ -241,6 +241,9 @@ public sealed record ReqGenRecordCheckResult
     /// file was read before the verdict means anything.
     /// </summary>
     public string RecordPath { get; init; } = string.Empty;
+
+    /// <summary>Snapshot of the confirmed text, when one was kept; empty for older records.</summary>
+    public string SnapshotPath { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -315,8 +318,34 @@ public static class ReqGenRecordCheck
             At = claim?.At ?? latest.ConfirmedAt,
             KeyId = claim?.KeyId ?? string.Empty,
             HasRecord = true,
-            RecordPath = store.RelativePathOf(id)
+            RecordPath = store.RelativePathOf(id),
+            SnapshotPath = ReqGenSnapshots.Read(root, id, latest.DocumentHash) is null
+                ? string.Empty
+                : ReqGenSnapshots.RelativePathOf(root, id, latest.DocumentHash)
         };
+    }
+
+    /// <summary>
+    /// What changed in the text since it was confirmed. Null when the record predates snapshots, in
+    /// which case the only honest statement is the hash comparison the gate already makes.
+    /// </summary>
+    public static async Task<TraceDocumentDiffResult?> DiffAsync(
+        string projectRoot,
+        string requirementId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        var root = Path.GetFullPath(projectRoot);
+        var id = TraceIdentity.Normalize(requirementId);
+        var latest = await new ReqGenStore(root).ReadLatestAsync(id, cancellationToken).ConfigureAwait(false);
+        if (latest is null || latest.DocumentHash.Length == 0 || latest.IsRejected)
+        {
+            return null;
+        }
+
+        var path = PathOf(root, latest);
+        var current = File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+        return ReqGenSnapshots.Compare(root, id, latest.DocumentHash, current);
     }
 
     private static ReqGenRecordCheckResult Result(

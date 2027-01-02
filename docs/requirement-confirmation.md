@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 需求正文（含 `polypane` 条目块与 `polypane-doc` 文档块） | `requirements/<process>/<ID>.md` | 是 |
 | 确认记录（有序数组，最后一条为当前有效） | `.polypane/trace/reqgen/<ID>.json` | 是 |
+| 确认时的正文快照（文件名由记录的 `documentHash` 推导） | `.polypane/trace/reqgen/<ID>.<hash16>.md` | 是 |
 | 签名公钥（`keyId` 由公钥算出，可核对） | `.polypane/trace/trust/keys/<keyId>.pem`、`.json` | 是 |
 | 签名私钥（与文档审批共用一把） | `.polypane/trace/keys/local.pem` | **否，必须进 `.gitignore`**（创建密钥时自动补条目） |
 | 审计链（`requirement.confirm` / `requirement.reject`） | `.polypane/trace/audit.jsonl` | 是 |
@@ -83,6 +84,14 @@
 2. 点 `Re-confirm`：工具把磁盘上的正文读回槽位（`polypane` 块给 `kind`/`processes`/`owner`/`verification`/`links`，正文给标题、描述、验收准则、理由），并在同一个复核面板里显示出来给复核人看。
 3. 复核人接受后追加一条新记录，`documentHash` 绑定**当前磁盘上的字节**，文件本身不被重写（人写的手工段落不会被规范化掉）。
 4. 读取与接受之间文件又变了 → 直接中止并提示重扫，绝不把没人看过的文字记成已确认。
+
+### 确认后改了什么
+
+确认时会把正文存成 `<ID>.<documentHash 前 16 位>.md`。文件名**由记录里已有的 `documentHash` 推导**，所以记录格式没有新增字段——旧版工具读到新记录不会因为不认识的字段报错，只是看不到快照。
+
+- 选中需求时，确认块在哈希不一致的情况下直接列出 `+` / `-` 行；这比只说 `stale` 有用得多，因为它回答「改了什么」。
+- 每个被确认过的版本各留一份快照，重新确认不会覆盖旧版本。
+- 记录早于本机制、没有快照时，块里写 `no snapshot of this version`，判定退回纯哈希比对——**不猜差异**。
 
 ## 5. 验证证据链
 

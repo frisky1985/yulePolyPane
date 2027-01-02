@@ -130,3 +130,17 @@ Task<ReqGenRecordCheckResult> ReqGenRecordCheck.VerifyAsync(string projectRoot, 
 - 「同一决定」的重复判定加入正文哈希：正文改了就不是重复，必须追加新记录，否则旧的 `stale` 记录会一直是最新一条。
 - 界面：确认块加 `Re-confirm` 按钮，走同一个 `RequirementReviewDialog`，复核人仍然要按接受。
 - 验收：`tests/PolyPane.Core.Tests/ReqGenSlotsReaderTests.cs`（读回一致、拒绝无块/错 id、原地确认后 `Verified` 且字节不变、读取后改动被拒）；`TraceExplorerViewModelTests`（命令把磁盘槽位与哈希交给面板、非需求条目不可用）。面板按钮布局待真机验收。
+
+## 11. 差异即入口：快照用 sidecar，不升 schema
+
+结论：**不给 `polypane.reqgen/1` 加字段**。升到 `/2` 的代价是旧版读取器（`UnmappedMemberHandling.Disallow`）读不了新记录——审核员用旧包打不开新证据，属于单向决策，不值得为一个 diff 付。
+
+做法（`src/PolyPane.Core/Traceability/Ai/ReqGenSnapshots.cs`）：
+
+- 确认落盘后把正文写成 `.polypane/trace/reqgen/<ID>.<documentHash 前 16 位>.md`，提交进仓库。
+- 文件名由记录里已有的 `documentHash` **推导**得出：知道哈希就能找到快照，不知道就是没有；记录字节不变，旧工具完全不受影响。
+- 同一版本重复确认只写一次（`FileMode.CreateNew` + 已存在则跳过）；每个被确认过的版本各留一份，重新确认不覆盖历史。
+- `ReqGenRecordCheck.DiffAsync`：读最新记录 → 找快照 → 用既有的 `TraceDocumentDiff` 比当前文件；没有快照返回 `null`（面板显示 `no snapshot of this version`），判定退回哈希比对，**不猜差异**。
+- 拒绝不写快照（什么都没落盘），`DiffAsync` 返回 `null`。
+- 界面：确认块在 `HasRequirementConfirmationDiff` 时显示等宽 diff（等宽字体 + 滚动，最多 40 行，超出标注剩余行数）。
+- 验收：`tests/PolyPane.Core.Tests/ReqGenSnapshotTests.cs`（快照内容等于绑定文件、记录无新增字段、编辑后列出新增行且不误报删除、删快照后返回 null、重新确认保留两份、拒绝不写快照）；`TraceExplorerViewModelTests` 断言面板显示改动行。diff 区块布局待真机验收。
