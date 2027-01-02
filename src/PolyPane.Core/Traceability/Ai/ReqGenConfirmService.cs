@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace PolyPane.Core.Traceability;
@@ -38,6 +39,12 @@ public sealed record ReqGenConfirmResult
     public string AbsolutePath { get; init; } = string.Empty;
     public string RelativePath { get; init; } = string.Empty;
     public IReadOnlyList<ReqGenProblem> Warnings { get; init; } = [];
+
+    /// <summary>What the stored signature proves right now; <c>Missing</c> when the project has no key.</summary>
+    public TraceSignatureStatus SignatureStatus { get; init; } = TraceSignatureStatus.Missing;
+
+    /// <summary>One phrase for the panel, so an unsigned record never reads as signed.</summary>
+    public string SignatureText { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -106,6 +113,7 @@ public sealed class ReqGenConfirmService
         var previous = await store.ReadLatestAsync(id, cancellationToken).ConfigureAwait(false);
         if (previous is not null && IsSameDecision(previous, contentHash, request))
         {
+            var repeated = CheckSignature(previous, exists ? path : string.Empty);
             return new ReqGenConfirmResult
             {
                 Record = previous,
@@ -113,7 +121,9 @@ public sealed class ReqGenConfirmService
                 AlreadyRecorded = true,
                 AbsolutePath = exists ? path : string.Empty,
                 RelativePath = exists ? writer.RelativePathOf(slots) : string.Empty,
-                Warnings = problems
+                Warnings = problems,
+                SignatureStatus = repeated.Status,
+                SignatureText = DescribeSignature(repeated, previous)
             };
         }
 
@@ -169,6 +179,12 @@ public sealed class ReqGenConfirmService
                 .Where(link => link.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase)]
         };
+
+        // Signing is zero friction for a project that already approves documents: the same local key
+        // is reused. Without a key the record is still written, and the result says it is unsigned
+        // instead of implying a signature that is not there.
+        var signed = ApplySignature(record, request.Decision == ReqGenDecisionKind.Reject ? string.Empty : path);
+        record = signed.Record;
         await store.AppendAsync(record, cancellationToken).ConfigureAwait(false);
 
         var detail = JsonSerializer.Serialize(
@@ -179,7 +195,8 @@ public sealed class ReqGenConfirmService
                 contentHash,
                 documentHash,
                 sessionId = record.SessionId,
-                model = record.Model
+                model = record.Model,
+                signature = ReqGenSignatureVerifier.Label(signed.Check.Status)
             },
             ReqGenJson.Compact);
         await audit.AppendAsync(
@@ -199,7 +216,72 @@ public sealed class ReqGenConfirmService
             AlreadyRecorded = false,
             AbsolutePath = request.Decision == ReqGenDecisionKind.Reject ? string.Empty : path,
             RelativePath = request.Decision == ReqGenDecisionKind.Reject ? string.Empty : writer.RelativePathOf(slots),
-            Warnings = problems
+            Warnings = problems,
+            SignatureStatus = signed.Check.Status,
+            SignatureText = DescribeSignature(signed.Check, record)
+        };
+    }
+
+    /// <summary>
+    /// Attaches a signature when the project has a local key. A missing key is not an error — it is an
+    /// unsigned record, reported as such. A key that exists but cannot sign is reported, never hidden.
+    /// </summary>
+    private (ReqGenRecord Record, TraceSignatureCheck Check) ApplySignature(ReqGenRecord record, string path)
+    {
+        var approvals = new TraceApprovalStore(_projectRoot);
+        if (!approvals.HasLocalKey)
+        {
+            return (record, TraceSignatureCheck.Of(
+                TraceSignatureStatus.Missing,
+                "No local signing key exists in this project."));
+        }
+
+        try
+        {
+            using var key = approvals.TryLoadLocalKey();
+            if (key is null)
+            {
+                return (record, TraceSignatureCheck.Of(
+                    TraceSignatureStatus.Invalid,
+                    "The local signing key could not be read."));
+            }
+
+            record = record with { Signature = ReqGenSignatureVerifier.Sign(key, record) };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                             or CryptographicException or ArgumentException)
+        {
+            return (record, TraceSignatureCheck.Of(TraceSignatureStatus.Invalid, exception.Message));
+        }
+
+        return (record, CheckSignature(record, path));
+    }
+
+    private TraceSignatureCheck CheckSignature(ReqGenRecord record, string path)
+    {
+        var approvals = new TraceApprovalStore(_projectRoot);
+        var current = path.Length > 0 && File.Exists(path)
+            ? ReqGenWriter.DocumentHashOfFile(path)
+            : record.DocumentHash;
+        return ReqGenSignatureVerifier.Check(
+            record.Signature,
+            record,
+            current,
+            approvals.LoadTrustedKeys());
+    }
+
+    private static string DescribeSignature(TraceSignatureCheck check, ReqGenRecord record)
+    {
+        var claim = record.Signature is null ? null : ReqGenConfirmClaims.TryParse(record.Signature.Payload);
+        return check.Status switch
+        {
+            TraceSignatureStatus.Verified => claim is null
+                ? "signed"
+                : $"signed ({claim.KeyId[..Math.Min(8, claim.KeyId.Length)]})",
+            TraceSignatureStatus.Stale => "signature is stale: the content changed after confirmation",
+            TraceSignatureStatus.Unverified => "signed by a key that is not in the trust store",
+            TraceSignatureStatus.Invalid => $"signature does not verify: {check.Problem}",
+            _ => "unsigned: no local signing key in this project"
         };
     }
 

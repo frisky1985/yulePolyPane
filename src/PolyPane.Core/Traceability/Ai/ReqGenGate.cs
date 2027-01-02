@@ -15,6 +15,12 @@ public static class ReqGenGate
     public const string StaleCode = "reqgen.stale";
     public const string RejectedCode = "reqgen.rejected";
 
+    /// <summary>Confirmed, but nothing proves who confirmed it.</summary>
+    public const string UnsignedCode = "reqgen.unsigned";
+
+    /// <summary>Signed with a key that fails verification or is not in the trust store.</summary>
+    public const string UntrustedCode = "reqgen.untrusted";
+
     public const string SettingsRelativePath = ".polypane/trace/gate.json";
 
     public static bool IsRequirementKind(TraceNodeKind kind) => kind is
@@ -33,6 +39,7 @@ public static class ReqGenGate
 
         var root = Path.GetFullPath(projectRoot);
         var records = await new ReqGenStore(root).ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        var trustedKeys = new TraceApprovalStore(root).LoadTrustedKeys();
         var severities = LoadSeverities(root);
         var findings = new List<TraceGateFinding>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -84,6 +91,30 @@ public static class ReqGenGate
                     severities,
                     StaleCode,
                     $"{id} was edited after confirmation; {latest.ConfirmedBy} confirmed a different version."));
+                continue;
+            }
+
+            // The record matches the file, so the remaining question is whether anyone can prove who
+            // wrote it. A stale signature is already covered by the check above; these two are not.
+            var signature = ReqGenSignatureVerifier.Check(
+                latest.Signature,
+                latest,
+                ReqGenWriter.DocumentHashOfFile(declaration.Source.FilePath),
+                trustedKeys);
+            if (signature.Status == TraceSignatureStatus.Missing)
+            {
+                findings.Add(Create(
+                    severities,
+                    UnsignedCode,
+                    $"{id} is confirmed without a signature; anyone with write access can rewrite the " +
+                    "record. Create a signing key from the DOCUMENT panel to make confirmations verifiable."));
+            }
+            else if (signature.Status is TraceSignatureStatus.Unverified or TraceSignatureStatus.Invalid)
+            {
+                findings.Add(Create(
+                    severities,
+                    UntrustedCode,
+                    $"{id} carries a signature that cannot be trusted: {signature.Problem}"));
             }
         }
 

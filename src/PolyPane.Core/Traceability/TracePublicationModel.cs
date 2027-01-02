@@ -132,7 +132,7 @@ internal static class TracePublicationModel
             Table(
                 ReqGenExport.Headers,
                 ReqGenExport.Cells(package.Confirmations),
-                [3, 1, 2, 3, 2, 3, 3, 3, 1, 4],
+                [3, 1, 2, 3, 2, 3, 3, 3, 1, 1, 4],
                 "Requirements and their confirmation")));
         sections.Add(Section(
             "Managed documents",

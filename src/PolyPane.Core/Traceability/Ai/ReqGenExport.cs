@@ -13,6 +13,7 @@ public sealed record TraceReviewConfirmation(
     string ContentHash,
     string DocumentHash,
     int Decisions,
+    string Signature,
     string Note);
 
 public sealed record TraceExportConfirmations(
@@ -20,10 +21,12 @@ public sealed record TraceExportConfirmations(
     int Confirmed,
     int Rejected,
     int Missing,
+    int Signed,
     string Sha256)
 {
     public string Text =>
-        $"{Confirmed}/{Requirements} requirement(s) confirmed · {Rejected} rejected · {Missing} without a record";
+        $"{Confirmed}/{Requirements} requirement(s) confirmed · {Rejected} rejected · " +
+        $"{Missing} without a record · {Signed} signed";
 }
 
 /// <summary>
@@ -35,18 +38,29 @@ public static class ReqGenExport
 {
     public const string NoRecord = "no record";
 
+    /// <summary>Used when a row is built without a project root, so nothing was verified.</summary>
+    public const string Unchecked = "unchecked";
+
     public static readonly string[] Headers =
     [
         "Requirement", "Decision", "Confirmed by", "Confirmed at", "Model", "Template",
-        "Content hash", "File hash", "Decisions", "Note"
+        "Content hash", "File hash", "Decisions", "Signature", "Note"
     ];
 
+    /// <param name="projectRoot">
+    /// When supplied, each row's signature is re-verified against the trust store and the bytes on
+    /// disk, so the export states what holds now rather than what the record claims.
+    /// </param>
     public static IReadOnlyList<TraceReviewConfirmation> Rows(
         TraceBaseline baseline,
-        IReadOnlyDictionary<string, IReadOnlyList<ReqGenRecord>> records)
+        IReadOnlyDictionary<string, IReadOnlyList<ReqGenRecord>> records,
+        string projectRoot = "")
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(records);
+        var trustedKeys = projectRoot.Length > 0
+            ? new TraceApprovalStore(projectRoot).LoadTrustedKeys()
+            : null;
         var rows = new List<TraceReviewConfirmation>();
         foreach (var node in baseline.Nodes
                      .Where(node => ReqGenGate.IsRequirementKind(node.Kind))
@@ -65,6 +79,7 @@ public static class ReqGenExport
                     string.Empty,
                     string.Empty,
                     0,
+                    NoRecord,
                     "No confirmation record was found at export time."));
                 continue;
             }
@@ -80,10 +95,35 @@ public static class ReqGenExport
                 latest.ContentHash,
                 latest.DocumentHash,
                 latest.Decisions.Count,
+                SignatureLabel(latest, node.Source.FilePath, trustedKeys),
                 DescribeHistory(history)));
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// A stale signature must not be printed as verified: the column exists so a reader can tell a
+    /// signed record from a declared one without opening the JSON.
+    /// </summary>
+    private static string SignatureLabel(
+        ReqGenRecord latest,
+        string filePath,
+        IReadOnlyDictionary<string, string>? trustedKeys)
+    {
+        if (latest.Signature is null)
+        {
+            return ReqGenSignatureVerifier.Label(TraceSignatureStatus.Missing);
+        }
+
+        if (trustedKeys is null)
+        {
+            return Unchecked;
+        }
+
+        var current = File.Exists(filePath) ? ReqGenWriter.DocumentHashOfFile(filePath) : latest.DocumentHash;
+        return ReqGenSignatureVerifier.Label(
+            ReqGenSignatureVerifier.Check(latest.Signature, latest, current, trustedKeys).Status);
     }
 
     public static IReadOnlyList<IReadOnlyList<string>> Cells(IReadOnlyList<TraceReviewConfirmation> rows) =>
@@ -98,6 +138,7 @@ public static class ReqGenExport
             row.ContentHash,
             row.DocumentHash,
             row.Decisions.ToString(),
+            row.Signature,
             row.Note
         ])];
 
@@ -112,6 +153,7 @@ public static class ReqGenExport
             rows.Count(row => row.Decision is "accepted" or "edited"),
             rows.Count(row => row.Decision == "rejected"),
             rows.Count(row => row.Decision == NoRecord),
+            rows.Count(row => row.Signature == "verified"),
             TraceBaselineHasher.ComputeSha256(ReqGenJson.Utf8.GetBytes(RenderCsv(rows))));
     }
 
@@ -121,7 +163,7 @@ public static class ReqGenExport
         ArgumentNullException.ThrowIfNull(rows);
         var builder = new StringBuilder();
         builder.AppendLine("requirement_id,decision,confirmed_by,confirmed_at,model,template_version," +
-                           "content_hash,document_hash,decisions,note");
+                           "content_hash,document_hash,decisions,signature,note");
         foreach (var row in rows)
         {
             builder
@@ -134,6 +176,7 @@ public static class ReqGenExport
                 .Append(Escape(row.ContentHash)).Append(',')
                 .Append(Escape(row.DocumentHash)).Append(',')
                 .Append(row.Decisions.ToString()).Append(',')
+                .Append(Escape(row.Signature)).Append(',')
                 .Append(Escape(row.Note))
                 .AppendLine();
         }

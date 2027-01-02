@@ -320,6 +320,13 @@ public sealed record ReqGenRecord
 
     public IReadOnlyList<string> Links { get; init; } = [];
 
+    /// <summary>
+    /// Signature over the confirmation claim. Absent in projects without a local key, and omitted from
+    /// JSON in that case, so a record written before signing existed stays byte-identical.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReqGenSignature? Signature { get; init; }
+
     [JsonIgnore]
     public string LatestDecision => Decisions.Count == 0 ? string.Empty : Decisions[^1].Decision;
 

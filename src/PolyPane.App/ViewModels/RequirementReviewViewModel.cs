@@ -278,19 +278,20 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
     private static string Describe(ReqGenConfirmResult result)
     {
         var id = result.Record.RequirementId;
+        var signature = result.SignatureText.Length > 0 ? $" {result.SignatureText}." : string.Empty;
         if (result.AlreadyRecorded)
         {
-            return $"{id} already carries this decision; no duplicate record was written.";
+            return $"{id} already carries this decision; no duplicate record was written.{signature}";
         }
 
         if (result.Record.IsRejected)
         {
-            return $"{id} rejected. The reason is in the evidence record; nothing was written to the project.";
+            return $"{id} rejected. The reason is in the evidence record; nothing was written to the project.{signature}";
         }
 
         return result.FileWritten
-            ? $"{id} accepted and written to {result.RelativePath}."
-            : $"{id} accepted; the file was already in place.";
+            ? $"{id} accepted and written to {result.RelativePath}.{signature}"
+            : $"{id} accepted; the file was already in place.{signature}";
     }
 
     private void ShowProblems(IReadOnlyList<ReqGenProblem> problems)

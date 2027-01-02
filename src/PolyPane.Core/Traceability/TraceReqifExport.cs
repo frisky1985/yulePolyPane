@@ -130,7 +130,8 @@ public sealed class TraceReqifExporter
 
             var confirmations = ReqGenExport.Rows(
                 baseline,
-                await new ReqGenStore(_projectRoot).ReadAllAsync(cancellationToken).ConfigureAwait(false));
+                await new ReqGenStore(_projectRoot).ReadAllAsync(cancellationToken).ConfigureAwait(false),
+                _projectRoot);
             var confirmationPath = Path.Combine(temporary, "confirmations.csv");
             await File.WriteAllTextAsync(
                     confirmationPath,

@@ -12,6 +12,8 @@
 | --- | --- | --- |
 | 需求正文（含 `polypane` 条目块与 `polypane-doc` 文档块） | `requirements/<process>/<ID>.md` | 是 |
 | 确认记录（有序数组，最后一条为当前有效） | `.polypane/trace/reqgen/<ID>.json` | 是 |
+| 签名公钥（`keyId` 由公钥算出，可核对） | `.polypane/trace/trust/keys/<keyId>.pem`、`.json` | 是 |
+| 签名私钥（与文档审批共用一把） | `.polypane/trace/keys/local.pem` | **否，必须进 `.gitignore`** |
 | 审计链（`requirement.confirm` / `requirement.reject`） | `.polypane/trace/audit.jsonl` | 是 |
 | 闸门配置（可选，用于把 `reqgen.*` 提级为阻断项） | `.polypane/trace/gate.json` | 是 |
 | 需求获取会话（工作过程，不是证据） | `.polypane/trace/reqgen/sessions/<sessionId>.json` | 默认否 |
@@ -35,6 +37,9 @@
 | `documentHash` | 确认人看到的**需求正文 + `polypane` 条目块**哈希（不含 `polypane-doc` 生命周期块），用于发现落盘后的正文改动 |
 | `documentFileHash` | 落盘时整文哈希（含 `polypane-doc`），只用于写入前拒绝覆盖他人改动 |
 | `links` | 父级条目；AI 只能建议，链接必须指向已存在的条目 |
+| `signature` | 可选：`{"payload":"…","signature":"…"}`，负载为 `polypane.reqgen-claim/1`，ECDSA P-256 + SHA-256。项目没有本地密钥时该字段不写出 |
+
+签名负载覆盖：`requirementId`、`decision`、`contentHash`、`documentHash`、`actor`、`at`、`sessionId`、`model`、`templateVersion`、`turn`、`keyId`。负载原样存储，复核时不再重新序列化，因此字段顺序变化会导致验证失败而不是悄悄通过。
 
 ## 3. 三个哈希的差别
 
@@ -52,11 +57,19 @@
 4. 确认 `confirmedBy` 是具名人员，且时间与审计链中对应的 `requirement.confirm` 条目一致。
 5. 读 `model` 与 `templateVersion`：`manual` 说明没有模型参与；否则记录的是模型标识与模板版本，可用于判断历史可比性。
 6. 看 `links`：为空表示尚未建立父级追溯；链接不会由模型自动创建。
-7. 对照判定表：
+7. 有 `signature` 时再验一次（无签名则跳过，记录标为未签署）：
+   1. 用 `keyId` 找到 `.polypane/trace/trust/keys/<keyId>.pem`；找不到 → `unverified`（不是 `invalid`：可能是别人用未登记密钥签的）。
+   2. 用该公钥验证 `signature` 对 `payload` 原文的 ECDSA P-256 签名；不符 → `invalid`。
+   3. 读回 `payload`，确认 `requirementId`、`decision`、`contentHash`、`documentHash` 与记录一致；不一致 → `invalid`（有人把记录拼过）。
+   4. `payload.documentHash` 与当前文件 `documentHash` 相等 → `verified`；不等 → `stale`。
+8. 对照判定表：
 
 | 现象 | 判定 |
 | --- | --- |
 | 有记录，最后一条 `accepted`/`edited`，`documentHash` 与文件一致 | 已确认，正文未变（`polypane-doc` 的审批状态变化不影响此项） |
+| 同上，且签名验证通过 | 已签署确认（`verified`）：确认人之外的人无法在不被发现的情况下改写记录 |
+| 同上，但记录没有 `signature` | 声明制确认：能证明「记录这么写」，不能证明「谁写的」（`reqgen.unsigned`） |
+| 同上，但 `keyId` 不在信任库或签名不符 | 签名不可信（`reqgen.untrusted`），按未确认处理 |
 | 有记录，但 `documentHash` 与文件不符 | 正文被改过（`reqgen.stale`），需要重新确认 |
 | 最后一条 `rejected` | 当前磁盘文字不是被确认的版本（`reqgen.rejected`） |
 | 没有任何记录 | 未经确认（`reqgen.missing`），不能作为过程证据 |
@@ -64,7 +77,7 @@
 
 ## 5. 验证证据链
 
-只读闸门（审计链、锚定、审批签名、追溯缺口，以及三条 `reqgen.*` 规则）：
+只读闸门（审计链、锚定、审批签名、追溯缺口，以及五条 `reqgen.*` 规则）：
 
 ```bash
 dotnet run --project src/PolyPane.Verify -- <project-root>
@@ -74,14 +87,16 @@ dotnet run --project src/PolyPane.Verify -- <project-root> --json
 
 退出码：`0` 无阻断项，`1` 有阻断项，`2` 检查无法执行。
 
-默认三条 `reqgen.*` 规则是 **warning**。要把「需求无确认记录」升级为发布阻断项，在 `.polypane/trace/gate.json` 中显式声明：
+`reqgen.*` 五条规则默认全是 **warning**：`missing`（无记录）、`stale`（正文被改）、`rejected`（最后一条是驳回）、`unsigned`（有记录但没有签名）、`untrusted`（签名不可验或密钥未登记）。要把「需求无确认记录」或「确认无法验证签名」升级为发布阻断项，在 `.polypane/trace/gate.json` 中显式声明：
 
 ```json
 {
   "severity": {
     "reqgen.missing": "error",
     "reqgen.stale": "error",
-    "reqgen.rejected": "error"
+    "reqgen.rejected": "error",
+    "reqgen.unsigned": "error",
+    "reqgen.untrusted": "error"
   }
 }
 ```
@@ -92,16 +107,20 @@ dotnet run --project src/PolyPane.Verify -- <project-root> --json
 
 | 导出 | 位置 |
 | --- | --- |
-| HTML / DOCX / PDF | 「Requirement confirmation records」小节：统计句 + 逐条表格（需求、决定、确认人、时间、模型、模板、内容哈希、文件哈希、决定数、说明） |
+| HTML / DOCX / PDF | 「Requirement confirmation records」小节：统计句 + 逐条表格（需求、决定、确认人、时间、模型、模板、内容哈希、文件哈希、决定数、签名、说明） |
 | XLSX | `Confirmations` 工作表 |
-| ReqIF | XML 不变；旁挂 `confirmations.csv`（同样的列），manifest 里有统计与哈希 |
-| 所有包的 `manifest.json` | `confirmations` 字段：`requirements`、`confirmed`、`rejected`、`missing`、`sha256`（表格内容的哈希，说明导出时包含的是哪一版记录） |
+| ReqIF | XML 不变；旁挂 `confirmations.csv`（同样的列，含 `signature`），manifest 里有统计与哈希 |
+| 所有包的 `manifest.json` | `confirmations` 字段：`requirements`、`confirmed`、`rejected`、`missing`、`signed`、`sha256`（表格内容的哈希，说明导出时包含的是哪一版记录） |
+
+签名列取 `verified` / `missing` / `stale` / `unverified` / `invalid`，是**导出时**重新验证的结果，不是记录里的自述。
 
 没有记录的需求会在表里显式列成 `no record`，不会被省略——审核员应当看到「缺失」，而不是从更短的表里推断缺失。
 
 ## 7. 明确的局限
 
-1. 确认记录是本地防篡改证据，不是身份签名。要证明「是谁的密钥确认的」，需走 SUP.7 审批签名（`document.sign`，ECDSA + 信任列表）。
-2. 记录不含提示词原文与完整对话，只留模板版本、模型、轮次与哈希；对话正文留在本地会话文件里。
-3. 导出在**导出时**读取记录，而基线冻结的是需求文本；两者的关系由 `manifest.json` 中的 `confirmations.sha256` 说明。
-4. 记录本身不被基线哈希覆盖；把记录纳入基线是后续里程碑的事，当前以闸门规则 + 审计链兜底。
+1. 签名证明「持有这把私钥的人确认了这版内容」，不证明现实身份：私钥泄露等同于身份被借用。私钥必须在 `.gitignore` 内，且不随仓库分发。
+2. 没有本地密钥的项目仍是声明制：记录可被整体重写而不被发现，闸门只能报 `reqgen.unsigned`。
+3. 记录不含提示词原文与完整对话，只留模板版本、模型、轮次与哈希；对话正文留在本地会话文件里。
+4. 导出在**导出时**读取记录，而基线冻结的是需求文本；两者的关系由 `manifest.json` 中的 `confirmations.sha256` 说明。
+5. 记录本身不被基线哈希覆盖；把记录纳入基线是后续里程碑的事，当前以闸门规则 + 审计链兜底。
+6. 删除整条记录只会留下 `reqgen.missing`，签名无法证明「曾经存在过」；要发现删除，依赖审计链与锚点。

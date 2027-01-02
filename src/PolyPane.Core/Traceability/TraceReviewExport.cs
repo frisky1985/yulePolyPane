@@ -148,7 +148,8 @@ public sealed class TraceReviewExporter
             Reviews = reviews,
             Confirmations = ReqGenExport.Rows(
                 baseline,
-                await new ReqGenStore(_projectRoot).ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                await new ReqGenStore(_projectRoot).ReadAllAsync(cancellationToken).ConfigureAwait(false),
+                _projectRoot)
         };
         Directory.CreateDirectory(ExportsRoot);
         var packageName = CreatePackageName(baseline.BaselineId, exportedAt);
