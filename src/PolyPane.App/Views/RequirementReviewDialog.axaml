@@ -1,0 +1,230 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PolyPane.App.ViewModels"
+        x:Class="PolyPane.App.Views.RequirementReviewDialog"
+        x:DataType="vm:RequirementReviewViewModel"
+        Width="820"
+        Height="720"
+        MinWidth="640"
+        MinHeight="520"
+        Title="Review requirement candidate"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        WindowStartupLocation="CenterOwner"
+        KeyDown="OnKeyDown">
+  <Window.Styles>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.value">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border.section">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.problem">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.problem.blocking">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+    </Style>
+    <Style Selector="TextBlock.problem.warning">
+      <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Grid.Row="0"
+            Padding="18,14"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,0,0,1">
+      <StackPanel Spacing="4">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="1">
+            <TextBlock Classes="eyebrow" Text="CONFIRMATION" />
+            <TextBlock Text="{Binding RequirementId}" FontSize="18" FontWeight="SemiBold" />
+          </StackPanel>
+          <Border Grid.Column="1"
+                  Background="{DynamicResource AccentMutedBrush}"
+                  CornerRadius="4"
+                  Padding="8,3"
+                  VerticalAlignment="Center"
+                  ToolTip.Tip="{Binding ContentHash}">
+            <TextBlock Text="{Binding HashLabel}"
+                       FontSize="10"
+                       FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                       Foreground="{DynamicResource AccentBrush}" />
+          </Border>
+        </Grid>
+        <TextBlock Text="{Binding ItemTitle}" FontSize="13" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding ProvenanceText}"
+                   FontSize="10"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="18,14" Spacing="12">
+        <Border Classes="section">
+          <StackPanel Spacing="5">
+            <TextBlock Classes="eyebrow" Text="SLOTS" />
+            <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
+              <TextBlock Grid.Row="0" Text="Kind" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" Text="{Binding KindLabel}" />
+              <TextBlock Grid.Row="1" Text="Process" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" Text="{Binding Process}" />
+              <TextBlock Grid.Row="2" Text="Verification" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Classes="value" Text="{Binding Verification}" />
+              <TextBlock Grid.Row="3" Text="Owner" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Classes="value" Text="{Binding Owner}" />
+            </Grid>
+            <TextBlock Classes="eyebrow" Text="PARENT LINKS" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding LinksText}" Classes="value" FontSize="11" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="section">
+          <StackPanel Spacing="5">
+            <TextBlock Classes="eyebrow" Text="REQUIREMENT TEXT" />
+            <SelectableTextBlock Text="{Binding Description}"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 IsVisible="{Binding !IsEditing}" />
+            <TextBlock Classes="eyebrow" Text="ACCEPTANCE CRITERIA" Margin="0,4,0,0" />
+            <SelectableTextBlock Text="{Binding AcceptanceText}"
+                                 FontSize="12"
+                                 TextWrapping="Wrap"
+                                 IsVisible="{Binding !IsEditing}" />
+            <TextBlock Classes="eyebrow"
+                       Text="RATIONALE"
+                       Margin="0,4,0,0"
+                       IsVisible="{Binding HasRationale}" />
+            <TextBlock Text="{Binding Rationale}"
+                       Classes="value"
+                       FontSize="11"
+                       IsVisible="{Binding HasRationale}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding IsEditing}">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="eyebrow" Text="EDIT TEXT AND ACCEPTANCE" />
+            <TextBlock Text="Only the requirement text and the acceptance criteria can be edited here. Changing the identifier, process or owner would create a different requirement, so open a new session instead."
+                       FontSize="10"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Classes="eyebrow" Text="REQUIREMENT TEXT" />
+            <TextBox Text="{Binding EditDescription, Mode=TwoWay}"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     MinHeight="96"
+                     MaxHeight="200" />
+            <TextBlock Classes="eyebrow" Text="ACCEPTANCE CRITERIA (ONE PER LINE)" />
+            <TextBox Text="{Binding EditAcceptance, Mode=TwoWay}"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     MinHeight="72"
+                     MaxHeight="160" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding HasProblems}">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="eyebrow" Text="REVIEW NOTES" />
+            <ItemsControl ItemsSource="{Binding Problems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:RequirementProblemViewModel">
+                  <Grid ColumnDefinitions="66,*" Margin="0,1">
+                    <TextBlock Text="{Binding Label}"
+                               FontSize="9"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Top"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Grid.Column="1"
+                               Classes="problem"
+                               Classes.blocking="{Binding IsBlocking}"
+                               Classes.warning="{Binding IsWarning}"
+                               Text="{Binding Message}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Blocking notes stop the confirmation. Warnings stay visible in the record but never pass silently."
+                       FontSize="10"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="section">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="eyebrow" Text="REJECT" />
+            <TextBlock Text="A rejection needs a reason; it is written to the evidence record and the requirement file is never created."
+                       FontSize="10"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBox Text="{Binding RejectReason, Mode=TwoWay}"
+                     PlaceholderText="Why is this candidate not acceptable?"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     MinHeight="56"
+                     MaxHeight="120" />
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="{Binding StatusText}"
+                   FontSize="10"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="2"
+            Padding="18,12"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="3" VerticalAlignment="Center">
+          <TextBlock Text="{Binding ErrorText}"
+                     IsVisible="{Binding HasError}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource ErrorBrush}" />
+          <TextBlock Text="DISK: unchanged until Accept"
+                     FontSize="10"
+                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Content="Close" Click="OnCloseClick" ToolTip.Tip="Close without deciding (Esc)" />
+          <Button Content="Edit text"
+                  Command="{Binding BeginEditCommand}"
+                  IsEnabled="{Binding CanEdit}"
+                  IsVisible="{Binding !IsEditing}"
+                  ToolTip.Tip="Change the requirement text or the acceptance criteria before accepting" />
+          <Button Content="Cancel edit"
+                  Command="{Binding CancelEditCommand}"
+                  IsVisible="{Binding IsEditing}" />
+          <Button Content="Reject"
+                  Command="{Binding RejectCommand}"
+                  IsEnabled="{Binding CanReject}"
+                  ToolTip.Tip="Record a rejection with the reason above; nothing is written to the project" />
+          <Button Classes="primary"
+                  Content="Accept"
+                  Command="{Binding AcceptCommand}"
+                  IsEnabled="{Binding CanAccept}"
+                  IsDefault="True"
+                  ToolTip.Tip="Record the confirmation and write requirements/&lt;process&gt;/&lt;ID&gt;.md (Enter)" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

@@ -168,5 +168,8 @@ public sealed class TraceDeleteRoutingTests
 
         public Task ShowGitHistoryAsync(string path, IReadOnlyList<PolyPane.Core.Traceability.GitHistoryEntry> entries) =>
             Task.CompletedTask;
+
+        public Task<RequirementSessionOutcome?> ShowRequirementSessionAsync(string projectRoot, string actor) =>
+            Task.FromResult<RequirementSessionOutcome?>(null);
     }
 }

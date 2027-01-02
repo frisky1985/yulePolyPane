@@ -48,7 +48,8 @@ public sealed partial class MainWindowViewModel : WorkspaceViewModel
                 ".webp",
                 ".bmp"),
             confirm: (title, message, confirmText) => dialogs.ConfirmAsync(title, message, confirmText),
-            git: Git);
+            git: Git,
+            requirementSession: (root, actor) => dialogs.ShowRequirementSessionAsync(root, actor));
 
         // A commit is only allowed to land when the graph still agrees with itself; the gate lives in
         // the trace explorer because that is where the graph is.

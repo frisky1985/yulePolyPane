@@ -4,6 +4,7 @@ using PolyPane.App.Models;
 using PolyPane.App.ViewModels;
 using PolyPane.App.Views;
 using PolyPane.Core.Models;
+using PolyPane.Core.Traceability;
 
 namespace PolyPane.App.Services;
 
@@ -95,6 +96,34 @@ public sealed class WindowDialogService : IWorkspaceDialogService
             DataContext = new GitHistoryDialogViewModel(path, entries)
         };
         await dialog.ShowDialog(RequireOwner());
+    }
+
+    public async Task<RequirementSessionOutcome?> ShowRequirementSessionAsync(string projectRoot, string actor)
+    {
+        var owner = RequireOwner();
+
+        // The confirmation panel is opened from the session panel, so it is owned by it: closing the
+        // session cannot leave a confirmation panel behind.
+        RequirementSessionDialog? sessionDialog = null;
+        var viewModel = new RequirementSessionViewModel(
+            projectRoot,
+            actor,
+            review: async (session, candidate) =>
+            {
+                var review = new RequirementReviewDialog(
+                    new RequirementReviewViewModel(projectRoot, actor, session, candidate));
+                return await review.ShowDialog<ReqGenConfirmResult?>(sessionDialog ?? owner);
+            });
+
+        sessionDialog = new RequirementSessionDialog(viewModel);
+        try
+        {
+            return await sessionDialog.ShowDialog<RequirementSessionOutcome?>(owner);
+        }
+        finally
+        {
+            viewModel.Dispose();
+        }
     }
 
     private Window RequireOwner() => Owner ?? throw new InvalidOperationException("The main window is not available for dialogs.");

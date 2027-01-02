@@ -1,0 +1,393 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PolyPane.App.ViewModels"
+        x:Class="PolyPane.App.Views.RequirementSessionDialog"
+        x:DataType="vm:RequirementSessionViewModel"
+        Width="1000"
+        Height="780"
+        MinWidth="760"
+        MinHeight="560"
+        Title="{Binding Title}"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        WindowStartupLocation="CenterOwner"
+        KeyDown="OnKeyDown">
+  <Window.Styles>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+    <Style Selector="Border.section">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="ListBox.plain">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem">
+      <Setter Property="Padding" Value="8,5" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Grid.Row="0"
+            Padding="18,14"
+            Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Requirement session" FontSize="17" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding ProjectPath}"
+                     Classes="muted"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Border Grid.Column="1"
+                Background="{DynamicResource AccentMutedBrush}"
+                CornerRadius="3"
+                Padding="7,2"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Model recorded in the confirmation; 'manual' means no model was involved">
+          <TextBlock Text="{Binding ModelText}"
+                     FontSize="10"
+                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                     Foreground="{DynamicResource AccentBrush}" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="18,14" Spacing="12">
+        <TextBlock Text="{Binding ErrorText}"
+                   IsVisible="{Binding HasError}"
+                   FontSize="11"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource ErrorBrush}" />
+
+        <StackPanel Spacing="12" IsVisible="{Binding IsStartPanelVisible}">
+          <Border Classes="section">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="eyebrow" Text="START A SESSION" />
+              <TextBlock Text="A session is fixed to a process, an item kind and its parents. The application allocates the identifier; the model never sees a free one."
+                         Classes="muted" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="eyebrow" Text="ITEM KIND" />
+                  <ComboBox ItemsSource="{Binding KindOptions}"
+                            SelectedItem="{Binding SelectedKind, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:RequirementKindOption">
+                        <TextBlock Text="{Binding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Classes="eyebrow" Text="PROCESS" />
+                  <ComboBox ItemsSource="{Binding ProcessOptions}"
+                            SelectedItem="{Binding SelectedProcess, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Classes="eyebrow" Text="PARENTS (OPTIONAL, COMMA SEPARATED)" />
+              <TextBox Text="{Binding Parents, Mode=TwoWay}"
+                       PlaceholderText="STKH-001, STKH-002 — must already exist" />
+              <TextBlock Text="Parents are never guessed: an identifier that is not in the project stops the session from starting."
+                         Classes="muted" />
+              <WrapPanel Margin="0,4,0,0">
+                <Button Classes="primary"
+                        Content="Start session"
+                        Command="{Binding StartCommand}"
+                        IsEnabled="{Binding CanStart}" />
+              </WrapPanel>
+              <TextBlock Text="{Binding EngineNotice}"
+                         FontSize="10"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="section">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="eyebrow" Text="RESUME" />
+              <TextBlock Text="Sessions are stored under .polypane/trace/reqgen/sessions and survive a restart. They are working state, not evidence, so they are not committed by default."
+                         Classes="muted" />
+              <Border BorderBrush="{DynamicResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="4"
+                      IsVisible="{Binding HasSavedSessions}">
+                <ListBox Classes="plain"
+                         ItemsSource="{Binding SavedSessions}"
+                         SelectedItem="{Binding SelectedSavedSession, Mode=TwoWay}"
+                         MaxHeight="180">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RequirementSessionRowViewModel">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Title}" FontSize="12" />
+                        <TextBlock Text="{Binding Meta}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Border>
+              <TextBlock Text="No saved session in this project yet."
+                         Classes="muted"
+                         IsVisible="{Binding !HasSavedSessions}" />
+              <Button Content="Resume selected"
+                      HorizontalAlignment="Left"
+                      Command="{Binding ResumeCommand}"
+                      IsEnabled="{Binding CanResume}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <StackPanel Spacing="12" IsVisible="{Binding IsStarted}">
+          <Border Classes="section">
+            <StackPanel Spacing="4">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="1">
+                  <TextBlock Classes="eyebrow" Text="SESSION" />
+                  <TextBlock Text="{Binding SessionHeader}" FontSize="14" FontWeight="SemiBold" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Content="New session"
+                        FontSize="11"
+                        Command="{Binding NewSessionCommand}"
+                        ToolTip.Tip="Close this session view and start another one; the session file stays on disk" />
+              </Grid>
+              <TextBlock Text="{Binding SessionMeta}" Classes="muted" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="section"
+                  BorderBrush="{DynamicResource AccentBrush}"
+                  IsVisible="{Binding HasMissing}">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="eyebrow" Text="{Binding MissingHeader}" />
+              <SelectableTextBlock Text="{Binding MissingText}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border Classes="section" IsVisible="{Binding !HasMissing}">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="eyebrow" Text="{Binding MissingHeader}" />
+              <TextBlock Text="{Binding MissingText}" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="section" IsVisible="{Binding HasProblems}">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="eyebrow" Text="REVIEW NOTES" />
+              <SelectableTextBlock Text="{Binding ProblemsText}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarningBrush}" />
+            </StackPanel>
+          </Border>
+
+          <Grid ColumnDefinitions="*,340" ColumnSpacing="12">
+            <Border Classes="section" Grid.Column="0">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="eyebrow" Text="CONVERSATION" />
+                <TextBlock Text="The assistant may only ask for a missing slot, propose the slots, or summarise. Prose is rejected."
+                           Classes="muted" />
+                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                  <StackPanel Spacing="8">
+                    <ItemsControl ItemsSource="{Binding Turns}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RequirementTurnViewModel">
+                          <StackPanel Spacing="2" Margin="0,0,0,8">
+                            <TextBlock Classes="eyebrow" Text="{Binding Role}" />
+                            <Border Background="{DynamicResource SurfaceAltBrush}"
+                                    CornerRadius="4"
+                                    Padding="8,6">
+                              <SelectableTextBlock Text="{Binding Text}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap" />
+                            </Border>
+                            <TextBlock Text="{Binding Meta}"
+                                       FontSize="9"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="No turn yet."
+                               Classes="muted"
+                               IsVisible="{Binding !HasTurns}" />
+                  </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Spacing="4" IsVisible="{Binding HasSentNotes}">
+                  <TextBlock Classes="eyebrow" Text="NOTES YOU SENT" />
+                  <ItemsControl ItemsSource="{Binding SentNotes}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:RequirementTurnViewModel">
+                        <StackPanel Spacing="1" Margin="0,0,0,4">
+                          <TextBlock Text="{Binding Text}"
+                                     FontSize="11"
+                                     TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Meta}"
+                                     FontSize="9"
+                                     Foreground="{DynamicResource MutedTextBrush}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <TextBlock Classes="eyebrow" Text="YOUR NOTE" />
+                <TextBox x:Name="NoteBox"
+                         Text="{Binding Note, Mode=TwoWay}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         MinHeight="66"
+                         MaxHeight="140"
+                         PlaceholderText="Answer the question, or describe what the requirement has to cover"
+                         KeyDown="OnNoteKeyDown" />
+                <WrapPanel>
+                  <Button Classes="primary"
+                          Content="Send"
+                          Command="{Binding SendCommand}"
+                          IsEnabled="{Binding CanSend}"
+                          ToolTip.Tip="Send the note to the model (Ctrl+Enter)" />
+                  <TextBlock Text="No AI configured — the manual form on the right replaces the assistant."
+                             FontSize="10"
+                             VerticalAlignment="Center"
+                             Margin="8,0,0,0"
+                             Foreground="{DynamicResource MutedTextBrush}"
+                             IsVisible="{Binding !UsesAi}"
+                             TextWrapping="Wrap" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+
+            <StackPanel Grid.Column="1" Spacing="12">
+              <Border Classes="section">
+                <StackPanel Spacing="5">
+                  <TextBlock Classes="eyebrow" Text="CANDIDATES" />
+                  <TextBlock Text="Every proposal is kept. Confirming one candidate never touches the others."
+                             Classes="muted" />
+                  <Border BorderBrush="{DynamicResource BorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="4"
+                          IsVisible="{Binding HasCandidates}">
+                    <ListBox Classes="plain"
+                             ItemsSource="{Binding Candidates}"
+                             SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}"
+                             MaxHeight="190">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RequirementCandidateRowViewModel">
+                          <StackPanel Spacing="1">
+                            <TextBlock Text="{Binding Title}" FontSize="12" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Meta}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <TextBlock Text="{Binding StateText}" FontSize="10" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </Border>
+                  <Button Classes="primary"
+                          Content="Review selected"
+                          HorizontalAlignment="Left"
+                          Command="{Binding ReviewCommand}"
+                          IsEnabled="{Binding CanReview}"
+                          ToolTip.Tip="Open the confirmation panel; nothing is written before you accept there" />
+                </StackPanel>
+              </Border>
+
+              <Border Classes="section">
+                <StackPanel Spacing="5">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="eyebrow" Text="FILL SLOTS BY HAND" VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Content="Show / hide"
+                            FontSize="10"
+                            Padding="8,1"
+                            Command="{Binding ToggleManualEditorCommand}"
+                            ToolTip.Tip="Use the same session and the same record without a model" />
+                  </Grid>
+                  <StackPanel Spacing="4" IsVisible="{Binding IsManualEditorOpen}">
+                    <TextBlock Text="The identifier, process and kind stay what the session allocated. Every edit produces a new candidate; the old ones stay in the list."
+                               Classes="muted" />
+                    <TextBlock Classes="eyebrow" Text="ID" />
+                    <TextBox Text="{Binding ManualId}" IsReadOnly="True" FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="11" />
+                    <TextBlock Classes="eyebrow" Text="TITLE" />
+                    <TextBox Text="{Binding ManualTitle, Mode=TwoWay}" PlaceholderText="One line" />
+                    <TextBlock Classes="eyebrow" Text="REQUIREMENT TEXT" />
+                    <TextBox Text="{Binding ManualDescription, Mode=TwoWay}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="72"
+                             MaxHeight="150" />
+                    <TextBlock Classes="eyebrow" Text="ACCEPTANCE CRITERIA (ONE PER LINE)" />
+                    <TextBox Text="{Binding ManualAcceptance, Mode=TwoWay}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="60"
+                             MaxHeight="130" />
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <StackPanel Spacing="3">
+                        <TextBlock Classes="eyebrow" Text="VERIFICATION" />
+                        <ComboBox ItemsSource="{Binding VerificationOptions}"
+                                  SelectedItem="{Binding ManualVerification, Mode=TwoWay}"
+                                  MinWidth="132" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Spacing="3">
+                        <TextBlock Classes="eyebrow" Text="OWNER" />
+                        <TextBox Text="{Binding ManualOwner, Mode=TwoWay}" PlaceholderText="accountable person" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="eyebrow" Text="PARENT LINKS" />
+                    <TextBox Text="{Binding ManualLinks, Mode=TwoWay}" PlaceholderText="STKH-001" />
+                    <Button HorizontalAlignment="Left"
+                            Content="Update candidate"
+                            Command="{Binding ApplyManualCommand}"
+                            ToolTip.Tip="Validate the slots and add them as the newest candidate; no file is written" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="2"
+            Padding="18,12"
+            BorderBrush="{DynamicResource BorderBrush}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="{Binding StatusText}" FontSize="11" TextWrapping="Wrap" />
+          <TextBlock Text="DISK: requirement files are written by the confirmation panel only"
+                     FontSize="10"
+                     FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+        <Button Grid.Column="1"
+                Classes="primary"
+                Content="Close"
+                Click="OnCloseClick"
+                IsCancel="True"
+                ToolTip.Tip="Close the panel (Esc). Accepted requirements were already written and scanned." />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

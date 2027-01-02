@@ -31,6 +31,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
     private readonly Func<string, Task<string?>> _pickImage;
     private readonly Func<string, Task<string?>> _pickExcelTemplate;
     private readonly Func<string, string, string, Task<bool>> _confirm;
+    private readonly Func<string, string, Task<RequirementSessionOutcome?>> _requirementSession;
     private readonly GitSession? _git;
     private readonly Func<string, CancellationToken, Task<IAiAssistant?>> _aiAssistantFactory;
     private readonly Func<AiSettingsDraft, Task<AiSettingsDraft?>> _configureAi;
@@ -563,7 +564,8 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         Func<string, IAiKeyStore>? aiKeyStoreFactory = null,
         Func<string, Task<string?>>? pickImage = null,
         Func<string, string, string, Task<bool>>? confirm = null,
-        GitSession? git = null)
+        GitSession? git = null,
+        Func<string, string, Task<RequirementSessionOutcome?>>? requirementSession = null)
     {
         _getActivePath = getActivePath;
         _openSource = openSource;
@@ -578,6 +580,7 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         _pickExcelTemplate = pickExcelTemplate ?? (_ => Task.FromResult<string?>(null));
         _pickImage = pickImage ?? (_ => Task.FromResult<string?>(null));
         _confirm = confirm ?? ((_, _, _) => Task.FromResult(true));
+        _requirementSession = requirementSession ?? ((_, _) => Task.FromResult<RequirementSessionOutcome?>(null));
         _configureAi = configureAi ?? (_ => Task.FromResult<AiSettingsDraft?>(null));
         _aiKeyStoreFactory = aiKeyStoreFactory ?? AiKeyStores.CreateForProject;
         _aiAssistantFactory = aiAssistantFactory ??
@@ -3199,6 +3202,46 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
 
     [RelayCommand]
     private Task RescanAsync() => ScanAsync(ScanTarget);
+
+    /// <summary>
+    /// Task 3.5: opens the requirement session, then rescans and selects what was confirmed, so a
+    /// newly written requirement is visible in the Processes tree the moment the panel closes
+    /// (FR-4.5). Nothing is selected when nothing was confirmed.
+    /// </summary>
+    [RelayCommand]
+    private async Task RequirementSessionAsync()
+    {
+        var root = _scannedRoot.Length > 0 ? _scannedRoot : _getActivePath();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            _reportStatus("Open a project folder before starting a requirement session.");
+            return;
+        }
+
+        RequirementSessionOutcome? outcome;
+        try
+        {
+            outcome = await _requirementSession(root, CurrentTeamActor());
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException
+                                             or UnauthorizedAccessException)
+        {
+            StatusText = $"Requirement session failed: {exception.Message}";
+            _reportStatus(StatusText);
+            return;
+        }
+
+        if (outcome is null || outcome.ConfirmedIds.Count == 0)
+        {
+            _reportStatus("Requirement session closed without a confirmed requirement.");
+            return;
+        }
+
+        await ScanAsync(root);
+        SelectNodeById(outcome.ConfirmedIds[^1]);
+        StatusText = $"Confirmed {string.Join(", ", outcome.ConfirmedIds)} and rescanned the project.";
+        _reportStatus(StatusText);
+    }
 
     [RelayCommand]
     private async Task CreateDemoAsync()

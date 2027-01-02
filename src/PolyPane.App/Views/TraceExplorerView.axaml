@@ -239,6 +239,9 @@
                   x:Name="AiEntryButton"
                   Command="{Binding ShowAiPanelCommand}"
                   ToolTip.Tip="Open the AI assistant: ask about the current context, or propose a document change" />
+          <Button Content="+ Req"
+                  Command="{Binding RequirementSessionCommand}"
+                  ToolTip.Tip="Start a requirement session: the assistant only fills slots, you confirm each requirement before it is written" />
           <Button Content="+ Item"
                   Command="{Binding ShowItemTemplateCommand}"
                   ToolTip.Tip="Create a requirement, design item, code unit or test from a Markdown template" />

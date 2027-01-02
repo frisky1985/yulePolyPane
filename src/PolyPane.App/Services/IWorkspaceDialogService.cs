@@ -15,4 +15,10 @@ public interface IWorkspaceDialogService
     Task<PaneTarget?> SelectTargetAsync(IReadOnlyList<PaneTarget> targets);
     Task ShowComparisonAsync(FileComparisonResult result);
     Task ShowGitHistoryAsync(string path, IReadOnlyList<PolyPane.Core.Traceability.GitHistoryEntry> entries);
+
+    /// <summary>
+    /// Opens the requirement elicitation session (task 3.4). Returns the identifiers confirmed while
+    /// the panel was open, or null when it was closed without one.
+    /// </summary>
+    Task<RequirementSessionOutcome?> ShowRequirementSessionAsync(string projectRoot, string actor);
 }
