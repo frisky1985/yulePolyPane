@@ -7214,6 +7214,14 @@ public sealed partial class TraceExplorerViewModel : ObservableObject
         var payload = TraceApprovalClaims.Canonicalize(claim);
         await store.AppendAsync(new TraceApprovalRecord(payload, key.Sign(payload))).ConfigureAwait(true);
         RefreshSignatureStatus();
+
+        // The moment a key exists is the moment it can leak: say so here rather than in a wiki page.
+        var hygiene = await TraceKeyHygiene.CheckAsync(_scannedRoot).ConfigureAwait(true);
+        if (hygiene.Text.Length > 0)
+        {
+            SignatureStatusText = $"{SignatureStatusText} · {hygiene.Text}";
+        }
+
         return created ? $"{SignatureStatusText} · new key created" : SignatureStatusText;
     }
 

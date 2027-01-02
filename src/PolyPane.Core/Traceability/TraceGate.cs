@@ -68,6 +68,18 @@ public static class TraceGate
 
         var documents = (await new SupDocumentScanner().ScanAsync(root, cancellationToken).ConfigureAwait(false))
             .Documents;
+
+        // A committed private key is worse than no signature at all: every "verified" claim becomes
+        // reproducible by whoever cloned the repository, so it blocks rather than warns.
+        var hygiene = await TraceKeyHygiene.CheckAsync(root, cancellationToken).ConfigureAwait(false);
+        if (hygiene.IsExposed)
+        {
+            findings.Add(TraceGateFinding.Error("key.exposed", hygiene.Text));
+        }
+        else if (hygiene.NeedsIgnore)
+        {
+            findings.Add(TraceGateFinding.Warning("key.exposed", hygiene.Text));
+        }
         foreach (var document in documents)
         {
             if (!document.IsApproved)

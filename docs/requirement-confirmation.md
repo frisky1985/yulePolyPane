@@ -13,7 +13,7 @@
 | 需求正文（含 `polypane` 条目块与 `polypane-doc` 文档块） | `requirements/<process>/<ID>.md` | 是 |
 | 确认记录（有序数组，最后一条为当前有效） | `.polypane/trace/reqgen/<ID>.json` | 是 |
 | 签名公钥（`keyId` 由公钥算出，可核对） | `.polypane/trace/trust/keys/<keyId>.pem`、`.json` | 是 |
-| 签名私钥（与文档审批共用一把） | `.polypane/trace/keys/local.pem` | **否，必须进 `.gitignore`** |
+| 签名私钥（与文档审批共用一把） | `.polypane/trace/keys/local.pem` | **否，必须进 `.gitignore`**（创建密钥时自动补条目） |
 | 审计链（`requirement.confirm` / `requirement.reject`） | `.polypane/trace/audit.jsonl` | 是 |
 | 闸门配置（可选，用于把 `reqgen.*` 提级为阻断项） | `.polypane/trace/gate.json` | 是 |
 | 需求获取会话（工作过程，不是证据） | `.polypane/trace/reqgen/sessions/<sessionId>.json` | 默认否 |
@@ -114,7 +114,7 @@ PolyPane requirement check · /path/to/project
 
 它存在的理由只有一个：「没有任何发现」有两种可能——检查过且没问题，或者根本没有可检查的东西。统计让这两者区分开，`--json` 里对应 `requirementSignatures`。
 
-`reqgen.*` 五条规则默认全是 **warning**：`missing`（无记录）、`stale`（正文被改）、`rejected`（最后一条是驳回）、`unsigned`（有记录但没有签名）、`untrusted`（签名不可验或密钥未登记）。要把「需求无确认记录」或「确认无法验证签名」升级为发布阻断项，在 `.polypane/trace/gate.json` 中显式声明：
+`reqgen.*` 五条规则默认全是 **warning**：`missing`（无记录）、`stale`（正文被改）、`rejected`（最后一条是驳回）、`unsigned`（有记录但没有签名）、`untrusted`（签名不可验或密钥未登记）。另有 `key.exposed`：私钥已被 git 跟踪时是 **error**（任何拿到仓库的人都能重造签名，此时所有 `verified` 都是假的），私钥存在但未被忽略时是 warning。要把「需求无确认记录」或「确认无法验证签名」升级为发布阻断项，在 `.polypane/trace/gate.json` 中显式声明：
 
 ```json
 {
@@ -151,3 +151,4 @@ PolyPane requirement check · /path/to/project
 4. 导出在**导出时**读取记录，而基线冻结的是需求文本；两者的关系由 `manifest.json` 中的 `confirmations.sha256` 说明。
 5. 记录本身不被基线哈希覆盖；把记录纳入基线是后续里程碑的事，当前以闸门规则 + 审计链兜底。
 6. 删除整条记录只会留下 `reqgen.missing`，签名无法证明「曾经存在过」；要发现删除，依赖审计链与锚点。
+7. 私钥一旦被提交，本指南里的「已验证」全部失效——签名只能证明「持有该私钥的人」，而私钥已经公开。`key.exposed` 就是为了把这件事变成阻断项，而不是靠人记得。

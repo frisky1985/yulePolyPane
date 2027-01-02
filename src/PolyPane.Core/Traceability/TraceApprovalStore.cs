@@ -52,9 +52,14 @@ public sealed class TraceApprovalStore
         return TraceSigningKey.Load(File.ReadAllText(LocalKeyPath));
     }
 
-    /// <summary>Creates the key pair, writes the private key and registers the public one.</summary>
+    /// <summary>
+    /// Creates the key pair, writes the private key and registers the public one. The project's
+    /// <c>.gitignore</c> is updated first when it exists: a committed private key would make every
+    /// signature in the repository reproducible by anyone who cloned it.
+    /// </summary>
     public TraceSigningKey CreateLocalKey(string name)
     {
+        TraceKeyHygiene.EnsureIgnored(ProjectRoot);
         var key = TraceSigningKey.Create();
         Directory.CreateDirectory(KeyDirectory);
         File.WriteAllText(LocalKeyPath, key.ExportPrivatePem());
