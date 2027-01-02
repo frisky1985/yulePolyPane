@@ -262,6 +262,12 @@ public sealed partial class RequirementReviewViewModel : ObservableObject
             ShowProblems(exception.Problems);
             ErrorText = string.Join(" ", exception.Problems.Select(problem => problem.Message));
         }
+        catch (TraceProjectLockException exception)
+        {
+            // Another window or another person holds the project lock: nothing was written, and the
+            // panel keeps everything the reviewer typed so they can retry once the writer is done.
+            ErrorText = exception.Message;
+        }
         catch (ReqGenWriteConflictException exception)
         {
             ErrorText =

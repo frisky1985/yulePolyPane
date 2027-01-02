@@ -109,6 +109,13 @@ public sealed class TraceAuditLog
         ArgumentException.ThrowIfNullOrWhiteSpace(action);
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
 
+        // Sequence number and previous hash come from the last line, so two writers would both claim
+        // the same predecessor and break the chain for good. The project lock makes the read-then-append
+        // step exclusive; a nested acquisition inside a confirmation is a no-op.
+        using var projectLock = await TraceProjectLock
+            .AcquireAsync(_projectRoot, actor ?? Environment.UserName, $"audit {action}", cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

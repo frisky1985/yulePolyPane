@@ -120,16 +120,27 @@ public sealed class TraceApprovalStore
         var claim = TraceApprovalClaims.TryParse(record.Payload)
                     ?? throw new ArgumentException("The approval payload cannot be read.", nameof(record));
 
-        Directory.CreateDirectory(DirectoryPath);
-        var line = JsonSerializer.Serialize(record, SerializerOptions) + "\n";
-        await using var stream = new FileStream(
-            Path.Combine(DirectoryPath, $"{TraceIdentity.Normalize(claim.DocumentId)}.jsonl"),
-            FileMode.Append,
-            FileAccess.Write,
-            FileShare.Read,
-            bufferSize: 4096,
-            useAsync: true);
-        await stream.WriteAsync(Utf8.GetBytes(line), cancellationToken).ConfigureAwait(false);
+        // Two windows approving the same document would otherwise interleave lines in one JSONL file,
+        // and the audit entry that follows would collide on the chain head. Same lock, same reason.
+        await TraceProjectLock.RunAsync(
+            ProjectRoot,
+            claim.Actor,
+            $"approve {claim.DocumentId}",
+            async () =>
+            {
+                Directory.CreateDirectory(DirectoryPath);
+                var line = JsonSerializer.Serialize(record, SerializerOptions) + "\n";
+                await using var stream = new FileStream(
+                    Path.Combine(DirectoryPath, $"{TraceIdentity.Normalize(claim.DocumentId)}.jsonl"),
+                    FileMode.Append,
+                    FileAccess.Write,
+                    FileShare.Read,
+                    bufferSize: 4096,
+                    useAsync: true);
+                await stream.WriteAsync(Utf8.GetBytes(line), cancellationToken).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The most recent record wins; older ones stay as history.</summary>

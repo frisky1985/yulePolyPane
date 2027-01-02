@@ -94,6 +94,26 @@ public sealed class ReqGenConfirmService
                 [new ReqGenProblem("id", "An identifier such as SYS-REQ-0042 is required.", true)]);
         }
 
+        // Confirmation reads the chain, rewrites the requirement file, appends a record and extends
+        // the audit chain. A second writer slipping in between any two of those steps drops a decision
+        // or leaves a chain that can never verify again, so the whole sequence holds the project lock.
+        // The scope has to be created here, not inside a helper, or the nested writers cannot see it.
+        return await TraceProjectLock
+            .RunAsync(
+                _projectRoot,
+                Actor,
+                $"confirm {id}",
+                () => ConfirmCoreAsync(id, request, cancellationToken),
+                cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<ReqGenConfirmResult> ConfirmCoreAsync(
+        string id,
+        ReqGenConfirmRequest request,
+        CancellationToken cancellationToken)
+    {
+        var slots = request.Slots;
         var audit = new TraceAuditLog(_projectRoot);
         var chain = await audit.VerifyAsync(cancellationToken).ConfigureAwait(false);
         if (!chain.IsValid)

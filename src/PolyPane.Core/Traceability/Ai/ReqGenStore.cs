@@ -100,6 +100,11 @@ public sealed class ReqGenStore
                 nameof(record));
         }
 
+        // The array is read, extended and rewritten as a whole, so two processes would lose a record.
+        using var projectLock = await TraceProjectLock
+            .AcquireAsync(_projectRoot, Environment.UserName, $"record {record.RequirementId}", cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+
         var path = PathOf(record.RequirementId);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
