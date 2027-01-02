@@ -60,6 +60,24 @@ public sealed class ReqGenConcurrencyTests
     }
 
     [Fact]
+    public async Task A_second_decision_never_rewrites_the_first_file()
+    {
+        using var temp = new TempDirectory();
+        var service = new ReqGenConfirmService(temp.Root, "zhang", () => DateTimeOffset.UnixEpoch);
+
+        await service.ConfirmAsync(Request(Slots("SYSR-001")));
+        var directory = new ReqGenStore(temp.Root).DirectoryOf("SYSR-001");
+        var firstFile = Directory.GetFiles(directory, "*.json").OrderBy(file => file, StringComparer.Ordinal).First();
+        var firstBytes = await File.ReadAllBytesAsync(firstFile);
+
+        await service.ConfirmAsync(Request(Slots("SYSR-001"), ReqGenDecisionKind.Reject, "Second thoughts."));
+
+        Assert.Equal(2, Directory.GetFiles(directory, "*.json").Length);
+        Assert.Equal(firstBytes, await File.ReadAllBytesAsync(firstFile));
+        Assert.Equal(2, (await new ReqGenStore(temp.Root).ReadAsync("SYSR-001")).Count);
+    }
+
+    [Fact]
     public async Task Two_requirements_confirmed_at_once_keep_one_continuous_chain()
     {
         using var temp = new TempDirectory();

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
 namespace PolyPane.Core.Traceability;
@@ -40,20 +42,75 @@ public sealed class ReqGenStore
     }
 
     public string RelativePathOf(string requirementId) =>
-        Path.GetRelativePath(_projectRoot, PathOf(requirementId)).Replace('\\', '/');
+        Path.GetRelativePath(_projectRoot, DirectoryOf(requirementId)).Replace('\\', '/');
 
+    /// <summary>Folder that holds one file per decision for this requirement.</summary>
+    public string DirectoryOf(string requirementId) =>
+        Path.Combine(FolderPath, RequireId(requirementId));
+
+    /// <summary>
+    /// Every record for one requirement, oldest first. Files under the requirement folder come after
+    /// the legacy array file, which is why an upgraded project keeps its history in order.
+    /// </summary>
     public async Task<IReadOnlyList<ReqGenRecord>> ReadAsync(
         string requirementId,
         CancellationToken cancellationToken = default)
     {
-        var path = PathOf(requirementId);
-        if (!File.Exists(path))
+        var id = RequireId(requirementId);
+        var records = new List<ReqGenRecord>();
+        var legacy = PathOf(id);
+        if (File.Exists(legacy))
         {
-            return [];
+            records.AddRange(Parse(legacy, await File.ReadAllTextAsync(legacy, cancellationToken).ConfigureAwait(false)));
         }
 
-        var text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-        return Parse(path, text);
+        var directory = DirectoryOf(id);
+        if (!Directory.Exists(directory))
+        {
+            return records;
+        }
+
+        foreach (var file in Directory
+                     .EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly)
+                     .OrderBy(item => Path.GetFileName(item), StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string text;
+            try
+            {
+                text = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+            }
+            catch (IOException exception)
+            {
+                throw new InvalidDataException($"{Path.GetFileName(file)} cannot be read: {exception.Message}", exception);
+            }
+
+            ReqGenRecord? record;
+            try
+            {
+                record = JsonSerializer.Deserialize<ReqGenRecord>(text, ReqGenJson.Options);
+            }
+            catch (JsonException exception)
+            {
+                throw new InvalidDataException(
+                    $"{Path.GetFileName(file)} is not a valid {ReqGenSchema.Current} record: {exception.Message}",
+                    exception);
+            }
+
+            switch (record)
+            {
+                case null:
+                    throw new InvalidDataException($"{Path.GetFileName(file)} contains an empty record.");
+                case { } value when !string.Equals(value.Schema, ReqGenSchema.Current, StringComparison.Ordinal):
+                    throw new InvalidDataException(
+                        $"{Path.GetFileName(file)} declares the unsupported schema '{value.Schema}'.");
+                case { } value:
+                    records.Add(value);
+                    break;
+            }
+        }
+
+        return records;
     }
 
     public async Task<ReqGenRecord?> ReadLatestAsync(
@@ -87,6 +144,25 @@ public sealed class ReqGenStore
             result[TraceIdentity.Normalize(records[0].RequirementId)] = records;
         }
 
+        // One folder per requirement, one file per decision. The sessions folder lives here too and is
+        // not evidence, so it is skipped instead of being parsed as records.
+        foreach (var directory in Directory.EnumerateDirectories(FolderPath, "*", SearchOption.TopDirectoryOnly))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(Path.GetFileName(directory), ReqGenSessionStore.FolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var records = await ReadAsync(Path.GetFileName(directory), cancellationToken).ConfigureAwait(false);
+            if (records.Count == 0)
+            {
+                continue;
+            }
+
+            var id = TraceIdentity.Normalize(records[^1].RequirementId);
+            result[id] = result.TryGetValue(id, out var legacy) ? [.. legacy, .. records] : records;
+        }
+
         return result;
     }
 
@@ -105,18 +181,22 @@ public sealed class ReqGenStore
             .AcquireAsync(_projectRoot, Environment.UserName, $"record {record.RequirementId}", cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
-        var path = PathOf(record.RequirementId);
+        // One file per decision. Nothing is rewritten, so a second writer — another process, another
+        // machine, or a Git merge — can only add files, never truncate someone else's decision.
+        var directory = DirectoryOf(record.RequirementId);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var records = File.Exists(path)
-                ? Parse(path, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false)).ToList()
-                : [];
-            records.Add(record);
-            var json = JsonSerializer.Serialize(records, ReqGenJson.Options) + "\n";
-            Directory.CreateDirectory(FolderPath);
+            Directory.CreateDirectory(directory);
+            var position = (await ReadAsync(record.RequirementId, cancellationToken).ConfigureAwait(false)).Count + 1;
+            var path = Path.Combine(directory, FileNameOf(record, position));
             var temporary = path + ".tmp";
-            await File.WriteAllTextAsync(temporary, json, ReqGenJson.Utf8, cancellationToken)
+            await File
+                .WriteAllTextAsync(
+                    temporary,
+                    JsonSerializer.Serialize(record, ReqGenJson.Options) + "\n",
+                    ReqGenJson.Utf8,
+                    cancellationToken)
                 .ConfigureAwait(false);
             File.Move(temporary, path, overwrite: true);
         }
@@ -124,6 +204,29 @@ public sealed class ReqGenStore
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// A position prefix keeps the directory listing in decision order; the timestamp, decision and
+    /// fingerprint after it keep two different decisions taken in the same instant in separate files
+    /// instead of letting one overwrite the other.
+    /// </summary>
+    private static string FileNameOf(ReqGenRecord record, int position)
+    {
+        var last = record.Decisions.Count > 0 ? record.Decisions[^1] : null;
+        var at = last?.At ?? record.ConfirmedAt;
+        var stamp = DateTimeOffset.TryParse(
+            at,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var parsed)
+            ? parsed.ToUniversalTime().ToString("yyyyMMdd'T'HHmmssfffffff'Z'", CultureInfo.InvariantCulture)
+            : "00000000T0000000000000Z";
+        var decision = string.IsNullOrWhiteSpace(last?.Decision) ? "unknown" : last.Decision;
+        var fingerprint = TraceBaselineHasher.ComputeSha256(
+            Encoding.UTF8.GetBytes(
+                $"{decision}|{last?.By}|{at}|{record.ContentHash}|{record.DocumentHash}"));
+        return $"{position:D4}-{stamp}-{decision}-{fingerprint[..8]}.json";
     }
 
     private static IReadOnlyList<ReqGenRecord> Parse(string path, string text)

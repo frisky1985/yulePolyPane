@@ -98,6 +98,13 @@ public sealed class TraceAuditLog
 
     public string ProjectRoot => _projectRoot;
 
+    /// <summary>
+    /// One file per entry. A JSONL file is rewritten line by line by whoever appends, so two writers
+    /// or a Git merge can interleave two histories into a file that still parses; separate files make
+    /// that impossible. <see cref="FilePath"/> stays readable for projects written before this layout.
+    /// </summary>
+    public string EntryDirectory => Path.Combine(_projectRoot, ".polypane", "trace", "audit");
+
     public async Task<TraceAuditEntry> AppendAsync(
         string action,
         string target,
@@ -134,17 +141,13 @@ public sealed class TraceAuditLog
             };
             entry = entry with { Hash = ComputeHash(entry) };
 
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            var line = JsonSerializer.Serialize(entry, SerializerOptions) + "\n";
-            await using var stream = new FileStream(
-                FilePath,
-                FileMode.Append,
-                FileAccess.Write,
-                FileShare.ReadWrite,
-                bufferSize: 4096,
-                useAsync: true);
-            await stream.WriteAsync(Utf8.GetBytes(line), cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            Directory.CreateDirectory(EntryDirectory);
+            var path = Path.Combine(EntryDirectory, $"{entry.Sequence:D10}-{entry.Hash[..8]}.json");
+            var temporary = path + ".tmp";
+            await File
+                .WriteAllTextAsync(temporary, JsonSerializer.Serialize(entry, SerializerOptions), Utf8, cancellationToken)
+                .ConfigureAwait(false);
+            File.Move(temporary, path, overwrite: true);
             return entry;
         }
         finally
@@ -162,73 +165,106 @@ public sealed class TraceAuditLog
         return [.. entries.OrderByDescending(entry => entry.Sequence).Take(max)];
     }
 
+    /// <summary>
+    /// Rebuilds the history from the entry set instead of from line order, so a merge that brings in
+    /// two independent histories is reported as a fork a person must resolve, not as silent corruption.
+    /// </summary>
     public async Task<TraceAuditVerification> VerifyAsync(CancellationToken cancellationToken = default)
     {
-        if (!File.Exists(FilePath))
+        var entries = await ReadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (entries.Count == 0)
         {
             return new TraceAuditVerification(true, 0, null, string.Empty);
         }
 
-        var lines = await File.ReadAllLinesAsync(FilePath, cancellationToken).ConfigureAwait(false);
-        var expectedSequence = 1L;
-        var previousHash = string.Empty;
-        var count = 0;
-        foreach (var line in lines)
+        var byHash = new Dictionary<string, TraceAuditEntry>(StringComparer.Ordinal);
+        foreach (var entry in entries)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            TraceAuditEntry? entry;
-            try
-            {
-                entry = JsonSerializer.Deserialize<TraceAuditEntry>(line, SerializerOptions);
-            }
-            catch (JsonException exception)
-            {
-                return new TraceAuditVerification(false, count, expectedSequence, $"Line {count + 1} is not valid JSON: {exception.Message}");
-            }
-
-            if (entry is null)
-            {
-                return new TraceAuditVerification(false, count, expectedSequence, $"Line {count + 1} is empty.");
-            }
-
-            if (entry.Sequence != expectedSequence)
-            {
-                return new TraceAuditVerification(
-                    false,
-                    count,
-                    entry.Sequence,
-                    $"Expected sequence {expectedSequence} but found {entry.Sequence}.");
-            }
-
-            if (!string.Equals(entry.PreviousHash, previousHash, StringComparison.Ordinal))
-            {
-                return new TraceAuditVerification(
-                    false,
-                    count,
-                    entry.Sequence,
-                    "The previous hash does not match the preceding entry.");
-            }
-
             if (!string.Equals(entry.Hash, ComputeHash(entry), StringComparison.Ordinal))
             {
                 return new TraceAuditVerification(
                     false,
-                    count,
+                    byHash.Count,
                     entry.Sequence,
                     "The entry hash does not match its content.");
             }
 
-            previousHash = entry.Hash;
-            expectedSequence++;
-            count++;
+            byHash[entry.Hash] = entry;
         }
 
-        return new TraceAuditVerification(true, count, null, string.Empty);
+        var children = new Dictionary<string, List<TraceAuditEntry>>(StringComparer.Ordinal);
+        var roots = 0;
+        foreach (var entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry.PreviousHash.Length == 0)
+            {
+                roots++;
+                if (entry.Sequence != 1)
+                {
+                    return new TraceAuditVerification(
+                        false,
+                        byHash.Count,
+                        entry.Sequence,
+                        "Only the first entry may have no previous hash.");
+                }
+
+                continue;
+            }
+
+            if (!byHash.TryGetValue(entry.PreviousHash, out var parent))
+            {
+                return new TraceAuditVerification(
+                    false,
+                    byHash.Count,
+                    entry.Sequence,
+                    "The previous hash does not belong to any entry: history was removed or rewritten.");
+            }
+
+            if (entry.Sequence != parent.Sequence + 1)
+            {
+                return new TraceAuditVerification(
+                    false,
+                    byHash.Count,
+                    entry.Sequence,
+                    $"Expected sequence {parent.Sequence + 1} but found {entry.Sequence}.");
+            }
+
+            if (!children.TryGetValue(entry.PreviousHash, out var siblings))
+            {
+                siblings = [];
+                children[entry.PreviousHash] = siblings;
+            }
+
+            siblings.Add(entry);
+        }
+
+        if (roots > 1)
+        {
+            return new TraceAuditVerification(
+                false,
+                byHash.Count,
+                null,
+                $"{roots} entries claim to be the first one: two histories were written independently.");
+        }
+
+        foreach (var (predecessor, siblings) in children)
+        {
+            if (siblings.Count <= 1)
+            {
+                continue;
+            }
+
+            var sides = string.Join(", ", siblings.Select(entry => $"{entry.Actor} {entry.Action}"));
+            return new TraceAuditVerification(
+                false,
+                byHash.Count,
+                byHash[predecessor].Sequence,
+                $"Two entries claim the same predecessor ({sides}). Two histories were written independently: "
+                + "delete the entry files of the branch that must not survive from the audit folder, then verify again.");
+        }
+
+        return new TraceAuditVerification(true, byHash.Count, null, string.Empty);
     }
 
     public static string ComputeHash(TraceAuditEntry entry)
@@ -248,33 +284,65 @@ public sealed class TraceAuditLog
 
     private async Task<IReadOnlyList<TraceAuditEntry>> ReadAllAsync(CancellationToken cancellationToken)
     {
-        if (!File.Exists(FilePath))
-        {
-            return [];
-        }
-
         var entries = new List<TraceAuditEntry>();
-        foreach (var line in await File.ReadAllLinesAsync(FilePath, cancellationToken).ConfigureAwait(false))
-        {
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
 
-            try
+        // Every file is kept as written: dropping a duplicate by hash would hide a forged copy that
+        // reuses another entry's hash, which is exactly what VerifyAsync has to see.
+        if (File.Exists(FilePath))
+        {
+            foreach (var line in await File.ReadAllLinesAsync(FilePath, cancellationToken).ConfigureAwait(false))
             {
-                var entry = JsonSerializer.Deserialize<TraceAuditEntry>(line, SerializerOptions);
-                if (entry is not null)
+                if (string.IsNullOrWhiteSpace(line))
                 {
-                    entries.Add(entry);
+                    continue;
+                }
+
+                try
+                {
+                    var entry = JsonSerializer.Deserialize<TraceAuditEntry>(line, SerializerOptions);
+                    if (entry is not null)
+                    {
+                        entries.Add(entry);
+                    }
+                }
+                catch (JsonException)
+                {
+                    // A broken line is reported by VerifyAsync; reads stay usable.
                 }
             }
-            catch (JsonException)
+        }
+
+        // Current layout: one file per entry.
+        if (Directory.Exists(EntryDirectory))
+        {
+            foreach (var file in Directory
+                         .EnumerateFiles(EntryDirectory, "*.json", SearchOption.TopDirectoryOnly)
+                         .OrderBy(item => Path.GetFileName(item), StringComparer.Ordinal))
             {
-                // A broken line is reported by VerifyAsync; reads stay usable.
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var entry = JsonSerializer.Deserialize<TraceAuditEntry>(
+                        await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false),
+                        SerializerOptions);
+                    if (entry is not null)
+                    {
+                        entries.Add(entry);
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Same rule as above.
+                }
             }
         }
 
-        return entries;
+        return
+        [
+            .. entries
+                .OrderBy(entry => entry.Sequence)
+                .ThenBy(entry => entry.At)
+                .ThenBy(entry => entry.Hash, StringComparer.Ordinal)
+        ];
     }
 }

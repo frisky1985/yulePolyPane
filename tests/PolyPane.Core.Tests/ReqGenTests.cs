@@ -135,7 +135,10 @@ public sealed class ReqGenTests
         Assert.Equal(record.Links, loaded.Links);
         Assert.True(loaded.IsConfirmed);
 
-        var path = store.PathOf("SYSR-001");
+        var path = Directory
+            .GetFiles(store.DirectoryOf("SYSR-001"), "*.json")
+            .OrderBy(file => Path.GetFileName(file), StringComparer.Ordinal)
+            .Last();
         var json = await File.ReadAllTextAsync(path);
         await File.WriteAllTextAsync(
             path,

@@ -11,11 +11,11 @@
 | 证据 | 位置 | 是否随仓库提交 |
 | --- | --- | --- |
 | 需求正文（含 `polypane` 条目块与 `polypane-doc` 文档块） | `requirements/<process>/<ID>.md` | 是 |
-| 确认记录（有序数组，最后一条为当前有效） | `.polypane/trace/reqgen/<ID>.json` | 是 |
+| 确认记录（一条决定一个文件，文件名按轮次排序） | `.polypane/trace/reqgen/<ID>/<NNNN>-<时间>-<决定>-<指纹8>.json` | 是 |
 | 确认时的正文快照（文件名由记录的 `documentHash` 推导） | `.polypane/trace/reqgen/<ID>.<hash16>.md` | 是 |
 | 签名公钥（`keyId` 由公钥算出，可核对） | `.polypane/trace/trust/keys/<keyId>.pem`、`.json` | 是 |
 | 签名私钥（与文档审批共用一把） | `.polypane/trace/keys/local.pem` | **否，必须进 `.gitignore`**（创建密钥时自动补条目） |
-| 审计链（`requirement.confirm` / `requirement.reject`） | `.polypane/trace/audit.jsonl` | 是 |
+| 审计链（`requirement.confirm` / `requirement.reject`，每条一个文件） | `.polypane/trace/audit/<序号10位>-<哈希8>.json`（旧项目仍读 `audit.jsonl`） | 是 |
 | 闸门配置（可选，用于把 `reqgen.*` 提级为阻断项） | `.polypane/trace/gate.json` | 是 |
 | 需求获取会话（工作过程，不是证据） | `.polypane/trace/reqgen/sessions/<sessionId>.json` | 默认否 |
 

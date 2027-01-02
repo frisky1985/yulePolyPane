@@ -19,13 +19,26 @@ public sealed class TraceAuditLogTests
         Assert.Equal(1, first.Sequence);
         Assert.Equal(2, second.Sequence);
         Assert.Equal(first.Hash, second.PreviousHash);
-        Assert.True(File.Exists(log.FilePath));
+        Assert.Equal(2, Directory.GetFiles(log.EntryDirectory, "*.json").Length);
 
         var entries = await log.ReadAsync();
         Assert.Equal(2, entries.Count);
         Assert.Equal(2, entries[0].Sequence);
         Assert.Equal(1, entries[1].Sequence);
         Assert.Equal("tester", entries[0].Actor);
+    }
+
+    [Fact]
+    public async Task Every_entry_lands_in_its_own_file()
+    {
+        using var temp = new TempDirectory();
+        var log = new TraceAuditLog(temp.Root);
+
+        await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-1", "first", At, "tester");
+        await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-2", "second", At.AddMinutes(1), "tester");
+
+        Assert.Equal(2, Directory.GetFiles(log.EntryDirectory, "*.json").Length);
+        Assert.False(File.Exists(log.FilePath));
     }
 
     [Fact]
@@ -65,9 +78,11 @@ public sealed class TraceAuditLogTests
         await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-2", "second", At.AddMinutes(1), "tester");
         await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-3", "third", At.AddMinutes(2), "tester");
 
-        var lines = await File.ReadAllLinesAsync(log.FilePath);
-        lines[2] = lines[2].Replace("\"actor\":\"tester\"", "\"actor\":\"intruder\"", StringComparison.Ordinal);
-        await File.WriteAllLinesAsync(log.FilePath, lines);
+        var entryFile = Directory.GetFiles(log.EntryDirectory, "0000000003-*.json").Single();
+        var text = await File.ReadAllTextAsync(entryFile);
+        await File.WriteAllTextAsync(
+            entryFile,
+            text.Replace("\"actor\":\"tester\"", "\"actor\":\"intruder\"", StringComparison.Ordinal));
 
         var verification = await log.VerifyAsync();
 
@@ -77,7 +92,7 @@ public sealed class TraceAuditLogTests
     }
 
     [Fact]
-    public async Task Removed_lines_are_reported_as_a_sequence_gap()
+    public async Task Removed_entries_are_reported_as_a_missing_predecessor()
     {
         using var temp = new TempDirectory();
         var log = new TraceAuditLog(temp.Root);
@@ -85,14 +100,46 @@ public sealed class TraceAuditLogTests
         await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-2", string.Empty, At.AddMinutes(1), "tester");
         await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-3", string.Empty, At.AddMinutes(2), "tester");
 
-        var lines = await File.ReadAllLinesAsync(log.FilePath);
-        await File.WriteAllLinesAsync(log.FilePath, [lines[0], lines[2]]);
+        File.Delete(Directory.GetFiles(log.EntryDirectory, "0000000002-*.json").Single());
 
         var verification = await log.VerifyAsync();
 
         Assert.False(verification.IsValid);
         Assert.Equal(3, verification.BrokenSequence);
-        Assert.Contains("sequence", verification.Problem, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("previous hash", verification.Problem, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Two_entries_claiming_the_same_predecessor_are_reported_as_a_fork()
+    {
+        using var temp = new TempDirectory();
+        var log = new TraceAuditLog(temp.Root);
+        var first = await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-1", string.Empty, At, "zhang");
+        await log.AppendAsync(TraceAuditActions.BaselineFreeze, "BL-2", "mine", At.AddMinutes(1), "zhang");
+
+        // What a merge of two branches produces: the same predecessor, two successors.
+        var other = new TraceAuditEntry
+        {
+            Sequence = first.Sequence + 1,
+            At = At.AddMinutes(2),
+            Action = TraceAuditActions.BaselineFreeze,
+            Target = "BL-2",
+            Detail = "theirs",
+            Actor = "li",
+            PreviousHash = first.Hash,
+            Hash = string.Empty
+        };
+        other = other with { Hash = TraceAuditLog.ComputeHash(other) };
+        await File.WriteAllTextAsync(
+            Path.Combine(log.EntryDirectory, $"0000000002-{other.Hash[..8]}.json"),
+            System.Text.Json.JsonSerializer.Serialize(other));
+
+        var verification = await log.VerifyAsync();
+
+        Assert.False(verification.IsValid);
+        Assert.Contains("same predecessor", verification.Problem, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("li", verification.Problem, StringComparison.Ordinal);
+        Assert.Contains("zhang", verification.Problem, StringComparison.Ordinal);
     }
 
     [Fact]

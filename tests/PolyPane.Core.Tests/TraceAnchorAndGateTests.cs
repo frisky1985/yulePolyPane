@@ -50,8 +50,10 @@ public sealed class TraceAnchorAndGateTests
         using var key = TraceSigningKey.Create();
         var anchor = await CaptureAsync(temp.Root, key);
 
-        var path = Path.Combine(temp.Root, ".polypane", "trace", "audit.jsonl");
-        await File.WriteAllTextAsync(path, (await File.ReadAllTextAsync(path)).Replace("first", "silently changed"));
+        var entryFile = Directory.GetFiles(new TraceAuditLog(temp.Root).EntryDirectory, "*.json").Single();
+        await File.WriteAllTextAsync(
+            entryFile,
+            (await File.ReadAllTextAsync(entryFile)).Replace("first", "silently changed", StringComparison.Ordinal));
 
         var check = Check(
             anchor,
@@ -161,8 +163,11 @@ public sealed class TraceAnchorAndGateTests
     {
         using var temp = new TempDirectory();
         await new TraceAuditLog(temp.Root).AppendAsync("baseline.freeze", "B-1", "first", DateTimeOffset.UnixEpoch);
-        var path = Path.Combine(temp.Root, ".polypane", "trace", "audit.jsonl");
-        await File.AppendAllTextAsync(path, "{\"sequence\":99}\n");
+        var log = new TraceAuditLog(temp.Root);
+        var entryFile = Directory.GetFiles(log.EntryDirectory, "*.json").Single();
+        await File.WriteAllTextAsync(
+            Path.Combine(log.EntryDirectory, "0000000009-tampered.json"),
+            (await File.ReadAllTextAsync(entryFile)).Replace("first", "changed", StringComparison.Ordinal));
 
         var report = await TraceGate.RunAsync(temp.Root);
 

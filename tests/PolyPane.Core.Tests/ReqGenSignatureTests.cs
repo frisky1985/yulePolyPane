@@ -37,15 +37,18 @@ public sealed class ReqGenSignatureTests
     }
 
     private static string RecordPath(string root, string id = "SYSR-001") =>
-        new ReqGenStore(root).PathOf(id);
+        Directory
+            .GetFiles(new ReqGenStore(root).DirectoryOf(id), "*.json")
+            .OrderBy(file => Path.GetFileName(file), StringComparer.Ordinal)
+            .Last();
 
-    /// <summary>Rewrites the stored record array, which is exactly what a forger would do.</summary>
+    /// <summary>Rewrites the stored record, which is exactly what a forger would do.</summary>
     private static void MutateRecord(string root, Action<JsonObject> mutate, string id = "SYSR-001")
     {
         var path = RecordPath(root, id);
-        var array = JsonNode.Parse(File.ReadAllText(path))!.AsArray();
-        mutate(array[^1]!.AsObject());
-        File.WriteAllText(path, array.ToJsonString());
+        var record = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        mutate(record);
+        File.WriteAllText(path, record.ToJsonString());
     }
 
     [Fact]
@@ -216,7 +219,7 @@ public sealed class ReqGenSignatureTests
         Assert.Equal(["SYSR-002", "SYSR-001", "SYSR-404"], results.Select(result => result.RequirementId));
         Assert.Equal(TraceSignatureStatus.Stale, results[0].Status);
         Assert.Equal(TraceSignatureStatus.Verified, results[1].Status);
-        Assert.EndsWith("reqgen/SYSR-001.json", results[1].RecordPath, StringComparison.Ordinal);
+        Assert.EndsWith("reqgen/SYSR-001", results[1].RecordPath, StringComparison.Ordinal);
         Assert.Equal(TraceSignatureStatus.Missing, results[2].Status);
         Assert.False(results[2].HasRecord);
     }

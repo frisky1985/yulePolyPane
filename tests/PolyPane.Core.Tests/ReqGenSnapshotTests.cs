@@ -40,9 +40,13 @@ public sealed class ReqGenSnapshotTests
         Assert.Equal(await File.ReadAllTextAsync(result.AbsolutePath), snapshot);
 
         // The record itself gained no field for this: the hash in the record names the file.
+        var recordFile = Directory
+            .GetFiles(new ReqGenStore(temp.Root).DirectoryOf("SYSR-001"), "*.json")
+            .OrderBy(file => Path.GetFileName(file), StringComparer.Ordinal)
+            .Last();
         Assert.DoesNotContain(
             "snapshot",
-            await File.ReadAllTextAsync(Path.Combine(temp.Root, ".polypane", "trace", "reqgen", "SYSR-001.json")),
+            await File.ReadAllTextAsync(recordFile),
             StringComparison.OrdinalIgnoreCase);
 
         var diff = await ReqGenRecordCheck.DiffAsync(temp.Root, "SYSR-001");

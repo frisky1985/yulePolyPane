@@ -42,11 +42,11 @@
 | 证据 | 位置 | 是否随仓库提交 |
 | --- | --- | --- |
 | 需求正文（含 `polypane` 条目块） | `requirements/<module>/<ID>.md` | 是 |
-| 确认记录 | `.polypane/trace/reqgen/<ID>.json` | 是 |
+| 确认记录（一条决定一个文件） | `.polypane/trace/reqgen/<ID>/<NNNN>-<时间>-<决定>-<指纹8>.json` | 是 |
 | 确认时的正文快照 | `.polypane/trace/reqgen/<ID>.<hash16>.md` | 是 |
 | 公钥（`keyId` 由公钥算出） | `.polypane/trace/trust/keys/<keyId>.pem` | 是 |
 | 签名私钥 | `.polypane/trace/keys/local.pem` | **否**，创建密钥时自动补进 `.gitignore`；被 git 跟踪时闸门直接报错 |
-| 审计链与审计锚 | `.polypane/trace/audit.jsonl`、`.polypane/trace/anchors/` | 是 |
+| 审计链（每条一个文件）与审计锚 | `.polypane/trace/audit/<序号>-<哈希8>.json`、`.polypane/trace/anchors/` | 是 |
 
 复核方法、字段含义与判定规则见 [docs/requirement-confirmation.md](docs/requirement-confirmation.md)。
 
