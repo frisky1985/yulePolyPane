@@ -2,6 +2,52 @@ using System.Text.Json;
 
 namespace PolyPane.Core.Traceability;
 
+/// <summary>What one requirement's confirmation amounts to when the gate looks at it.</summary>
+public enum ReqGenVerdict
+{
+    /// <summary>Signature checked against a trusted key and the current bytes.</summary>
+    Verified,
+    NoRecord,
+    /// <summary>Recorded, but nothing proves who recorded it.</summary>
+    Unsigned,
+    Untrusted,
+    Stale,
+    Rejected
+}
+
+/// <summary>
+/// The tally behind the findings. It exists because "no findings" is ambiguous: nothing was wrong, or
+/// nothing was checked. An auditor needs the second number to trust the first.
+/// </summary>
+public sealed record ReqGenSignatureSummary(
+    int Verified = 0,
+    int NoRecord = 0,
+    int Unsigned = 0,
+    int Untrusted = 0,
+    int Stale = 0,
+    int Rejected = 0)
+{
+    public int Total => Verified + NoRecord + Unsigned + Untrusted + Stale + Rejected;
+
+    public ReqGenSignatureSummary Add(ReqGenVerdict verdict) => verdict switch
+    {
+        ReqGenVerdict.Verified => this with { Verified = Verified + 1 },
+        ReqGenVerdict.Unsigned => this with { Unsigned = Unsigned + 1 },
+        ReqGenVerdict.Untrusted => this with { Untrusted = Untrusted + 1 },
+        ReqGenVerdict.Stale => this with { Stale = Stale + 1 },
+        ReqGenVerdict.Rejected => this with { Rejected = Rejected + 1 },
+        _ => this with { NoRecord = NoRecord + 1 }
+    };
+
+    public string Text =>
+        $"{Verified} verified · {Unsigned} unsigned · {Untrusted} untrusted · " +
+        $"{Stale} stale · {Rejected} rejected · {NoRecord} without a record";
+}
+
+public sealed record ReqGenGateResult(
+    IReadOnlyList<TraceGateFinding> Findings,
+    ReqGenSignatureSummary Summary);
+
 /// <summary>
 /// Gate rules for the requirement confirmation chain (spec FR-6.1/6.2).
 ///
@@ -32,6 +78,17 @@ public static class ReqGenGate
     public static async Task<IReadOnlyList<TraceGateFinding>> EvaluateAsync(
         string projectRoot,
         TraceScanResult scan,
+        CancellationToken cancellationToken = default) =>
+        (await RunAsync(projectRoot, scan, cancellationToken).ConfigureAwait(false)).Findings;
+
+    /// <summary>
+    /// Findings plus the tally behind them. A clean run and a run where nothing could be checked
+    /// produce the same empty finding list, so the counts are reported separately: an auditor has to
+    /// be able to see that signing was actually exercised.
+    /// </summary>
+    public static async Task<ReqGenGateResult> RunAsync(
+        string projectRoot,
+        TraceScanResult scan,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
@@ -43,6 +100,7 @@ public static class ReqGenGate
         var severities = LoadSeverities(root);
         var findings = new List<TraceGateFinding>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var summary = new ReqGenSignatureSummary();
 
         foreach (var declaration in scan.Declarations)
         {
@@ -60,6 +118,7 @@ public static class ReqGenGate
 
             if (!records.TryGetValue(id, out var history) || history.Count == 0)
             {
+                summary = summary.Add(ReqGenVerdict.NoRecord);
                 findings.Add(Create(
                     severities,
                     MissingCode,
@@ -70,6 +129,7 @@ public static class ReqGenGate
             var latest = history[^1];
             if (latest.IsRejected)
             {
+                summary = summary.Add(ReqGenVerdict.Rejected);
                 findings.Add(Create(
                     severities,
                     RejectedCode,
@@ -82,11 +142,10 @@ public static class ReqGenGate
                 continue;
             }
 
-            if (!string.Equals(
-                    ReqGenWriter.DocumentHashOfFile(declaration.Source.FilePath),
-                    latest.DocumentHash,
-                    StringComparison.Ordinal))
+            var currentHash = ReqGenWriter.DocumentHashOfFile(declaration.Source.FilePath);
+            if (!string.Equals(currentHash, latest.DocumentHash, StringComparison.Ordinal))
             {
+                summary = summary.Add(ReqGenVerdict.Stale);
                 findings.Add(Create(
                     severities,
                     StaleCode,
@@ -96,13 +155,10 @@ public static class ReqGenGate
 
             // The record matches the file, so the remaining question is whether anyone can prove who
             // wrote it. A stale signature is already covered by the check above; these two are not.
-            var signature = ReqGenSignatureVerifier.Check(
-                latest.Signature,
-                latest,
-                ReqGenWriter.DocumentHashOfFile(declaration.Source.FilePath),
-                trustedKeys);
+            var signature = ReqGenSignatureVerifier.Check(latest.Signature, latest, currentHash, trustedKeys);
             if (signature.Status == TraceSignatureStatus.Missing)
             {
+                summary = summary.Add(ReqGenVerdict.Unsigned);
                 findings.Add(Create(
                     severities,
                     UnsignedCode,
@@ -111,14 +167,19 @@ public static class ReqGenGate
             }
             else if (signature.Status is TraceSignatureStatus.Unverified or TraceSignatureStatus.Invalid)
             {
+                summary = summary.Add(ReqGenVerdict.Untrusted);
                 findings.Add(Create(
                     severities,
                     UntrustedCode,
                     $"{id} carries a signature that cannot be trusted: {signature.Problem}"));
             }
+            else
+            {
+                summary = summary.Add(ReqGenVerdict.Verified);
+            }
         }
 
-        return findings;
+        return new ReqGenGateResult(findings, summary);
     }
 
     /// <summary>

@@ -87,6 +87,14 @@ dotnet run --project src/PolyPane.Verify -- <project-root> --json
 
 退出码：`0` 无阻断项，`1` 有阻断项，`2` 检查无法执行。
 
+文本输出会多打一行统计，例如：
+
+```
+  requirement confirmations: 3 verified · 0 unsigned · 0 untrusted · 0 stale · 0 rejected · 1 without a record
+```
+
+它存在的理由只有一个：「没有任何发现」有两种可能——检查过且没问题，或者根本没有可检查的东西。统计让这两者区分开，`--json` 里对应 `requirementSignatures`。
+
 `reqgen.*` 五条规则默认全是 **warning**：`missing`（无记录）、`stale`（正文被改）、`rejected`（最后一条是驳回）、`unsigned`（有记录但没有签名）、`untrusted`（签名不可验或密钥未登记）。要把「需求无确认记录」或「确认无法验证签名」升级为发布阻断项，在 `.polypane/trace/gate.json` 中显式声明：
 
 ```json

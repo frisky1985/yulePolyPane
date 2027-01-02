@@ -12,6 +12,9 @@ public sealed record TraceGateReport
     public required string Root { get; init; }
     public required IReadOnlyList<TraceGateFinding> Findings { get; init; }
 
+    /// <summary>Requirement confirmation tally, so a clean run is distinguishable from a blind one.</summary>
+    public ReqGenSignatureSummary? RequirementSignatures { get; init; }
+
     public bool Pass => Findings.All(finding => !finding.IsError);
     public int ErrorCount => Findings.Count(finding => finding.IsError);
     public int WarningCount => Findings.Count(finding => !finding.IsError);
@@ -120,9 +123,14 @@ public static class TraceGate
             findings.Add(TraceGateFinding.Error("trace.gaps", $"{gaps} trace gap(s) remain."));
         }
 
-        findings.AddRange(
-            await ReqGenGate.EvaluateAsync(root, scan, cancellationToken).ConfigureAwait(false));
+        var confirmations = await ReqGenGate.RunAsync(root, scan, cancellationToken).ConfigureAwait(false);
+        findings.AddRange(confirmations.Findings);
 
-        return new TraceGateReport { Root = root, Findings = findings };
+        return new TraceGateReport
+        {
+            Root = root,
+            Findings = findings,
+            RequirementSignatures = confirmations.Summary
+        };
     }
 }

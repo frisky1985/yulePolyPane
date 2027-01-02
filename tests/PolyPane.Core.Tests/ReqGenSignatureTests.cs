@@ -69,6 +69,11 @@ public sealed class ReqGenSignatureTests
         Assert.DoesNotContain(gate.Findings, finding => finding.Code == ReqGenGate.UnsignedCode);
         Assert.DoesNotContain(gate.Findings, finding => finding.Code == ReqGenGate.UntrustedCode);
         Assert.DoesNotContain(gate.Findings, finding => finding.Code == ReqGenGate.MissingCode);
+
+        // A clean run has to be provable: the tally says one requirement was actually verified.
+        Assert.NotNull(gate.RequirementSignatures);
+        Assert.Equal(1, gate.RequirementSignatures!.Verified);
+        Assert.Contains("1 verified", gate.RequirementSignatures.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -87,6 +92,7 @@ public sealed class ReqGenSignatureTests
 
         var gate = await TraceGate.RunAsync(temp.Root);
         Assert.Contains(gate.Findings, finding => finding.Code == ReqGenGate.UnsignedCode);
+        Assert.Equal(1, gate.RequirementSignatures!.Unsigned);
     }
 
     [Fact]

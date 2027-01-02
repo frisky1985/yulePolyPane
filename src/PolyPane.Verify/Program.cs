@@ -46,7 +46,19 @@ if (json)
                 code = finding.Code,
                 message = finding.Message,
                 error = finding.IsError
-            })
+            }),
+            requirementSignatures = report.RequirementSignatures is { } signatures
+                ? new
+                {
+                    total = signatures.Total,
+                    verified = signatures.Verified,
+                    unsigned = signatures.Unsigned,
+                    untrusted = signatures.Untrusted,
+                    stale = signatures.Stale,
+                    rejected = signatures.Rejected,
+                    noRecord = signatures.NoRecord
+                }
+                : null
         },
         new JsonSerializerOptions { WriteIndented = true }));
 }
@@ -56,6 +68,11 @@ else
     foreach (var finding in report.Findings)
     {
         Console.WriteLine($"  {(finding.IsError ? "FAIL" : "warn")}  {finding.Code}: {finding.Message}");
+    }
+
+    if (report.RequirementSignatures is { Total: > 0 } summary)
+    {
+        Console.WriteLine($"  requirement confirmations: {summary.Text}");
     }
 
     Console.WriteLine(report.Findings.Count == 0
